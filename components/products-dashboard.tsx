@@ -421,7 +421,7 @@ export function ProductsDashboard() {
                           >
                             {product.health.decisionMarginPercent == null
                               ? "—"
-                              : `${product.health.decisionMarginPercent.toFixed(1)}%`}
+                              : `${product.health.decisionMarginPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`}
                           </td>
                           <td>
                             <span
@@ -583,7 +583,7 @@ export function ProductsDashboard() {
                                     <div>
                                       <span>Margem estimada</span>
                                       <strong>
-                                        {product.economics.estimatedMarginPercent.toFixed(1)}%
+                                        {product.economics.estimatedMarginPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
                                       </strong>
                                     </div>
                                   </div>

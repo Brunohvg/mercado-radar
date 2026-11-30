@@ -1579,7 +1579,7 @@ export function ProductAnalyzer() {
               <strong>{currentPreview ? "Prévia pronta" : "Comece pelo produto"}</strong>
               <p>
                 {currentPreview
-                  ? `Com os números atuais: margem ${currentPreview.marginPercent.toFixed(1)}% e ROI ${currentPreview.roiPercent.toFixed(1)}%.`
+                  ? `Com os números atuais: margem ${currentPreview.marginPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% e ROI ${currentPreview.roiPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%.`
                   : "Informe nome e custo. O Radar completa os dados do Mercado Livre e pode sugerir o preço."}
               </p>
             </div>
@@ -1599,14 +1599,14 @@ export function ProductAnalyzer() {
                 <div className={analysis.marginPercent >= number(form.targetMarginPercent) ? "ok" : "fail"}>
                   <span>Margem alvo</span>
                   <strong>
-                    {analysis.marginPercent.toFixed(1)}%{" "}
+                    {analysis.marginPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%{" "}
                     <small>meta {form.targetMarginPercent}%</small>
                   </strong>
                 </div>
                 <div className={analysis.roiPercent >= number(form.targetRoiPercent) ? "ok" : "fail"}>
                   <span>ROI alvo</span>
                   <strong>
-                    {analysis.roiPercent.toFixed(1)}%{" "}
+                    {analysis.roiPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%{" "}
                     <small>meta {form.targetRoiPercent}%</small>
                   </strong>
                 </div>
@@ -1814,11 +1814,11 @@ export function ProductAnalyzer() {
                           : "Premium"}
                       </strong>
                     </td>
-                    <td>{item.commissionPercent.toFixed(2)}%</td>
+                    <td>{item.commissionPercent.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%</td>
                     <td>{money.format(item.fixedFee)}</td>
                     <td>{money.format(item.shippingCost)}</td>
                     <td>{money.format(item.analysis.profit)}</td>
-                    <td>{item.analysis.marginPercent.toFixed(1)}%</td>
+                    <td>{item.analysis.marginPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%</td>
                     <td>
                       <button
                         type="button"
@@ -1879,7 +1879,7 @@ export function ProductAnalyzer() {
               <strong>{money.format(number(form.salePrice))}</strong>
               <small>
                 {marketScan.market.marketGapPercent > 0 ? "+" : ""}
-                {marketScan.market.marketGapPercent.toFixed(1)}% vs. mediana
+                {marketScan.market.marketGapPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% vs. mediana
               </small>
             </div>
             <div>
@@ -1898,7 +1898,7 @@ export function ProductAnalyzer() {
               <span>Lucro no seu preço</span>
               <strong>{money.format(marketScan.finance.profit)}</strong>
               <small>
-                {marketScan.finance.marginPercent.toFixed(1)}% margem · {marketScan.finance.roiPercent.toFixed(1)}% ROI
+                {marketScan.finance.marginPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% margem · {marketScan.finance.roiPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% ROI
               </small>
             </div>
           </div>
@@ -2043,8 +2043,8 @@ export function ProductAnalyzer() {
                   <td>{money.format(item.salePrice)}</td>
                   <td>{money.format(item.purchaseCost)}</td>
                   <td>{money.format(item.profit)}</td>
-                  <td>{item.marginPercent.toFixed(1)}%</td>
-                  <td>{item.roiPercent.toFixed(1)}%</td>
+                  <td>{item.marginPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%</td>
+                  <td>{item.roiPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%</td>
                   <td>{item.minimumSuggestedPrice == null ? "Meta inviável" : money.format(item.minimumSuggestedPrice)}</td>
                   <td>
                     <span

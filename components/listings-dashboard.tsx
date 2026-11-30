@@ -411,7 +411,7 @@ export function ListingsDashboard() {
               <article className="clean-kpi-card listing-kpi-compact">
                 <span>Anúncios ativos</span>
                 <strong>{data.summary.active}</strong>
-                <small>{activePercent.toFixed(1)}% do total</small>
+                <small>{activePercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% do total</small>
               </article>
             </div>
 
@@ -607,7 +607,7 @@ export function ListingsDashboard() {
                                     : "margin-bad"
                                 }
                               >
-                                {item.health.decisionMarginPercent.toFixed(1)}%
+                                {item.health.decisionMarginPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
                               </span>
                             )}
                           </td>

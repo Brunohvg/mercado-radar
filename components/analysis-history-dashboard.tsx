@@ -236,13 +236,13 @@ export function AnalysisHistoryDashboard() {
 
             <article className="clean-kpi-card">
               <span>Margem média</span>
-              <strong>{summary.averageMargin.toFixed(1)}%</strong>
+              <strong>{summary.averageMargin.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%</strong>
               <small>entre simulações armazenadas</small>
             </article>
 
             <article className="clean-kpi-card accent">
               <span>ROI médio</span>
-              <strong>{summary.averageRoi.toFixed(1)}%</strong>
+              <strong>{summary.averageRoi.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%</strong>
               <small>histórico completo</small>
             </article>
           </section>
@@ -366,10 +366,10 @@ export function AnalysisHistoryDashboard() {
                           </span>
                         </td>
                         <td className="history-num">
-                          {item.marginPercent.toFixed(1)}%
+                          {item.marginPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
                         </td>
                         <td className="history-num">
-                          {item.roiPercent.toFixed(1)}%
+                          {item.roiPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
                         </td>
                         <td className="history-num">
                           {money.format(item.minimumSuggestedPrice)}

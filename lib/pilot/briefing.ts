@@ -193,7 +193,7 @@ export function buildBriefing(input: {
         : null;
     const unitFormula =
       unit && price != null
-        ? `${brl(price)} − tarifa ${(econ.feeRate! * 100).toFixed(1)}% − frete ${brl(econ.shippingPerUnit ?? 0)} − imposto ${(taxRate * 100).toFixed(1)}% − operação ${brl(s.operatingCost)} − custo ${brl(product.cost!)} = ${brl(unit.profit)} por venda`
+        ? `${brl(price)} − tarifa ${(econ.feeRate! * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% − frete ${brl(econ.shippingPerUnit ?? 0)} − imposto ${(taxRate * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% − operação ${brl(s.operatingCost)} − custo ${brl(product.cost!)} = ${brl(unit.profit)} por venda`
         : null;
 
     // 1. Reposição: acaba antes de o fornecedor entregar.
@@ -259,7 +259,7 @@ export function buildBriefing(input: {
           id: `floor:${product.mlItemId}`,
           kind: "BELOW_FLOOR",
           ...base,
-          headline: `Abaixo da sua meta: lucro de ${brl(unit.profit)} (${unit.marginPercent}%). Piso para ${s.targetMarginPercent}%: ${brl(unit.floor)}`,
+          headline: `Abaixo da sua meta: lucro de ${brl(unit.profit)} (${(unit.marginPercent ?? 0).toLocaleString("pt-BR")}%). Piso para ${s.targetMarginPercent}%: ${brl(unit.floor)}`,
           detail: `Preço atual ${brl(price)}. Subir até o piso ou negociar custo abaixo de ${brl(Math.max(0, unit.maxCost))}.`,
           stake: round2(gap),
           stakeLabel: `${brl(gap)} abaixo da meta no período`,

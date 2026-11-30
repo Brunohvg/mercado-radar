@@ -241,7 +241,7 @@ export function ExecutiveDashboard() {
               <span>Margem conhecida</span>
               <strong>{percent(summary?.realizedMarginPercent ?? null)}</strong>
               <small>
-                {coverage == null ? "sem vendas no período" : `em ${coverage.toFixed(0)}% da receita · `}
+                {coverage == null ? "sem vendas no período" : `em ${coverage.toLocaleString("pt-BR", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}% da receita · `}
                 {coverage != null && <Link href="/vendas">ver vendas</Link>}
               </small>
             </article>

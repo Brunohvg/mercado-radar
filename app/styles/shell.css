@@ -301,7 +301,16 @@
   color: var(--sidebar-text);
 }
 
-/* recolhida */
+/* Menu compacto mantém o acesso às ferramentas secundárias. */
+@media (min-width: 961px) {
+  .sidebar.is-collapsed .nav-more > summary.nav-group-label {
+    display: flex;
+    justify-content: center;
+    min-height: 40px;
+    align-items: center;
+  }
+  .sidebar.is-collapsed .nav-more > summary span { display: none; }
+}
 
 .sidebar.is-collapsed {
   padding-left: var(--s-2);

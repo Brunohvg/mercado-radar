@@ -264,8 +264,15 @@ export function AppNavigation() {
     const old = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const close = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    const desktop = window.matchMedia("(min-width: 961px)");
+    const closeOnDesktop = () => { if (desktop.matches) setOpen(false); };
+    desktop.addEventListener("change", closeOnDesktop);
     window.addEventListener("keydown", close);
-    return () => { document.body.style.overflow = old; window.removeEventListener("keydown", close); };
+    return () => {
+      document.body.style.overflow = old;
+      desktop.removeEventListener("change", closeOnDesktop);
+      window.removeEventListener("keydown", close);
+    };
   }, [open]);
 
   async function signOut() {
@@ -380,7 +387,7 @@ export function AppNavigation() {
             </div>
           ))}
           <details className="nav-group nav-more" open={moreOpen} onToggle={(event) => setMoreOpen((event.target as HTMLDetailsElement).open)}>
-          <summary className="nav-group-label">Mais ferramentas</summary>
+          <summary className="nav-group-label" aria-label="Mais ferramentas" title="Mais ferramentas"><span>Mais ferramentas</span></summary>
             <div className="nav-group-items">
               {[...moreItems.filter((item) => item.href !== "/concorrentes" && item.href !== "/kits"), ...(intelligenceEnabled ? moreItems.filter((item) => item.href === "/concorrentes" || item.href === "/kits") : [])].map((item) => renderItem(item, isActive(item.href)))}
             </div>

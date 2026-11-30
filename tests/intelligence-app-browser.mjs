@@ -47,7 +47,7 @@ export async function runBrowserChecks({ base, cookie }) {
   ];
   let checks = 0;
   try {
-    for (const width of [1366, 390]) {
+    for (const width of [1366, 1024, 768, 360, 390]) {
       await page.setViewportSize({ width, height: 960 });
       for (const path of routes) {
         const response = await page.goto(base + path, {
@@ -78,6 +78,33 @@ export async function runBrowserChecks({ base, cookie }) {
         console.log(`PASS app-browser ${path} at ${width}`);
       }
     }
+    const menuButton = page.getByRole("button", { name: "Abrir menu" });
+    await menuButton.click();
+    await page.getByRole("navigation", { name: "Navegação principal" }).getByRole("link", { name: "Reposição" }).click();
+    await page.waitForURL("**/reposicao");
+    await menuButton.click();
+    await page.setViewportSize({ width: 1024, height: 960 });
+    await page.waitForFunction(() => document.body.style.overflow !== "hidden");
+    await page.getByRole("button", { name: "Recolher menu" }).click();
+    const compactTools = page.locator("details.nav-more");
+    if (await compactTools.evaluate(details => details.open)) await compactTools.locator("summary").click();
+    await compactTools.locator("summary").click();
+    await page.locator('nav a[href="/ean"]').click();
+    await page.waitForURL("**/ean");
+    await page.getByRole("button", { name: "Expandir menu" }).click();
+    await page.setViewportSize({ width: 390, height: 960 });
+    checks++;
+    let offline = true;
+    await page.route("**/api/pilot/briefing", route => offline
+      ? route.fulfill({ status: 503, json: {} })
+      : route.fulfill({ json: { actions: [], assumptions: [], totalStake: 0 } }));
+    await page.goto(base + "/");
+    await page.getByRole("heading", { name: "Não foi possível carregar as prioridades" }).waitFor();
+    offline = false;
+    await page.getByRole("button", { name: "Tentar novamente" }).click();
+    await page.getByRole("heading", { name: "Nada urgente hoje" }).waitFor();
+    await page.unroute("**/api/pilot/briefing");
+    checks++;
     await page.goto(base + "/reposicao");
     const criteria = page.getByText("Critérios de reposição", { exact: true });
     await criteria.click();
@@ -343,7 +370,7 @@ export async function runBrowserChecks({ base, cookie }) {
     checks++;
     assert.deepEqual(errors, []);
     console.log(
-      `APP_BROWSER_OK ${checks} checks (authenticated routes x 2 widths, sourcing, competitor-to-kit draft, login); synthetic API and isolated PostgreSQL`,
+      `APP_BROWSER_OK ${checks} checks (authenticated routes x 5 widths, sourcing, competitor-to-kit draft, login); synthetic API and isolated PostgreSQL`,
     );
   } finally {
     await browser.close();

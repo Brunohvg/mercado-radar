@@ -25,6 +25,8 @@ const KIND: Record<PilotAction["kind"], { label: string; tone: string }> = {
 export function PilotBriefing() {
   const [data, setData] = useState<Briefing | null>(null);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [disconnected, setDisconnected] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [done, setDone] = useState<Record<string, string>>({});
 
@@ -32,6 +34,7 @@ export function PilotBriefing() {
     let active = true;
     fetch("/api/pilot/briefing", { cache: "no-store" })
       .then(async (r) => {
+        if (r.status === 409) { if (active) setDisconnected(true); return null; }
         const body = (await r.json().catch(() => ({}))) as Briefing;
         if (!r.ok || !Array.isArray(body.actions)) throw new Error(body.error || "Não foi possível montar o briefing.");
         return { ...body, assumptions: Array.isArray(body.assumptions) ? body.assumptions : [] };
@@ -39,9 +42,15 @@ export function PilotBriefing() {
       .then((body) => { if (active) setData(body); })
       .catch((e) => { if (active) setError(e instanceof Error ? e.message : "Falha no briefing."); });
     return () => { active = false; };
-  }, []);
+  }, [attempt]);
 
-  if (error) return null; // sem conta conectada o Início já mostra o passo a passo
+  if (disconnected) return null;
+  if (error) return (
+    <section className="clean-panel pilot" aria-label="Prioridades">
+      <h2>Não foi possível carregar as prioridades</h2>
+      <button className="vr-btn vr-btn--small" onClick={() => { setError(""); setAttempt((value) => value + 1); }}>Tentar novamente</button>
+    </section>
+  );
   if (!data)
     return (
       <section className="clean-panel pilot" aria-busy="true">

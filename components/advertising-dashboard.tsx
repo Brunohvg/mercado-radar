@@ -203,9 +203,7 @@ export function AdvertisingDashboard() {
     <section className="ads-page">
       <header className="page-header clean-page-header">
         <div>
-          <p className="page-kicker">Vender</p>
           <h1>Publicidade x margem</h1>
-          <p>Decida quais produtos patrocinar e acompanhe o resultado das campanhas.</p>
         </div>
         <div className="page-header-actions">
           <select className="clean-select" aria-label="Período" value={days} onChange={(event) => setDays(Number(event.target.value))}>
@@ -236,6 +234,7 @@ export function AdvertisingDashboard() {
 
       {!loading && data?.enabled && summary && (
         <>
+          <details className="work-details"><summary>Resultado das campanhas no período</summary>
           <section className="clean-kpi-grid ads-kpis">
             <article className="clean-kpi-card">
               <span>Gasto com anúncios</span>
@@ -266,6 +265,7 @@ export function AdvertisingDashboard() {
               <small>{problems.length ? `${money.format(wasted)} gastos neles` : "nenhum anúncio"}</small>
             </article>
           </section>
+          </details>
 
           {summary.profitCoveragePercent < 70 && summary.cost > 0 && (
             <p className="ads-note">

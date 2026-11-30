@@ -149,12 +149,8 @@ export function EanBatchDashboard() {
     <section className="ean-batch-page">
       <header className="page-header clean-page-header">
         <div>
-          <p className="page-kicker">Inteligência</p>
           <h1>EAN em lote</h1>
-          <p>
-            Cole a lista do fornecedor e veja quais códigos existem no catálogo
-            e no mercado antes de cadastrar qualquer produto.
-          </p>
+          <p>Cole os códigos do fornecedor para consultar o catálogo.</p>
         </div>
       </header>
 

@@ -203,22 +203,20 @@ export function buildBriefing(input: {
       if (stockDays <= window) {
         const qty = Math.max(1, Math.ceil(econ.dailyUnits * Math.max(s.coverageDays, window)) - product.stock);
         const monthly = econ.dailyUnits * 30 * (price ?? 0);
-        const buyLimit = unit && unit.maxCost > 0 ? ` pagando até ${brl(unit.maxCost)} por unidade` : "";
+        const coverage = stockDays < 1 ? "menos de 1 dia" : `${Math.floor(stockDays)} dias`;
         actions.push({
           id: `restock:${product.mlItemId}`,
           kind: "RESTOCK",
           ...base,
           headline:
             product.stock === 0
-              ? `Sem estoque: compre ${qty} un.${buyLimit}`
-              : `Acaba em ${Math.max(0, Math.floor(stockDays))} dia(s): compre ${qty} un.${buyLimit}`,
-          detail: `Vende ${econ.dailyUnits.toFixed(1).replace(".", ",")} un./dia, tem ${product.stock} em estoque e o fornecedor leva ${s.leadTimeDays} dias (+${s.safetyDays} de segurança).`,
+              ? "Estoque esgotado"
+              : `Estoque para ${coverage}`,
+          detail: `Estimativa de reposição de ${qty} un. Vende ${econ.dailyUnits.toFixed(1).replace(".", ",")} un./dia, tem ${product.stock} em estoque e o fornecedor leva ${s.leadTimeDays} dias (+${s.safetyDays} de segurança).`,
           stake: round2(monthly),
           stakeLabel: `${brl(monthly)}/mês em vendas`,
           formula: unit ? `Teto de compra para ${s.targetMarginPercent}% de margem: ${brl(unit.maxCost)}` : null,
-          cta: product.supplier
-            ? { label: "Montar pedido", href: "/reposicao" }
-            : { label: "Onde comprar", href: `/onde-comprar?q=${encodeURIComponent(product.title)}` },
+          cta: { label: "Revisar reposição", href: "/reposicao?item=" + encodeURIComponent(product.mlItemId) },
         });
       }
     }

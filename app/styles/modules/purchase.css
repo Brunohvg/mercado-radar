@@ -24,3 +24,22 @@
 .po-page .po-preview summary { cursor: pointer; color: var(--brand, #1263ff); font-size: var(--fs-13, 13px); }
 .po-page .po-preview pre { white-space: pre-wrap; font: inherit; font-size: var(--fs-13, 13px); background: var(--surface-2, #f6f8fb); padding: 10px 12px; border-radius: var(--r-sm); margin: 6px 0 0; }
 @media (max-width: 640px) { .po-page .po-card-head { flex-direction: column; } .po-page .po-total { justify-items: start; text-align: left; } }
+
+.po-page details.po-card { display: block; }
+.po-card > summary { list-style: none; cursor: pointer; align-items: center; }
+.po-card > summary::-webkit-details-marker { display: none; }
+.po-card > summary::after { content: "+"; font-size: var(--fs-22); color: var(--brand); }
+.po-card[open] > summary::after { content: "−"; }
+.po-card[open] > summary { border-bottom: 1px solid var(--line); padding-bottom: var(--s-3); }
+.po-card[open] > :not(summary) { margin-top: var(--s-3); }
+.po-card-head .po-total { margin-left: auto; }
+.po-supplier-name, .po-readiness { display: block; }
+.po-supplier-name { font-size: var(--fs-18); }
+.po-readiness { font-size: var(--fs-13); color: var(--ink-700); margin: .3em 0; }
+@media (max-width: 640px) {
+  .po-page .po-card-head { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: var(--s-2); }
+  .po-card-head .po-total { grid-row: 2; margin-left: 0; }
+  .po-card > summary::after { grid-column: 2; grid-row: 1; }
+}
+
+.po-page .po-table .po-focused { background: var(--brand-tint); }

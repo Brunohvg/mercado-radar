@@ -151,9 +151,9 @@ export function SalesDashboard() {
     <section className="module-section sales-page" id="vendas">
       <header className="sales-header">
         <div className="sales-title-block">
-          <p className="eyebrow">OPERAÇÃO / RESULTADO</p>
-          <h2>Vendas e lucro</h2>
-          <p>Acompanhe o que entrou, o que custou e quais produtos precisam da sua atenção.</p>
+
+          <h1>Vendas e lucro</h1>
+
         </div>
         <div className="sales-controls">
           <div className="period-switch" role="group" aria-label="Período">

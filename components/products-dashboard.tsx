@@ -264,9 +264,7 @@ export function ProductsDashboard() {
     <section className="products-page">
       <header className="page-header clean-page-header">
         <div>
-          <p className="page-kicker">Comprar</p>
           <h1>Produtos</h1>
-          <p>Quanto cada produto deixa, quanto capital está parado e quando repor.</p>
         </div>
         <div className="page-header-actions">
           <button
@@ -285,6 +283,7 @@ export function ProductsDashboard() {
 
       {data && (
         <>
+          <details className="work-details"><summary>Indicadores de estoque</summary>
           <section className="clean-kpi-grid product-overview-kpis">
             <article className="clean-kpi-card">
               <span>SKUs / anúncios</span>
@@ -310,6 +309,7 @@ export function ProductsDashboard() {
               <small>custo, giro e margem</small>
             </article>
           </section>
+          </details>
 
           <section className="clean-panel products-table-panel">
             <div className="products-table-toolbar">

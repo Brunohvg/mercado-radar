@@ -16,8 +16,10 @@ const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL
 export function PurchaseOrders() {
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState("");
+  const [focusedItem, setFocusedItem] = useState("");
 
   useEffect(() => {
+    setFocusedItem(new URLSearchParams(window.location.search).get("item") ?? "");
     let active = true;
     fetch("/api/purchase-order", { cache: "no-store" })
       .then(async (r) => {
@@ -34,11 +36,8 @@ export function PurchaseOrders() {
       <header className="page-header clean-page-header">
         <div>
           <p className="page-kicker">Comprar</p>
-          <h1>Pedido de compra</h1>
-          <p>
-            Produtos com necessidade de estoque aparecem com quantidade e custo. A mensagem de compra só libera quando
-            histórico e resultado financeiro confirmam a decisão.
-          </p>
+          <h1>Reposição de estoque</h1>
+          <p>Revise as quantidades por fornecedor antes de preparar o pedido.</p>
         </div>
       </header>
 
@@ -47,21 +46,19 @@ export function PurchaseOrders() {
 
       {data && (
         <>
-          <p className="po-rule">
-            Regra: entra o produto cujo estoque não cobre o prazo de entrega ({data.settings.leadTimeDays} dias, ou o do
-            fornecedor) mais {data.settings.safetyDays} dias de segurança. A quantidade cobre {data.settings.coverageDays}{" "}
-            dias de vendas, pela média dos últimos {data.days} dias.{" "}
-            <a href="/configuracoes">Mudar prazos</a>
-            {!data.historyComplete && <b> Histórico de vendas incompleto: sincronize para não comprar de menos.</b>}
-          </p>
+          {!data.historyComplete && <p className="po-warn" role="status">Histórico de vendas incompleto. <a href="/vendas">Ver vendas e sincronizar</a></p>}
+          <details className="work-details"><summary>Critérios de reposição</summary>
+            <p>Prazo padrão de entrega de {data.settings.leadTimeDays} dias, com {data.settings.safetyDays} dias de segurança. O cálculo usa {data.days} dias de vendas e sugere cobertura para {data.settings.coverageDays} dias. O prazo cadastrado no fornecedor tem preferência.</p>
+            <a href="/configuracoes">Ajustar prazos</a>
+          </details>
           {!data.orders.length ? (
             <div className="clean-panel module-empty">
-              <strong>Nada para repor agora</strong>
-              <span>O estoque de todos os produtos que venderam cobre o prazo de entrega com folga.</span>
+              <strong>{data.historyComplete ? "Nada para repor agora" : "Aguardando histórico completo"}</strong>
+              <span>{data.historyComplete ? "O estoque dos produtos com vendas cobre o prazo de reposição." : "Sincronize as vendas para confirmar a necessidade de compra."}</span>
             </div>
           ) : (
             <div className="po-list">
-              {data.orders.map((order) => <OrderCard key={order.name} order={order} />)}
+              {data.orders.map((order) => <OrderCard key={order.name} order={order} focusedItem={focusedItem} />)}
             </div>
           )}
         </>
@@ -70,8 +67,9 @@ export function PurchaseOrders() {
   );
 }
 
-function OrderCard({ order }: { order: PurchaseOrder }) {
+function OrderCard({ order, focusedItem }: { order: PurchaseOrder; focusedItem: string }) {
   const [qty, setQty] = useState<Record<string, string>>(Object.fromEntries(order.lines.map((l) => [l.mlItemId, String(l.quantity)])));
+  const [copyError, setCopyError] = useState(false);
   const [copied, setCopied] = useState(false);
   const lines = order.lines
     .map((l) => ({ ...l, quantity: Math.max(0, Math.floor(Number(qty[l.mlItemId]) || 0)) }))
@@ -81,23 +79,25 @@ function OrderCard({ order }: { order: PurchaseOrder }) {
   const missingCost = lines.some((l) => l.unitCost == null);
   const message = canContactSupplier ? orderMessage(order, lines) : "";
   const phone = order.contact?.phone?.replace(/\D/g, "");
-  const valueGap = order.minOrderGap == null ? null : order.minOrderGap - (total - order.total);
-  const unitsGap = order.minUnitsGap == null ? null : order.minUnitsGap - (lines.reduce((s, l) => s + l.quantity, 0) - order.units);
+  const valueGap = order.minimumValue == null ? null : order.minimumValue - total;
+  const unitsGap = order.minimumUnits == null ? null : order.minimumUnits - lines.reduce((s, l) => s + l.quantity, 0);
 
   async function copy() {
     if (!canContactSupplier) return;
+    setCopyError(false);
     try {
       await navigator.clipboard.writeText(message);
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
-    } catch { /* sem permissão de área de transferência */ }
+    } catch { setCopyError(true); }
   }
 
   return (
-    <article className={`clean-panel po-card${order.urgent ? " po-card--urgent" : ""}`}>
-      <header className="po-card-head">
+    <details open={order.lines.some(line => line.mlItemId === focusedItem) || undefined} className={`clean-panel po-card${order.urgent ? " po-card--urgent" : ""}`}>
+      <summary className="po-card-head">
         <div>
-          <h2>{order.name}</h2>
+          <strong className="po-supplier-name">{order.name}</strong>
+          <span className="po-readiness">{lines.length === 0 ? "Sem unidades selecionadas" : canContactSupplier ? "Pronto para preparar" : "Revisar antes de comprar"} · {order.lines.length} produto(s)</span>
           <small>
             {order.registered
               ? [order.contact?.name, order.contact?.phone, order.leadTimeDays != null ? `entrega em ${order.leadTimeDays} dia(s)` : null].filter(Boolean).join(" · ") || "Cadastro sem contato"
@@ -107,11 +107,11 @@ function OrderCard({ order }: { order: PurchaseOrder }) {
           </small>
         </div>
         <div className="po-total">
-          <span>Total {missingCost ? "conhecido" : ""}</span>
+          <span>{missingCost ? "Estimativa parcial" : "Compra estimada"}</span>
           <strong>{money.format(total)}</strong>
           <small>{lines.reduce((s, l) => s + l.quantity, 0)} un.</small>
         </div>
-      </header>
+      </summary>
 
       <div className="po-table-wrap">
         <table className="po-table">
@@ -119,8 +119,8 @@ function OrderCard({ order }: { order: PurchaseOrder }) {
             <tr>
               <th>Produto</th>
               <th className="num">Estoque</th>
-              <th className="num">Dura</th>
-              <th className="num">Comprar</th>
+              <th className="num">Cobertura</th>
+              <th className="num">Qtd. sugerida</th>
               <th className="num">Custo un.</th>
               <th className="num">Subtotal</th>
             </tr>
@@ -129,7 +129,7 @@ function OrderCard({ order }: { order: PurchaseOrder }) {
             {order.lines.map((l) => {
               const q = Math.max(0, Math.floor(Number(qty[l.mlItemId]) || 0));
               return (
-                <tr key={l.mlItemId}>
+                <tr key={l.mlItemId} className={l.mlItemId === focusedItem ? "po-focused" : undefined}>
                   <td>
                     <strong title={l.title}>{l.title}</strong>
                     <small>vende {l.dailyUnits.toLocaleString("pt-BR")} por dia</small>
@@ -179,10 +179,11 @@ function OrderCard({ order }: { order: PurchaseOrder }) {
         )}
         {!order.registered && order.name !== "Sem fornecedor" && <a href="/fornecedores">Cadastrar fornecedor</a>}
       </div>
+      {copyError && <p role="status">Seu navegador bloqueou a cópia. Selecione o texto em “Ver mensagem”.</p>}
       <details className="po-preview">
         <summary>Ver mensagem</summary>
         {canContactSupplier ? <pre>{message}</pre> : <p>Mensagem bloqueada até validar a decisão de reposição. Linhas sem aprovação financeira não podem ser enviadas ao fornecedor.</p>}
       </details>
-    </article>
+    </details>
   );
 }

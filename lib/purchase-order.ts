@@ -103,6 +103,8 @@ export function buildPurchaseOrders(input: {
         units,
         total,
         missingCost,
+        minimumValue: g.supplier?.minOrderValue ?? null,
+        minimumUnits: g.supplier?.minOrderUnits ?? null,
         minOrderGap: minGap,
         minUnitsGap,
         urgent: lines.some((l) => l.urgent),

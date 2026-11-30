@@ -345,3 +345,6 @@
     margin-left: 48px;
   }
 }
+
+.rd-auth.rd-auth--connect { grid-template-columns: minmax(0, 1fr); place-items: center; }
+.rd-auth--connect .rd-auth__card { width: min(540px, 94vw); }

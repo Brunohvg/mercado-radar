@@ -64,7 +64,6 @@ export function Onboarding() {
     <section className="rd-onb">
       <header className="rd-onb__head">
         <h1>Primeiros passos</h1>
-        <p>Quatro passos para o Radar começar a mostrar o lucro real de cada produto.</p>
       </header>
 
       {error ? (

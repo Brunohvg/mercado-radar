@@ -10,7 +10,7 @@ export default function ExtensionPage() {
         <section className="extension-install-page">
           <header className="page-header clean-page-header">
             <div>
-              <p className="page-kicker">Configuração</p>
+
               <h1>Extensão Radar</h1>
               <p>
                 Abra um produto e analise demanda e preços sem login. Para margem,
@@ -24,9 +24,7 @@ export default function ExtensionPage() {
 
           <section className="clean-panel extension-install-hero">
             <div className="extension-install-copy">
-              <span className="extension-install-kicker">
-                Instalação no Windows e Linux
-              </span>
+
               <h2>Instale no Chrome ou Chromium</h2>
               <p>
                 Escolha o instalador para seu sistema. Ele prepara os arquivos da extensão em uma pasta local, sem modificar o sistema ou exigir acesso administrativo. No navegador, confirme a instalação em modo de desenvolvedor.

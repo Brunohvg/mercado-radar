@@ -60,6 +60,7 @@ export function ExecutiveDashboard() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const run = useRef(0);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const load = useCallback(async () => {
     const current = ++run.current;
     setLoading(true);
@@ -105,6 +106,7 @@ export function ExecutiveDashboard() {
         ),
       );
       await load();
+      setRefreshVersion(v => v + 1);
       if (results.some((r) => r.sync?.truncated))
         setError(
           "Importação parcial. Há mais dados no Mercado Livre; os indicadores mostram apenas o histórico importado.",
@@ -132,8 +134,8 @@ export function ExecutiveDashboard() {
           <p className="page-kicker">
             {visible?.workspaceName || "Minha operação"}
           </p>
-          <h1>Seu radar de decisões</h1>
-          <p>Saiba onde agir para proteger lucro e fazer o estoque girar.</p>
+          <h1>Minha operação</h1>
+
         </div>
         <div className="page-header-actions">
           <select
@@ -156,51 +158,7 @@ export function ExecutiveDashboard() {
           </button>
         </div>
       </header>
-      <section className="radar-journey" aria-labelledby="radar-journey-title">
-        <div className="radar-journey-heading">
-          <div>
-            <p className="page-kicker">Do produto à decisão</p>
-            <h2 id="radar-journey-title">Quatro respostas antes de comprar</h2>
-          </div>
-          <p>Avance com dados e condições confirmadas, sem pular custos.</p>
-        </div>
-        <ol className="radar-journey-list">
-          <li>
-            <Link href="/oportunidades">
-              <span className="radar-journey-step">01</span>
-              <strong>O que vender?</strong>
-              <span>Explore oportunidades e confira as evidências de mercado.</span>
-              <b>Explorar produtos <i aria-hidden="true">→</i></b>
-            </Link>
-          </li>
-          <li>
-            <Link href="/onde-comprar">
-              <span className="radar-journey-step">02</span>
-              <strong>Onde comprar?</strong>
-              <span>Pesquise fornecedores e registre cotações por produto.</span>
-              <b>Buscar fornecedores <i aria-hidden="true">→</i></b>
-            </Link>
-          </li>
-          <li>
-            <Link href="/onde-comprar?modo=capital">
-              <span className="radar-journey-step">03</span>
-              <strong>Quanto investir?</strong>
-              <span>Compare mínimos de compra com o capital disponível.</span>
-              <b>Planejar investimento <i aria-hidden="true">→</i></b>
-            </Link>
-          </li>
-          <li>
-            <Link href="/analisar">
-              <span className="radar-journey-step">04</span>
-              <strong>Quanto posso ganhar?</strong>
-              <span>Simule preço e custos; veja o que ainda falta confirmar.</span>
-              <b>Calcular lucro <i aria-hidden="true">→</i></b>
-            </Link>
-          </li>
-        </ol>
-      </section>
-      <SetupChecklist />
-      <PilotBriefing />
+      {visible?.connected && <PilotBriefing key={refreshVersion} />}
       {error && (
         <div className="error" role="alert">
           {error} <button onClick={() => void load()}>Tentar novamente</button>
@@ -217,8 +175,8 @@ export function ExecutiveDashboard() {
           <span className="radar-symbol" aria-hidden="true">
             ◎
           </span>
-          <p className="page-kicker">Comece pelo que importa</p>
-          <h2>Transforme suas vendas em decisões.</h2>
+
+          <h2>Conecte o Mercado Livre</h2>
           <p>
             Conecte sua conta, confira os custos e descubra quanto sobra em cada
             produto.
@@ -331,16 +289,14 @@ export function ExecutiveDashboard() {
             </form>
             <Link href="/analisar">Só quero calcular o lucro de um anúncio →</Link>
           </section>
+          <SetupChecklist key={refreshVersion} />
           <footer className="radar-data-note">
             <span>
               {visible.lastSyncedAt
                 ? `Vendas atualizadas em ${new Date(visible.lastSyncedAt).toLocaleString("pt-BR")}`
                 : "Vendas ainda não sincronizadas"}
             </span>
-            <span>
-              Decisões orientam sua revisão. Preços e compras dependem da sua
-              aprovação.
-            </span>
+
           </footer>
         </>
       )}

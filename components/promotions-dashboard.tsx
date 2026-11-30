@@ -74,12 +74,14 @@ export function PromotionsDashboard() {
 
       {data && (
         <>
+          <details className="work-details"><summary>Resumo dos convites</summary>
           <section className="clean-kpi-grid promo-kpis">
             <article className="clean-kpi-card accent"><span>Vale aceitar</span><strong>{counts.ACEITAR ?? 0}</strong><small>margem na meta</small></article>
             <article className="clean-kpi-card"><span>Abaixo da meta</span><strong>{counts.APERTADO ?? 0}</strong><small>lucro, mas pouco</small></article>
             <article className="clean-kpi-card"><span>Dão prejuízo</span><strong>{counts.RECUSAR ?? 0}</strong><small>não aceite</small></article>
             <article className="clean-kpi-card"><span>Faltam dados</span><strong>{counts.SEM_DADOS ?? 0}</strong><small>custo ou tarifa</small></article>
           </section>
+          </details>
 
           {!data.invites.length ? (
             <div className="clean-panel module-empty">

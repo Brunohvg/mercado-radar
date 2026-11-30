@@ -22,7 +22,10 @@ test("reposição aparece quando o estoque acaba antes do prazo do fornecedor, c
   const b = buildBriefing({ products: [product({ stock: 3, cost: 22 })], sales: sales("MLB1", 30), questions: [], settings, historyComplete: true, days: 30 });
   const restock = b.actions.find((a) => a.kind === "RESTOCK");
   assert.ok(restock);
-  assert.match(restock.headline, /Acaba em 3 dia\(s\): compre 18 un\. pagando até/);
+  assert.equal(restock.headline, "Estoque para 3 dias");
+  assert.match(restock.detail, /18 un/);
+  assert.equal(restock.cta.href, "/reposicao?item=MLB1");
+  assert.match(restock.formula, /Teto de compra/);
   assert.equal(b.actions.find((a) => a.kind === "BELOW_FLOOR")?.kind, "BELOW_FLOOR");
 });
 

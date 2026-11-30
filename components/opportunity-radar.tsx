@@ -469,12 +469,7 @@ export function OpportunityRadar() {
     <section className="opportunity-page">
       <header className="page-header clean-page-header opportunity-page-header">
         <div>
-          <p className="page-kicker">Mercado</p>
           <h1>Radar de oportunidades</h1>
-          <p>
-            Pesquise produtos e compare demanda, preço e potencial antes de
-            simular o seu custo.
-          </p>
         </div>
       </header>
 
@@ -1182,33 +1177,7 @@ export function OpportunityRadar() {
       )}
 
       {!loading && !data && (
-        <section className="opportunity-first-state">
-          <div className="opportunity-first-state-copy">
-            <h2>Comece por um produto real</h2>
-            <p>
-              Digite um termo ou toque numa tendência. O Radar lê os anúncios
-              comparáveis do Mercado Livre na hora e mostra:
-            </p>
-            <ul>
-              <li>
-                <strong>Faixa de preço</strong>
-                <span>mediana e faixa típica do mercado</span>
-              </li>
-              <li>
-                <strong>Demanda por anúncio</strong>
-                <span>vendas e faturamento estimados por mês</span>
-              </li>
-              <li>
-                <strong>Score</strong>
-                <span>nota de 0 a 100 com a confiança de cada dado</span>
-              </li>
-            </ul>
-            <small>
-              Quanto mais específico o termo — marca, modelo, quantidade ou
-              medida — melhores os comparáveis.
-            </small>
-          </div>
-        </section>
+        <p className="opportunity-search-tip">Inclua marca, medida e quantidade do kit para comparar ofertas equivalentes.</p>
       )}
     </section>
   );

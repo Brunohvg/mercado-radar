@@ -522,12 +522,7 @@ export function KitOptimizer() {
     <div className="intel-workspace">
       <header className="page-header">
         <div>
-          <p className="eyebrow">Simulador inteligente</p>
           <h1>Qual kit vale testar?</h1>
-          <p>
-            Compare o que sobra em cada combinação. Custos e estoque mudam o
-            resultado na hora.
-          </p>
         </div>
         <Link className="secondary" href="/concorrentes">
           Pesquisar concorrentes →

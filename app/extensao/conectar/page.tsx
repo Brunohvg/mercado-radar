@@ -55,8 +55,8 @@ export default function ConnectExtensionPage() {
     }
   }
   return (
-    <main className="rd-auth" style={{ display: "grid", placeItems: "center", minHeight: "100vh" }}>
-      <section className="rd-auth__card" style={{ width: "min(540px, 94vw)" }}>
+    <main className="rd-auth rd-auth--connect">
+      <section className="rd-auth__card">
         <div className="rd-auth__brand">
           <img src="/brand/mark.svg" alt="" aria-hidden="true" />
           <div><strong>Vidalys Radar</strong><small>Vincular extensão ao navegador</small></div>

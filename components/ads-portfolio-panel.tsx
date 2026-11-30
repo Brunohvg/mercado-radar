@@ -133,6 +133,7 @@ export function AdsPortfolioPanel() {
                   </span>
                   <strong>{i.title}</strong>
                   <p>{i.reason}</p>
+                  {i.action === "Revisar oferta" && <a href={"/melhorar-anuncio?item=" + encodeURIComponent(i.id)}>Revisar este anúncio →</a>}
                   <details>
                     <summary>Ver dados da decisão</summary>
                     <p>

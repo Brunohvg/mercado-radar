@@ -517,3 +517,15 @@
     min-height: 140px;
   }
 }
+
+.overview-dashboard .pilot-head { border-bottom: 1px solid var(--line); padding-bottom: var(--s-3); }
+.overview-dashboard .pilot { border-top: 3px solid var(--brand); }
+
+.overview-dashboard > .clean-page-header {
+  padding: clamp(18px, 3vw, 32px);
+  background: radial-gradient(ellipse at top right, #185b72, transparent 62%), var(--night);
+  border-radius: var(--r-md);
+}
+.overview-dashboard > .clean-page-header h1 { color: white; }
+.overview-dashboard > .clean-page-header .page-kicker { color: #9ce2df; }
+.overview-dashboard > .clean-page-header .page-header-actions > * { background-color: var(--surface); color: var(--ink-900); }

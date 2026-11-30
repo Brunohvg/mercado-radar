@@ -261,12 +261,8 @@ export function CompetitorRadar() {
     <div className="intel-workspace">
       <header className="page-header">
         <div>
-          <p className="eyebrow">Pesquisa competitiva</p>
           <h1>Compare o produto certo</h1>
-          <p>
-            Veja quanto custa cada unidade e o que realmente coincide entre as
-            ofertas.
-          </p>
+          <p>Compare preço por unidade entre ofertas equivalentes.</p>
         </div>
         <Link className="secondary" href={reference && /^MLB\d+$/.test(reference.id) ? "/kits?ref="+reference.id : "/kits"}>
           Simular kits →

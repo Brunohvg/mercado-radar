@@ -45,17 +45,17 @@ export function PilotBriefing() {
   if (!data)
     return (
       <section className="clean-panel pilot" aria-busy="true">
-        <p className="page-kicker">Piloto · hoje</p>
+        <p className="page-kicker">Prioridades</p>
         <h2>Lendo seus pedidos, estoque e perguntas…</h2>
       </section>
     );
 
-  const visible = showAll ? data.actions : data.actions.slice(0, 5);
+  const visible = showAll ? data.actions : data.actions.slice(0, 3);
   return (
     <section className="clean-panel pilot" aria-labelledby="pilot-title">
       <header className="pilot-head">
         <div>
-          <p className="page-kicker">Piloto · hoje</p>
+          <p className="page-kicker">Prioridades</p>
           <h2 id="pilot-title">
             {data.actions.length
               ? `${data.actions.length} ${data.actions.length === 1 ? "ação" : "ações"} para hoje`
@@ -63,8 +63,8 @@ export function PilotBriefing() {
           </h2>
           <p>
             {data.actions.length
-              ? "Em ordem de dinheiro em jogo, calculado com a tarifa e o frete que o Mercado Livre cobrou nos seus pedidos."
-              : "Estoque, margem e perguntas estão em dia. O Piloto confere de novo a cada visita."}
+              ? "Ordenadas pelo valor em jogo."
+              : "Nenhuma pendência identificada nos dados disponíveis."}
           </p>
         </div>
       </header>
@@ -77,13 +77,9 @@ export function PilotBriefing() {
                 <span className={`pilot-kind pilot-kind--${KIND[action.kind].tone}`}>{KIND[action.kind].label}</span>
                 <strong className="pilot-product" title={action.title}>{action.title}</strong>
                 <p className="pilot-headline">{action.headline}</p>
-                <p className="pilot-detail">{action.detail}</p>
-                {action.formula && (
-                  <details className="pilot-formula">
-                    <summary>Ver a conta</summary>
-                    <p>{action.formula}</p>
-                  </details>
-                )}
+                <details className="pilot-formula"><summary>Por que agir?</summary>
+                  <p>{action.detail}</p>{action.formula && <p>{action.formula}</p>}
+                </details>
                 {done[action.id] ? (
                   <p className="pilot-done" role="status">{done[action.id]}</p>
                 ) : action.execute ? (
@@ -108,9 +104,9 @@ export function PilotBriefing() {
         </ol>
       )}
 
-      {data.actions.length > 5 && (
+      {data.actions.length > 3 && (
         <button type="button" className="secondary pilot-more" onClick={() => setShowAll((v) => !v)}>
-          {showAll ? "Mostrar só as 5 principais" : `Ver todas as ${data.actions.length} ações`}
+          {showAll ? "Mostrar as 3 principais" : `Ver todas as ${data.actions.length} ações`}
         </button>
       )}
 
@@ -119,7 +115,7 @@ export function PilotBriefing() {
           {data.assumptions.map((text) => <li key={text}>{text}</li>)}
         </ul>
       )}
-      <p className="pilot-foot">O Piloto só muda algo na sua conta depois do seu clique em confirmar. Tudo fica registrado.</p>
+
     </section>
   );
 }

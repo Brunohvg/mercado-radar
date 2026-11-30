@@ -36,35 +36,24 @@ type MenuItem = {
 // As rotas antigas continuam acessíveis por abas e ferramentas complementares.
 type MenuGroup = { label: string | null; items: MenuItem[] };
 const menuGroups: MenuGroup[] = [
-  { label: null, items: [{ href: "/", label: "Início", icon: "dashboard", also: ["/onboarding"] }] },
-  {
-    label: "Descobrir",
-    items: [
-      { href: "/oportunidades", label: "O que vender", icon: "market", also: ["/mercado", "/monitoramento", "/concorrentes", "/ean"] },
-      { href: "/onde-comprar", label: "Onde comprar", icon: "suppliers", also: ["/fornecedores"] },
-    ],
-  },
-  {
-    label: "Planejar",
-    items: [
-      { href: "/onde-comprar?modo=capital", label: "Quanto investir", icon: "products" },
-      { href: "/analisar", label: "Quanto posso ganhar", icon: "analysis" },
-    ],
-  },
-  {
-    label: "Operar",
-    items: [
-      { href: "/vendas", label: "Vendas e lucro", icon: "sales" },
-      { href: "/anuncios", label: "Anúncios", icon: "listings", also: ["/melhorar-anuncio", "/promocoes", "/publicidade"] },
-      { href: "/reposicao", label: "Estoque e compras", icon: "products", also: ["/produtos"] },
-      { href: "/assistente-anuncios", label: "Criar anúncio", icon: "listings" },
-    ],
-  },
+  { label: null, items: [{ href: "/", label: "Início", icon: "dashboard" }] },
+  { label: "Minha loja", items: [
+    { href: "/vendas", label: "Vendas e lucro", icon: "sales" },
+    { href: "/anuncios", label: "Anúncios", icon: "listings", also: ["/melhorar-anuncio", "/promocoes", "/assistente-anuncios"] },
+    { href: "/publicidade", label: "Publicidade", icon: "market" },
+    { href: "/reposicao", label: "Reposição", icon: "products", also: ["/produtos", "/fornecedores"] },
+  ] },
+  { label: "Pesquisar", items: [
+    { href: "/oportunidades", label: "Oportunidades", icon: "market", also: ["/mercado", "/monitoramento"] },
+    { href: "/onde-comprar", label: "Onde comprar", icon: "suppliers" },
+    { href: "/analisar", label: "Calcular lucro", icon: "analysis" },
+  ] },
   { label: null, items: [{ href: "/configuracoes", label: "Configurações", icon: "integrations", also: ["/integracoes", "/extensao"] }] },
 ];
 const mainItems: MenuItem[] = menuGroups.flatMap((g) => g.items);
 
 const moreItems: MenuItem[] = [
+  { href: "/ean", label: "Consultar códigos EAN", icon: "products" },
   { href: "/historico", label: "Histórico de análises", icon: "history" },
   { href: "/onboarding", label: "Primeiros passos", icon: "steps" },
   { href: "/concorrentes", label: "Comparar concorrentes", icon: "market" },
@@ -229,7 +218,7 @@ export function AppNavigation() {
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [capitalMode, setCapitalMode] = useState(false);
+
   const [intelligenceEnabled, setIntelligenceEnabled] = useState(false);
   const [account, setAccount] = useState<{
     loaded: boolean;
@@ -240,13 +229,6 @@ export function AppNavigation() {
   useEffect(() => {
     setCollapsed(window.localStorage.getItem("radar.sidebar.collapsed") === "1");
   }, []);
-
-  useEffect(() => {
-    const syncCapitalMode = () => setCapitalMode(new URLSearchParams(window.location.search).get("modo") === "capital");
-    syncCapitalMode();
-    window.addEventListener("popstate", syncCapitalMode);
-    return () => window.removeEventListener("popstate", syncCapitalMode);
-  }, [pathname]);
 
   useEffect(() => {
     let active = true;
@@ -300,12 +282,7 @@ export function AppNavigation() {
   }
 
   function isActive(href: string) {
-    const [targetPath, query = ""] = href.split("?");
-    if (targetPath === "/") return pathname === "/";
-    if (pathname !== targetPath && !pathname.startsWith(targetPath + "/")) return false;
-    if (query.includes("modo=capital")) return capitalMode;
-    if (targetPath === "/onde-comprar" && capitalMode) return false;
-    return true;
+    return pathname === href || (href !== "/" && pathname.startsWith(href + "/"));
   }
 
   function isMainActive(item: MenuItem) {
@@ -318,12 +295,9 @@ export function AppNavigation() {
         className={"nav-item " + (active ? "active" : "")}
         href={item.href}
         key={item.href}
-        onClick={() => {
-          if (item.href.startsWith("/onde-comprar")) setCapitalMode(item.href.includes("modo=capital"));
-          setOpen(false);
-        }}
+        onClick={() => setOpen(false)}
         title={collapsed ? item.label : undefined}
-        aria-current={active ? "page" : undefined}
+        aria-current={active ? (pathname === item.href ? "page" : "location") : undefined}
       >
         <span className="nav-item-icon">
           <MenuIcon name={item.icon} />
@@ -380,7 +354,7 @@ export function AppNavigation() {
             </span>
             <div className="brand-copy">
               <strong>Vidalys Radar</strong>
-              <small>Inteligência para revender</small>
+
             </div>
           </Link>
 
@@ -394,7 +368,7 @@ export function AppNavigation() {
           </button>
         </div>
 
-        {!collapsed && <ProductSearch onNavigate={() => setOpen(false)} />}
+        {(!collapsed || open) && <ProductSearch onNavigate={() => setOpen(false)} />}
 
         <nav className="sidebar-nav" aria-label="Navegação principal">
           {menuGroups.map((group, index) => (

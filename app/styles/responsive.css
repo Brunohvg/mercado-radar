@@ -2,6 +2,7 @@
 .mobile-topbar { display: none; }
 @media (max-width: 960px) {
   .mobile-topbar { position: fixed; inset: 0 0 auto 0; z-index: 55; display: flex; align-items: center; gap: 12px; height: 60px; padding: 0 16px; background: var(--sidebar-bg); border-bottom: 1px solid var(--sidebar-line); box-shadow: 0 4px 14px rgba(20, 38, 61, 0.05); }
+  .shell:has(.sidebar.mobile-open) .mobile-topbar { z-index: 44; }
   .mobile-topbar .mobile-nav-button { position: static; box-shadow: none; width: 40px; height: 40px; background: var(--sidebar-hover); }
   .mobile-topbar-brand { display: flex; align-items: center; gap: 8px; color: var(--ink-900); text-decoration: none; font-weight: 700; font-size: 16px; letter-spacing: -0.01em; }
   .mobile-topbar-brand img { width: 28px; height: 28px; }
@@ -47,10 +48,9 @@
   .clean-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
   .clean-kpi-card strong { font-size: 22px; overflow-wrap: anywhere; }
 
-  /* Abas de seção: rolam de lado, sem cortar a página. */
-  .section-tabs { margin-left: calc(var(--s-4) * -1); margin-right: calc(var(--s-4) * -1); padding: 0 var(--s-4); scrollbar-width: none; }
-  .section-tabs::-webkit-scrollbar { display: none; }
-  .section-tabs a { padding: 10px 12px; }
+  .section-tabs { flex-wrap: wrap; overflow: visible; gap: 4px; border: 0; }
+  .section-tabs a { padding: 8px 10px; border: 0; border-radius: var(--r-sm); font-size: var(--fs-13); }
+  .section-tabs a[aria-current="page"] { background: var(--brand-tint); color: var(--brand-600); }
 
   /* Painéis, formulários e confirmações. */
   .clean-panel { padding: 14px !important; }

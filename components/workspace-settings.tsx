@@ -246,11 +246,7 @@ export function WorkspaceSettings() {
     <section className="workspace-settings">
       <header className="page-header clean-page-header">
         <div>
-          <p className="page-kicker">Sua operação</p>
           <h1>Metas, custos e acesso</h1>
-          <p>
-            Uma base financeira consistente para todas as decisões do Radar.
-          </p>
         </div>
       </header>
       {error && (

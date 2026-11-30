@@ -980,3 +980,8 @@
 .pilot-exec-warn { font-size: var(--fs-13, 13px); font-weight: 600; color: var(--warn-ink); }
 .pilot-exec-error { margin: 0; font-size: var(--fs-13, 13px); color: var(--risk-ink); }
 .pilot-done { margin: var(--s-2) 0 0; font-weight: 600; color: var(--ok); }
+
+.work-details { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: 0 var(--s-4); color: var(--ink-700); }
+.work-details > summary { cursor: pointer; padding: var(--s-3) 0; font-weight: 650; color: var(--ink-900); }
+.work-details[open] { padding-bottom: var(--s-4); }
+.work-details > summary:focus-visible, .po-card > summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }

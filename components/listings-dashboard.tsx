@@ -367,11 +367,7 @@ export function ListingsDashboard() {
     <section className="listings-page">
       <header className="page-header clean-page-header">
         <div>
-          <p className="page-kicker">Vender</p>
           <h1>Anúncios</h1>
-          <p>
-            Crie anúncios ou atualize preço, estoque e conteúdo dos anúncios existentes.
-          </p>
         </div>
 
         <div className="page-header-actions">
@@ -403,6 +399,7 @@ export function ListingsDashboard() {
 
       {data && (
         <>
+          <details className="work-details"><summary>Indicadores dos anúncios</summary>
           <section className="listing-overview-grid">
             <div className="listing-overview-stack">
               <article className="clean-kpi-card listing-kpi-compact">
@@ -466,6 +463,14 @@ export function ListingsDashboard() {
               </p>
             </article>
           </section>
+          <footer className="table-footer-note">
+              <span>
+                O score Radar combina status, custo cadastrado, margem, vendas
+                recentes, cobertura de estoque e visibilidade. Não mistura
+                períodos incompatíveis para estimar conversão.
+              </span>
+            </footer>
+          </details>
 
           <section className="clean-panel products-table-panel listings-panel">
             <div className="products-table-toolbar">
@@ -527,7 +532,6 @@ export function ListingsDashboard() {
                     <th>Estoque</th>
                     <th>Vendas 30d</th>
                     <th>Margem</th>
-                    <th>Score</th>
                     <th aria-label="Ações" />
                   </tr>
                 </thead>
@@ -535,7 +539,7 @@ export function ListingsDashboard() {
                 <tbody>
                   {listings.length === 0 && (
                     <tr className="listing-empty-row">
-                      <td colSpan={8}>
+                      <td colSpan={7}>
                         <div className="empty-result">
                           <strong>
                             {data.products.length === 0
@@ -563,23 +567,14 @@ export function ListingsDashboard() {
                           <td>
                             <div className="clean-product-cell">
                               {item.thumbnail ? (
-                                <img src={item.thumbnail} alt="" loading="lazy" />
+                                <img src={item.thumbnail.replace(/^http:\/\//i, "https://")} alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} />
                               ) : (
                                 <span className="clean-product-thumb">ML</span>
                               )}
 
                               <div>
                                 <strong>{item.title}</strong>
-                                <small>
-                                  {[item.mlItemId, item.listingTypeId ? listingType(item.listingTypeId) : null, channelLabel(item.channel)].filter(Boolean).join(" · ")}
-                                  {item.sku ? " · SKU " + item.sku : ""}
-                                  {item.listingCreatedAt
-                                    ? " · desde " +
-                                      new Date(
-                                        item.listingCreatedAt,
-                                      ).toLocaleDateString("pt-BR")
-                                    : ""}
-                                </small>
+                                <small>{item.sku || item.mlItemId}</small>
                               </div>
                             </div>
                           </td>
@@ -618,33 +613,6 @@ export function ListingsDashboard() {
                           </td>
 
                           <td>
-                            <div
-                              className={
-                                "listing-score-pill " +
-                                scoreTone(item.score.total)
-                              }
-                              title={
-                                "Status " +
-                                item.score.breakdown.status +
-                                "/10 · Custo " +
-                                item.score.breakdown.cost +
-                                "/15 · Margem " +
-                                item.score.breakdown.margin +
-                                "/30 · Vendas " +
-                                item.score.breakdown.sales +
-                                "/20 · Estoque " +
-                                item.score.breakdown.inventory +
-                                "/15 · Visibilidade " +
-                                item.score.breakdown.visibility +
-                                "/10"
-                              }
-                            >
-                              <strong>{item.score.total}</strong>
-                              <span>/100</span>
-                            </div>
-                          </td>
-
-                          <td>
                             <div className="listing-row-actions">
                               <button
                                 type="button"
@@ -660,11 +628,11 @@ export function ListingsDashboard() {
                                 {isLoadingInsight ? "Abrindo…" : isOpen ? "Fechar" : "Editar"}
                               </button>
 
-                              <a className="row-improve-link" href={"/melhorar-anuncio?item=" + item.mlItemId} title="Título, ficha técnica e descrição com IA">
+                              {isOpen && <a className="row-improve-link" href={"/melhorar-anuncio?item=" + item.mlItemId} title="Título, ficha técnica e descrição com IA">
                                 Editar conteúdo
-                              </a>
+                              </a>}
 
-                              {item.permalink && (
+                              {isOpen && item.permalink && (
                                 <a
                                   className="row-external-link"
                                   href={item.permalink}
@@ -681,7 +649,7 @@ export function ListingsDashboard() {
 
                         {isOpen && (
                           <tr className="listing-insight-row">
-                            <td colSpan={8}>
+                            <td colSpan={7}>
                               <div className="listing-insight-panel">
                                 {isLoadingInsight && (
                                   <div className="listing-insight-loading">
@@ -693,6 +661,7 @@ export function ListingsDashboard() {
                                   <div className="error">{insightError}</div>
                                 )}
 
+                                  <p className="listing-reference">{[item.mlItemId, listingType(item.listingTypeId), channelLabel(item.channel), item.listingCreatedAt ? "Desde " + new Date(item.listingCreatedAt).toLocaleDateString("pt-BR") : null, "Pontuação " + item.score.total + "/100"].filter(Boolean).join(" · ")}</p>
                                   <ListingInsightPanel
                                     item={item}
                                     insight={insight ?? null}
@@ -715,13 +684,7 @@ export function ListingsDashboard() {
               </table>
             </div>
 
-            <footer className="table-footer-note">
-              <span>
-                O score Radar combina status, custo cadastrado, margem, vendas
-                recentes, cobertura de estoque e visibilidade. Não mistura
-                períodos incompatíveis para estimar conversão.
-              </span>
-            </footer>
+
           </section>
         </>
       )}

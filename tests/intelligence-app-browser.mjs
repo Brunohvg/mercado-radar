@@ -35,6 +35,10 @@ export async function runBrowserChecks({ base, cookie }) {
     "/anuncios",
     "/vendas",
     "/publicidade",
+    "/reposicao",
+    "/promocoes",
+    "/melhorar-anuncio",
+    "/assistente-anuncios",
     "/fornecedores",
     "/onde-comprar",
     "/extensao",
@@ -50,7 +54,8 @@ export async function runBrowserChecks({ base, cookie }) {
           waitUntil: "domcontentloaded",
         });
         assert.equal(response.status(), 200, path);
-        // Existing Sales uses h2 for its page heading; preserve its presentation.
+        await page.waitForLoadState("networkidle");
+        // Wait for a usable page heading before checking layout.
         await page.locator(".content h1, .content h2").first().waitFor();
         assert.equal(await page.locator(".sidebar").count(), 1, path);
         assert.doesNotMatch(
@@ -73,6 +78,26 @@ export async function runBrowserChecks({ base, cookie }) {
         console.log(`PASS app-browser ${path} at ${width}`);
       }
     }
+    await page.goto(base + "/reposicao");
+    const criteria = page.getByText("Critérios de reposição", { exact: true });
+    await criteria.click();
+    await page.getByRole("link", { name: "Ajustar prazos" }).waitFor();
+    const order = page.locator("details.po-card").first();
+    await order.locator("summary").first().click();
+    const quantity = order.getByRole("textbox", { name: /^Quantidade de/ }).first();
+    await quantity.waitFor();
+    const originalQuantity = await quantity.inputValue();
+    await quantity.fill("0");
+    await order.locator("summary").first().click();
+    await order.locator("summary").first().click();
+    assert.equal(await quantity.inputValue(), "0");
+    await quantity.fill(originalQuantity);
+    checks++;
+    await page.goto(base + "/extensao/conectar");
+    await page.getByRole("heading", { name: "Conectar extensão" }).waitFor();
+    await page.getByRole("button", { name: "Autorizar extensão neste navegador" }).click();
+    await page.getByText("Identificador da extensão inválido.").waitFor();
+    checks++;
     await page.goto(base + "/anuncios");
     await page.route("**/api/ml/listing-insights?*", (route) =>
       route.fulfill({ status: 503, json: { error: "Análise temporariamente indisponível" } }));

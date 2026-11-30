@@ -206,12 +206,7 @@ export function AnalysisHistoryDashboard() {
     <section className="analysis-history-page">
       <header className="page-header clean-page-header">
         <div>
-          <p className="page-kicker">Inteligência</p>
           <h1>Histórico de análises</h1>
-          <p>
-            Compare simulações feitas no painel e na extensão sem recalcular
-            tudo do zero.
-          </p>
         </div>
         <div className="page-header-actions">
           <a className="primary" href="/analisar">
@@ -225,6 +220,7 @@ export function AnalysisHistoryDashboard() {
 
       {!loading && (
         <>
+          <details className="work-details"><summary>Resumo das simulações</summary>
           <section className="clean-kpi-grid">
             <article className="clean-kpi-card">
               <span>Análises salvas</span>
@@ -250,6 +246,7 @@ export function AnalysisHistoryDashboard() {
               <small>histórico completo</small>
             </article>
           </section>
+          </details>
 
           <section className="clean-panel products-table-panel history-table-panel">
             <div className="products-table-toolbar history-toolbar">

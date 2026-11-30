@@ -63,9 +63,7 @@ export function LoginForm({ configured }: { configured: boolean }) {
         </div>
         <div className="rd-auth__pitch">
           <strong>Veja o que vende antes de investir.</strong>
-          <p>
-            Compare produtos, confira seus custos e encontre a próxima decisão para proteger seu lucro.
-          </p>
+
         </div>
       </aside>
 
@@ -74,12 +72,11 @@ export function LoginForm({ configured }: { configured: boolean }) {
           <img src="/brand/mark.svg" alt="" aria-hidden="true" />
           <div>
             <strong>Vidalys Radar</strong>
-            <small>Inteligência para vender no Mercado Livre</small>
+
           </div>
         </div>
 
         <h1>Entrar</h1>
-        <p>Acesse sua operação com seu e-mail e senha.</p>
 
         {!configured ? (
           <div className="rd-auth__error" role="alert">

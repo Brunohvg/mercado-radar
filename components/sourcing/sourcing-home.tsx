@@ -114,7 +114,6 @@ export function SourcingHome({ reference, focusCapital = false }: { reference: {
       <header className="page-header clean-page-header vr-home-header">
         <div>
           <h1>Onde comprar</h1>
-          <p>Encontre fornecedores, compare cotações e decida quanto investir.</p>
         </div>
       </header>
 

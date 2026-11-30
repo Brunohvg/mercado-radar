@@ -177,6 +177,7 @@ model MercadoLivreAccount {
   scopes                String?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
+  adsReview AdsPortfolioReview?
   extensionAccesses     RadarExtensionAccess[]
   extensionAuthCodes    RadarExtensionAuthCode[]
 }
@@ -668,4 +669,11 @@ model PilotActionLog {
   createdAt   DateTime @default(now())
 
   @@index([workspaceId, createdAt])
+}
+
+model AdsPortfolioReview {
+  accountId String @id
+  account MercadoLivreAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  checkedAt DateTime
+  payload Json
 }

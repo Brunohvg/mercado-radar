@@ -464,7 +464,7 @@ export async function syncMercadoLivreOrders(days = 30, accountId?: string) {
         itemsSaved: saved,
         // o Radar só trata vendas por anúncio como "oficiais" se a janela
         // tiver 30+ dias e nenhum pedido tiver ficado de fora
-        metadata: { days, total, truncated: orders.length < total },
+        metadata: { sellerUserId, days, total, truncated: orders.length < total },
       },
     });
 

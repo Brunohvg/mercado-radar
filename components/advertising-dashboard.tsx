@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AdsPortfolioPanel } from "@/components/ads-portfolio-panel";
 import type { AdsMarginResult } from "@/lib/ads-margin";
 
 type Campaign = {
@@ -204,7 +205,7 @@ export function AdvertisingDashboard() {
         <div>
           <p className="page-kicker">Vender</p>
           <h1>Publicidade x margem</h1>
-          <p>Quanto cada anúncio patrocinado gasta perto do lucro que o produto deixa. Primeiro os que comem a sua margem.</p>
+          <p>Decida quais produtos patrocinar e acompanhe o resultado das campanhas.</p>
         </div>
         <div className="page-header-actions">
           <select className="clean-select" aria-label="Período" value={days} onChange={(event) => setDays(Number(event.target.value))}>
@@ -217,6 +218,8 @@ export function AdvertisingDashboard() {
           </button>
         </div>
       </header>
+
+      <AdsPortfolioPanel />
 
       {loading && <div className="clean-loading">Lendo seus anúncios patrocinados...</div>}
       {error && <div className="error">{error}</div>}

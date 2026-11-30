@@ -1,3 +1,5 @@
+import { getMlSessionForAccount } from "@/lib/mercado-livre";
+import { reviewAdsPortfolio } from "@/lib/ads-portfolio-review";
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 import { refreshRadarWatchlist } from "@/lib/radar-monitoring";
@@ -37,7 +39,8 @@ async function run(request: Request) {
         const watchlist = await refreshRadarWatchlist({ limit: 200, accountId: account.id });
         const products = await syncMercadoLivreProducts(account.id);
         const orders = await syncMercadoLivreOrders(30, account.id);
-        results.push({ accountId: account.id, ok: true, watchlist, products, orders });
+        const review = await reviewAdsPortfolio(await getMlSessionForAccount(account.id), 5 * 60000);
+        results.push({ accountId: account.id, ok: true, watchlist, products, orders, adsReviewed: review.items.length });
       } catch {
         results.push({ accountId: account.id, ok: false, error: "Falha na sincronização desta conta. Verifique a integração e tente novamente." });
       }

@@ -1755,6 +1755,7 @@ export async function getProductAdsAdGroups(input: {
   dateFrom: string;
   dateTo: string;
   limit?: number;
+  itemId?: string;
   offset?: number;
 }) {
   const params = new URLSearchParams({
@@ -1767,6 +1768,8 @@ export async function getProductAdsAdGroups(input: {
     sort: "desc",
     sort_by: "cost",
   });
+
+  if (input.itemId) params.set("filters[item_ids]", input.itemId);
 
   return jsonFetch<{
     paging?: { offset?: number; total?: number; limit?: number };

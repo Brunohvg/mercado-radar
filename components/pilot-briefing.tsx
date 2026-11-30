@@ -38,7 +38,8 @@ export function PilotBriefing() {
         if (r.status === 409) { if (active) setDisconnected(true); return null; }
         const body = (await r.json().catch(() => ({}))) as Briefing;
         if (!r.ok || !Array.isArray(body.actions)) throw new Error(body.error || "Não foi possível montar o briefing.");
-        return { ...body, assumptions: Array.isArray(body.assumptions) ? body.assumptions : [] };
+        // O aviso de imposto já aparece no topo do Início; não repete aqui.
+        return { ...body, assumptions: Array.isArray(body.assumptions) ? body.assumptions.filter((a: string) => !a.startsWith("Imposto")) : [] };
       })
       .then((body) => { if (active) setData(body); })
       .catch((e) => { if (active) setError(e instanceof Error ? e.message : "Falha no briefing."); });
@@ -65,12 +66,13 @@ export function PilotBriefing() {
     <section className="clean-panel pilot" aria-labelledby="pilot-title">
       <header className="pilot-head">
         <div>
-          <p className="page-kicker">Prioridades</p>
+          <p className="vr-eyebrow">O que fazer hoje</p>
           <h2 id="pilot-title">
             {data.actions.length
-              ? `${data.actions.length} ${data.actions.length === 1 ? "ação" : "ações"} para hoje`
+              ? `${data.actions.length} ${data.actions.length === 1 ? "coisa vale" : "coisas valem"} a sua atenção`
               : "Nada urgente hoje"}
           </h2>
+          {!!data.actions.length && <p className="pilot-sub">Em ordem do dinheiro em jogo. Cada ação mostra o motivo.</p>}
 
         </div>
       </header>

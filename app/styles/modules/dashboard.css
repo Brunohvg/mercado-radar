@@ -523,5 +523,63 @@
 .overview-dashboard .pilot-item {border:0; border-radius:0; border-bottom:1px solid var(--line); padding:14px 0}
 .overview-dashboard .pilot-item:last-child {border-bottom:0}
 .overview-dashboard .pilot-product {font-weight:600;color:var(--ink-900)}
-.overview-dashboard .clean-kpi-card.accent {background:#eef4ff}
+
 .ads-search {display:grid;gap:6px;max-width:28rem;margin:12px 0}
+
+/* ---------------------------------------------------------------- */
+/* Início v2 — "Hoje na sua loja"                                    */
+/* ---------------------------------------------------------------- */
+.home-v2 { display: flex; flex-direction: column; gap: var(--s-6); }
+.home-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-6); flex-wrap: wrap; }
+.home-hero-copy { max-width: 720px; }
+.home-hero h1 { font-size: clamp(28px, 3.2vw, 40px); line-height: 1.08; color: var(--ink-900); }
+.home-hero-copy > p:last-child { margin-top: 10px; color: var(--ink-500); font-size: var(--fs-16); line-height: 1.55; }
+.home-hero-actions { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
+.home-note { margin: calc(var(--s-2) * -1) 0 0; padding: 10px 14px; border: 1px solid var(--warn-line); border-radius: var(--r-md); background: var(--warn-tint); color: var(--warn-ink); font-size: var(--fs-13); }
+.home-note a { font-weight: 700; color: var(--warn-ink); }
+.home-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr); gap: var(--s-5); align-items: start; }
+.home-side { display: flex; flex-direction: column; gap: var(--s-5); }
+.home-v2 .pilot { margin: 0; }
+.home-v2 .pilot-sub { margin-top: 4px; color: var(--ink-500); font-size: var(--fs-13); }
+.home-v2 .radar-discover { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.home-v2 .radar-discover h2 { font-size: var(--fs-18); }
+.home-v2 .radar-discover p { color: var(--ink-500); font-size: var(--fs-13); }
+.home-v2 .radar-discover form { display: flex; gap: 8px; margin-top: 6px; }
+.home-v2 .radar-discover input { flex: 1; min-width: 0; min-height: 42px; padding: 0 12px; border: 1px solid #cdd6e3; border-radius: var(--r-md); font: inherit; }
+
+/* Pergunte ao Radar: cartão escuro de destaque, como o "Seu programa" do Fideliza */
+.radar-ask { position: relative; display: flex; flex-direction: column; gap: 12px; padding: var(--s-6); border-radius: var(--r-lg); border: 1px solid #16306a; color: #fff; background: radial-gradient(circle at 100% 0%, rgba(0, 209, 230, 0.18), transparent 50%), linear-gradient(135deg, #0b1120 0%, #0c2a6c 100%); box-shadow: var(--shadow-card); }
+.radar-ask-head { display: flex; align-items: center; gap: 12px; }
+.radar-ask-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: rgba(0, 209, 230, 0.16); color: #5ee6f2; flex: none; }
+.radar-ask-kicker { margin: 0; color: #5ee6f2; font-size: var(--fs-11); font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; }
+.radar-ask h2 { color: #fff; font-size: var(--fs-18); font-weight: 800; letter-spacing: -0.02em; }
+.radar-ask-sub { margin: 0; color: #b9c8e6; font-size: var(--fs-13); }
+.radar-ask-form { display: flex; gap: 8px; }
+.radar-ask-form input { flex: 1; min-width: 0; min-height: 46px; padding: 0 14px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 12px; background: rgba(255, 255, 255, 0.08); color: #fff; font: inherit; }
+.radar-ask-form input::placeholder { color: #8fa3c7; }
+.radar-ask-form input:focus { outline: 2px solid rgba(94, 230, 242, 0.55); border-color: transparent; }
+.radar-ask-form button { min-height: 46px; padding: 0 16px; border: 0; border-radius: 12px; background: #5ee6f2; color: #0b1120; font: inherit; font-weight: 800; cursor: pointer; }
+.radar-ask-form button:disabled { opacity: 0.6; cursor: default; }
+.radar-ask-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.radar-ask-chips button { min-height: 34px; padding: 0 12px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px; background: rgba(255, 255, 255, 0.06); color: #dbe5f7; font: inherit; font-size: var(--fs-12); font-weight: 600; cursor: pointer; text-align: left; }
+.radar-ask-chips button:hover { background: rgba(94, 230, 242, 0.14); color: #fff; }
+.radar-ask-error { margin: 0; color: #ffd0c9; font-size: var(--fs-13); }
+.radar-ask-answer { display: flex; flex-direction: column; gap: 6px; padding: 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.1); }
+.radar-ask-answer strong { color: #fff; font-size: var(--fs-14); }
+.radar-ask-answer p { margin: 0; color: #dbe5f7; font-size: var(--fs-14); line-height: 1.5; }
+.radar-ask-answer .radar-ask-q { color: #8fa3c7; font-size: var(--fs-12); font-style: italic; }
+.radar-ask-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px; }
+.radar-ask-actions a { color: #5ee6f2; font-weight: 700; font-size: var(--fs-13); }
+.radar-ask-actions button { border: 0; background: transparent; color: #b9c8e6; font: inherit; font-size: var(--fs-13); cursor: pointer; text-decoration: underline; }
+
+@media (max-width: 1100px) {
+  .home-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .home-hero { align-items: stretch; }
+  .home-hero-actions { justify-content: space-between; }
+  .radar-ask { padding: var(--s-5); }
+  .radar-ask-form { flex-direction: column; }
+  .home-v2 .radar-discover form { flex-direction: column; }
+  .vr-chip { top: 12px; right: 12px; width: 32px; height: 32px; font-size: 12px; }
+}

@@ -2,6 +2,7 @@
 
 import { SetupChecklist } from "@/components/setup-checklist";
 import { PilotBriefing } from "@/components/pilot-briefing";
+import { RadarAssistant } from "@/components/radar-assistant";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -127,34 +128,39 @@ export function ExecutiveDashboard() {
   );
   const summary = visible?.summary;
   const coverage = summary?.profitCoveragePercent;
+  const greeting = (() => {
+    const h = new Date().getHours();
+    return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
+  })();
+  const storeName = visible?.workspaceName || visible?.nickname || "sua loja";
   return (
-    <section className="overview-dashboard" aria-busy={loading || refreshing}>
-      <header className="page-header clean-page-header">
-        <div>
-          <p className="page-kicker">
-            {visible?.workspaceName || "Mercado Livre"}
+    <section className="overview-dashboard home-v2" aria-busy={loading || refreshing}>
+      <header className="home-hero">
+        <div className="home-hero-copy">
+          <p className="vr-eyebrow">Vidalys Radar <span>•</span> {visible?.nickname || storeName}</p>
+          <h1>{greeting}, {storeName}.</h1>
+          <p>
+            {summary && visible?.connected
+              ? "Nos últimos " + days + " dias você vendeu " + money.format(summary.grossRevenue) +
+                (summary.profitReadyCount ? " e lucrou " + money.format(summary.realizedProfit) + " nos pedidos com custo." : ".") +
+                " Abaixo está o que mais vale a pena fazer agora."
+              : "O Radar lê suas vendas, estoque e anúncios e diz o que fazer, em linguagem simples."}
           </p>
-          <h1>Visão geral da loja</h1>
-
         </div>
-        <div className="page-header-actions">
-          <select
-            className="clean-select"
-            aria-label="Período dos indicadores"
-            value={days}
-            onChange={(e) => setDays(Number(e.target.value))}
-            disabled={refreshing}
-          >
-            <option value={7}>Últimos 7 dias</option>
-            <option value={30}>Últimos 30 dias</option>
-            <option value={90}>Últimos 90 dias</option>
-          </select>
+        <div className="home-hero-actions">
+          <div className="vr-segmented" role="group" aria-label="Período dos indicadores">
+            {[7, 30, 90].map((d) => (
+              <button key={d} type="button" aria-pressed={days === d} disabled={refreshing} onClick={() => setDays(d)}>
+                {d} dias
+              </button>
+            ))}
+          </div>
           <button
             className="clean-secondary"
             onClick={() => void refresh()}
             disabled={refreshing || loading || !visible?.connected}
           >
-            {refreshing ? "Sincronizando…" : "Atualizar dados"}
+            {refreshing ? "Atualizando…" : "Atualizar dados"}
           </button>
         </div>
       </header>
@@ -172,123 +178,92 @@ export function ExecutiveDashboard() {
       )}
       {visible && !visible.connected && (
         <section className="radar-welcome clean-panel">
-          <span className="radar-symbol" aria-hidden="true">
-            ◎
-          </span>
-
           <h2>Conecte o Mercado Livre</h2>
           <p>
-            Conecte sua conta, confira os custos e descubra quanto sobra em cada
-            produto.
+            Conecte sua conta e o Radar mostra quanto sobra em cada produto e o que fazer primeiro.
           </p>
           <div className="radar-start-steps">
             <span>01 · Conectar Mercado Livre</span>
-            <span>02 · Definir custos e impostos</span>
-            <span>03 · Encontrar sua próxima ação</span>
+            <span>02 · Informar custos e imposto</span>
+            <span>03 · Seguir as ações do dia</span>
           </div>
           <Link className="clean-primary" href="/integracoes">
             Conectar minha conta
           </Link>
-          <Link href="/configuracoes">Configurar minha operação →</Link>
         </section>
       )}
       {visible?.connected && (
         <>
-          {!visible.configured && (
-            <div className="radar-notice">
-              <div>
-                <strong>Complete o perfil financeiro</strong>
-                <p>
-                  Confirme seu imposto e o custo de embalagem/operação para
-                  liberar o lucro e as recomendações.
-                </p>
-              </div>
-              <Link className="clean-secondary" href="/configuracoes">
-                Definir custos
-              </Link>
-            </div>
-          )}
-          <section
-            className="clean-kpi-grid"
-            aria-label="Indicadores do período"
-          >
+          <section className="clean-kpi-grid home-kpis" aria-label="Indicadores do período">
             <article className="clean-kpi-card">
-              <span>Receita paga</span>
+              <i className="vr-chip vr-chip--blue" aria-hidden="true">R$</i>
+              <span>Vendas</span>
               <strong>{money.format(summary?.grossRevenue ?? 0)}</strong>
               <small>
                 {summary?.orders ?? 0} pedidos · {summary?.units ?? 0} unidades
               </small>
             </article>
-            <article
-              className={
-                "clean-kpi-card " +
-                (summary && summary.realizedProfit < 0
-                  ? "radar-loss"
-                  : "accent")
-              }
-            >
-              <span>Lucro conhecido · antes de Ads</span>
+            <article className={"clean-kpi-card " + (summary && summary.realizedProfit < 0 ? "radar-loss" : "accent")}>
+              <i className="vr-chip vr-chip--cyan" aria-hidden="true">↗</i>
+              <span>Lucro</span>
               <strong>
-                {summary?.profitReadyCount
-                  ? money.format(summary.realizedProfit)
-                  : "A apurar"}
+                {summary?.profitReadyCount ? money.format(summary.realizedProfit) : "A apurar"}
               </strong>
               <small>
-                {summary?.profitReadyCount ?? 0} pedidos com custos completos
+                antes de anúncios · {summary?.profitReadyCount ?? 0} pedidos com custo
               </small>
             </article>
             <article className="clean-kpi-card">
-              <span>Margem conhecida</span>
+              <i className="vr-chip vr-chip--green" aria-hidden="true">%</i>
+              <span>Margem</span>
               <strong>{percent(summary?.realizedMarginPercent ?? null)}</strong>
               <small>
-                {coverage == null ? "sem vendas no período" : `em ${coverage.toLocaleString("pt-BR", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}% da receita · `}
-                {coverage != null && <Link href="/vendas">ver vendas</Link>}
+                {coverage == null ? "sem vendas no período" : <>de cada R$ 100 vendidos · <Link href="/vendas">ver vendas</Link></>}
               </small>
             </article>
             <article className="clean-kpi-card">
-              <span>Capital conhecido em estoque</span>
+              <i className="vr-chip vr-chip--amber" aria-hidden="true">▣</i>
+              <span>Dinheiro em estoque</span>
               <strong>
-                {decisions.some((d) => d.inventoryCapital != null)
-                  ? money.format(inventoryCapital)
-                  : "A apurar"}
+                {decisions.some((d) => d.inventoryCapital != null) ? money.format(inventoryCapital) : "A apurar"}
               </strong>
               <small>
-                {decisions.filter((d) => d.inventoryCapital != null).length} de{" "}
-                {decisions.length} produtos com custo
+                pelo custo de {decisions.filter((d) => d.inventoryCapital != null).length} de {decisions.length} produtos
               </small>
             </article>
           </section>
-          <PilotBriefing key={refreshVersion} />
-          <section
-            className="radar-discover clean-panel"
-            aria-label="Pesquisar uma oportunidade"
-          >
-            <div>
-              <p className="page-kicker">Sua próxima oportunidade</p>
-              <h2>Pesquisar um produto</h2>
-              <p>
-                Compare fornecedores e cotações para uma nova compra.
-              </p>
+
+          {!visible.configured && (
+            <p className="home-note">
+              Seu imposto ainda não foi informado, então o lucro considera 0% de imposto.{" "}
+              <Link href="/configuracoes">Informar agora</Link>
+            </p>
+          )}
+
+          <div className="home-grid">
+            <PilotBriefing key={refreshVersion} />
+            <div className="home-side">
+              <RadarAssistant />
+              <section className="radar-discover clean-panel" aria-label="Pesquisar um produto novo">
+                <p className="vr-eyebrow">Próximo produto</p>
+                <h2>Quer vender algo novo?</h2>
+                <p>Cole o link de um anúncio ou escreva o nome. O Radar mostra fornecedores e quanto você pode pagar para ter lucro.</p>
+                <form action="/onde-comprar" method="GET">
+                  <label className="sr-only" htmlFor="dashboard-product-search">Produto para pesquisar</label>
+                  <input
+                    id="dashboard-product-search"
+                    type="search"
+                    name="q"
+                    minLength={2}
+                    maxLength={300}
+                    required
+                    placeholder="Link ou nome do produto"
+                  />
+                  <button className="clean-primary" type="submit">Pesquisar</button>
+                </form>
+              </section>
             </div>
-            <form action="/onde-comprar" method="GET">
-              <label className="sr-only" htmlFor="dashboard-product-search">
-                Produto para pesquisar
-              </label>
-              <input
-                id="dashboard-product-search"
-                type="search"
-                name="q"
-                minLength={2}
-                maxLength={300}
-                required
-                placeholder="Link do anúncio ou nome do produto"
-              />
-              <button className="clean-primary" type="submit">
-                Começar →
-              </button>
-            </form>
-            <Link href="/analisar">Só quero calcular o lucro de um anúncio →</Link>
-          </section>
+          </div>
           <SetupChecklist key={refreshVersion} />
           <footer className="radar-data-note">
             <span>
@@ -296,7 +271,6 @@ export function ExecutiveDashboard() {
                 ? `Vendas atualizadas em ${new Date(visible.lastSyncedAt).toLocaleString("pt-BR")}`
                 : "Vendas ainda não sincronizadas"}
             </span>
-
           </footer>
         </>
       )}

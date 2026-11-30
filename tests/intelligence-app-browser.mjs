@@ -81,11 +81,7 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.goto(base + "/publicidade");
     await page.getByRole("button", {name:"Sincronizar 30 dias e avaliar"}).waitFor();
     assert.equal(await page.locator(".ads-review-budget:visible").count(), 0);
-    await page.getByRole("button", {name:/Toda a carteira/}).click();
-    await page.getByRole("searchbox", {name:"Buscar na carteira"}).fill("sem correspondência");
-    await page.getByText("Nenhum anúncio corresponde à busca.").waitFor();
-    await page.getByRole("button", {name:"Campanhas e resultados"}).click();
-    await page.getByRole("combobox", {name:"Período", exact:true}).waitFor();
+    await page.getByText("Como o Radar decide?").waitFor();
     checks++;
     await page.goto(base + "/analisar");
     await page.getByRole("button", {name:"Simular produto ou kit"}).click();

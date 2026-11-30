@@ -379,7 +379,7 @@ try {
         "/onde-comprar",
       );
       await page
-        .getByText("Capital conhecido em estoque", { exact: true })
+        .getByText("Dinheiro em estoque", { exact: true })
         .waitFor();
       assert.match(
         await page.locator(".clean-kpi-card").last().innerText(),

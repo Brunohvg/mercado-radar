@@ -583,3 +583,18 @@
   .home-v2 .radar-discover form { flex-direction: column; }
   .vr-chip { top: 12px; right: 12px; width: 32px; height: 32px; font-size: 12px; }
 }
+
+/* Resultado das ações: vendas antes e depois, medidas nos pedidos. */
+.radar-impact h2 { margin: 2px 0 10px; font-size: var(--fs-18, 18px); }
+.radar-impact ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.radar-impact li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.radar-impact li > div { display: grid; gap: 2px; min-width: 0; }
+.radar-impact li strong { font-size: var(--fs-14, 14px); }
+.radar-impact li span { font-size: var(--fs-13, 13px); color: var(--ink-700); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.radar-impact li small { color: var(--ink-500); }
+.radar-impact-tag { flex: none; font-style: normal; font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 999px; background: var(--surface-2); color: var(--ink-500); }
+.radar-impact-tag.tone-good { background: var(--ok-tint); color: var(--ok); }
+.radar-impact-tag.tone-risk { background: var(--risk-tint); color: var(--risk-ink); }
+.radar-impact-tag.tone-brand { background: var(--brand-tint); color: var(--brand); }
+.radar-impact-empty, .radar-impact-note { margin: 0; color: var(--ink-500); font-size: var(--fs-13, 13px); line-height: 1.5; }
+.radar-impact-note { margin-top: 10px; }

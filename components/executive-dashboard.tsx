@@ -3,6 +3,7 @@
 import { SetupChecklist } from "@/components/setup-checklist";
 import { PilotBriefing } from "@/components/pilot-briefing";
 import { RadarAssistant } from "@/components/radar-assistant";
+import { RadarImpact } from "@/components/radar-impact";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -244,6 +245,7 @@ export function ExecutiveDashboard() {
             <PilotBriefing key={refreshVersion} />
             <div className="home-side">
               <RadarAssistant />
+              <RadarImpact />
               <section className="radar-discover clean-panel" aria-label="Pesquisar um produto novo">
                 <p className="vr-eyebrow">Próximo produto</p>
                 <h2>Quer vender algo novo?</h2>

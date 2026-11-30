@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { parseNumber } from "./sourcing/format";
+import { parseNumber } from "@/components/sourcing/format";
 import type { PilotAction } from "@/lib/pilot/briefing";
 
 type Briefing = {

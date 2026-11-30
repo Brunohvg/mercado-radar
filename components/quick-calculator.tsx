@@ -1,6 +1,6 @@
 "use client";
 
-import { parseNumber } from "./sourcing/format";
+import { parseNumber } from "@/components/sourcing/format";
 import { useState } from "react";
 
 // Calculadora única: a mesma regra da extensão (/api/calculator usa o mesmo

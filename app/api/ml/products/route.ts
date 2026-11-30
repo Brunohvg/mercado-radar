@@ -1,3 +1,4 @@
+import { ordersHistoryCoverage } from "@/lib/order-sync-coverage";
 import { getWorkspaceSettings } from "@/lib/workspace-settings";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -92,9 +93,7 @@ export async function GET(request: Request) {
     const settings = await getWorkspaceSettings(session.account.workspaceId);
     const sellerUserId = session.account.mercadoLivreUserId;
 
-    const lastOrderSync = await prisma.syncRun.findFirst({ where: { workspaceId: session.account.workspaceId, kind: "ML_ORDERS", status: "SUCCESS" }, orderBy: { finishedAt: "desc" } });
-    const syncMeta = lastOrderSync?.metadata as { days?: number; truncated?: boolean } | null;
-    const historyComplete = Boolean(lastOrderSync?.finishedAt && Date.now() - lastOrderSync.finishedAt.getTime() < 36 * 60 * 60 * 1000 && (syncMeta?.days ?? 0) >= 30 && syncMeta?.truncated === false);
+    const historyComplete = (await ordersHistoryCoverage({ workspaceId: session.account.workspaceId, days: 30, maxAgeMs: 36 * 60 * 60 * 1000 })).complete;
     const count = await prisma.mercadoLivreProduct.count({
       where: { sellerUserId },
     });

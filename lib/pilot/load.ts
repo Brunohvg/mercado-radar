@@ -1,3 +1,4 @@
+import { ordersHistoryCoverage } from "@/lib/order-sync-coverage";
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceSettings } from "@/lib/workspace-settings";
 import type { PilotProduct, PilotSale, PilotSettings } from "@/lib/pilot/briefing";
@@ -28,13 +29,9 @@ export async function loadPilotData(input: { workspaceId: string; sellerId: stri
       orderBy: { finishedAt: "desc" },
     }),
   ]);
-  const meta = sync?.metadata as { days?: number; truncated?: boolean } | null;
-  const historyComplete = Boolean(
-    sync?.finishedAt &&
-      Date.now() - sync.finishedAt.getTime() < 36 * 3_600_000 &&
-      (meta?.days ?? 0) >= PILOT_DAYS &&
-      meta?.truncated === false,
-  );
+  const historyComplete = (
+    await ordersHistoryCoverage({ workspaceId: input.workspaceId, days: PILOT_DAYS, maxAgeMs: 36 * 3_600_000 })
+  ).complete;
   // Frete (e tarifa, quando falta na linha) do pedido rateados entre as linhas pela receita de cada uma.
   const sales: PilotSale[] = orders.flatMap((order) => {
     const total = order.items.reduce((s, i) => s + Number(i.unitPrice) * i.quantity, 0);

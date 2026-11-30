@@ -1,3 +1,4 @@
+import { ordersHistoryCoverage } from "@/lib/order-sync-coverage";
 /**
  * Inteligência de mercado: grava as leituras de anúncios e calcula as
  * estimativas a partir do histórico. Toda regra de estimativa está em
@@ -374,20 +375,9 @@ async function officialFactsFor(
   const facts = new Map<string, OfficialFacts>();
   if (!ids.length) return facts;
 
-  const lastOrdersSync = await prisma.syncRun.findFirst({
-    where: { workspaceId, kind: "ML_ORDERS", status: "SUCCESS" },
-    orderBy: { finishedAt: "desc" },
-    select: { finishedAt: true, metadata: true },
-  });
-  const meta = (lastOrdersSync?.metadata ?? {}) as {
-    days?: number;
-    truncated?: boolean;
-  };
-  const usable =
-    lastOrdersSync?.finishedAt &&
-    Date.now() - lastOrdersSync.finishedAt.getTime() <= 3 * DAY_MS &&
-    Number(meta.days ?? 0) >= OFFICIAL_WINDOW_DAYS &&
-    meta.truncated === false;
+  const usable = (
+    await ordersHistoryCoverage({ workspaceId, days: OFFICIAL_WINDOW_DAYS, maxAgeMs: 3 * DAY_MS })
+  ).complete;
   // Sem uma sincronização completa de 30 dias, não dá para chamar de "oficial":
   // o anúncio cai para histórico ou estimativa.
   if (!usable) return facts;

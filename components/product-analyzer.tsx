@@ -276,7 +276,7 @@ function toInput(form: FormState, override?: Partial<{
   };
 }
 
-export function ProductAnalyzer() {
+export function ProductAnalyzer({ embedded = false }: { embedded?: boolean } = {}) {
   const [form, setForm] = useState<FormState>(initial);
   const [financialConfigured, setFinancialConfigured] = useState(false);
   useEffect(() => {
@@ -1082,7 +1082,7 @@ export function ProductAnalyzer() {
 
   return (
     <section className="analyzer" id="analisar">
-      <header className="page-header">
+      <header className="page-header" hidden={embedded}>
         <div>
           <p className="page-kicker">Inteligência</p>
           <h1>Análise de produto</h1>
@@ -1458,8 +1458,8 @@ export function ProductAnalyzer() {
                 <span>Comissão</span>
                 <strong>
                   {number(form.commissionPercent) > 0
-                    ? form.commissionPercent + "%"
-                    : "Aguardando consulta"}
+                    ? Number(form.commissionPercent).toLocaleString("pt-BR") + "%"
+                    : "Sai ao calcular"}
                 </strong>
               </div>
               <div>
@@ -1467,7 +1467,7 @@ export function ProductAnalyzer() {
                 <strong>
                   {analysis || number(form.commissionPercent) > 0
                     ? money.format(number(form.fixedFee))
-                    : "Aguardando consulta"}
+                    : "Sai ao calcular"}
                 </strong>
               </div>
               <div>

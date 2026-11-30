@@ -40,7 +40,7 @@ function num(value: string): number | undefined {
   return n != null && n >= 0 ? n : undefined;
 }
 
-export function QuickCalculator() {
+export function QuickCalculator({ embedded = false }: { embedded?: boolean } = {}) {
   const [listing, setListing] = useState("");
   const [salePrice, setSalePrice] = useState("");
   const [cost, setCost] = useState("");
@@ -84,7 +84,7 @@ export function QuickCalculator() {
 
   return (
     <section className="clean-panel quick-calc" aria-labelledby="quick-calc-title">
-      <header>
+      <header hidden={embedded}>
         <h1 id="quick-calc-title">Calculadora de lucro</h1>
         <p>Cole um anúncio para calcular o lucro por venda. Para descobrir quanto pagar ao fornecedor, deixe o custo em branco.</p>
       </header>

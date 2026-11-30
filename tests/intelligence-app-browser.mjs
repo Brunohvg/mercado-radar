@@ -84,9 +84,9 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.getByText("Como o Radar decide?").waitFor();
     checks++;
     await page.goto(base + "/analisar");
-    await page.getByRole("button", {name:"Simular produto ou kit"}).click();
-    await page.getByRole("heading", {name:"Análise de produto"}).waitFor();
-    await page.getByRole("button", {name:"Calcular por anúncio"}).click();
+    await page.getByRole("button", {name:/Produto novo ou kit/}).click();
+    await page.getByPlaceholder("Comece a digitar o produto ou informe o código de barras").waitFor();
+    await page.getByRole("button", {name:/Tenho o anúncio/}).click();
     await page.getByPlaceholder("Link ou código MLB").fill("MLB999000001");
     await page.getByPlaceholder("Sem custo? Calculamos o teto").fill("3.96");
     const calculatorRequest = page.waitForRequest(req => req.url().endsWith("/api/calculator"));

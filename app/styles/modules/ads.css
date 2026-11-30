@@ -420,3 +420,12 @@
   .pub-kpis .clean-kpi-card > strong { font-size: 19px; white-space: normal; }
   .pub-kpis .vr-chip { top: 12px; right: 12px; width: 30px; height: 30px; font-size: 12px; }
 }
+.pub-campaign { display: grid; gap: 4px; font-size: var(--fs-13, 13px); color: var(--ink-500); }
+.pub-card-actions > button { justify-self: start; }
+.pub-confirm { display: grid; gap: 10px; padding: 12px; border-radius: 12px; background: var(--brand-tint); border: 1px solid var(--brand-tint-2, var(--line)); }
+.pub-confirm p { margin: 0; font-size: var(--fs-13, 13px); color: var(--ink-900); line-height: 1.5; }
+.pub-confirm div { display: flex; gap: 8px; flex-wrap: wrap; }
+.pub-result { margin: 0; font-size: var(--fs-13, 13px); padding: 8px 10px; border-radius: 10px; }
+.pub-result.is-ok { background: var(--ok-tint); color: var(--ok); }
+.pub-result.is-error { background: var(--risk-tint); color: var(--risk-ink); }
+.pub-manager-link { font-size: var(--fs-13, 13px); color: var(--brand); text-decoration: none; }

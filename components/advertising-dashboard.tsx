@@ -3,10 +3,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Portfolio, PortfolioItem } from "@/lib/ads-portfolio";
 import type { AdsMarginResult } from "@/lib/ads-margin";
+import { budgetWithTest } from "@/lib/ads-actions-rules";
 
 type AdGroup = {
   id: string | null;
   externalId: string | null;
+  campaignId?: string | null;
+  status?: string;
   title: string | null;
   product: { mlItemId: string; title: string; thumbnail: string | null } | null;
   metrics: { cost: number; totalAmount: number; units: number };
@@ -264,7 +267,7 @@ export function AdvertisingDashboard() {
                 {!list.length && <p className="pub-empty">{lane.empty}</p>}
                 <ul>
                   {list.map((item) => (
-                    <ProductCard key={item.id} item={item} groups={groupsById.get(item.id) ?? []} />
+                    <ProductCard key={item.id} item={item} groups={groupsById.get(item.id) ?? []} campaigns={(ads?.campaigns ?? []).filter((c) => c.id)} onDone={() => load(true)} />
                   ))}
                 </ul>
               </section>
@@ -330,14 +333,88 @@ export function AdvertisingDashboard() {
       {ads?.dataStatus === "PARTIAL" && <p role="status" className="ads-note">O Mercado Livre devolveu dados parciais das campanhas. Reavalie antes de mudar orçamento.</p>}
       <p className="pilot-foot">
         Análise dos últimos 30 dias{review ? ", feita em " + new Date(review.checkedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : ""}.
-        Por enquanto, criar, pausar e mudar orçamento é feito no{" "}
-        <a href={ADS_MANAGER} target="_blank" rel="noreferrer">Mercado Ads</a>, com os valores que o Radar sugere aqui.
+        Pausar, colocar em campanha e mudar orçamento acontecem só quando você confirma, e ficam registrados. Criar campanha nova
+        e ajustes finos continuam no{" "}
+        <a href={ADS_MANAGER} target="_blank" rel="noreferrer">Mercado Ads</a>.
       </p>
     </section>
   );
 }
 
-function ProductCard({ item, groups }: { item: PortfolioItem; groups: AdGroup[] }) {
+type Act =
+  | { action: "PAUSE" | "ACTIVATE"; mlItemId: string }
+  | { action: "ADD_TO_CAMPAIGN"; mlItemId: string; campaignId: string }
+  | { action: "SET_BUDGET"; campaignId: string; budget: number; expectedBudget: number | null };
+
+async function sendAct(body: Act) {
+  const res = await fetch("/api/ml/ads/actions", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...body, confirm: true }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error || "Não foi possível aplicar no Mercado Ads.");
+  return data;
+}
+
+/** Plano de ação de um produto: o que muda no Mercado Ads se o vendedor confirmar. */
+function planFor(item: PortfolioItem, groups: AdGroup[], campaigns: Campaign[], chosen: string) {
+  const sponsored = groups.length === 1 ? groups[0] : null;
+  if (item.action === "Pausar e revisar" && sponsored)
+    return { label: "Pausar anúncio pago", text: "O anúncio pago deste produto para de gastar agora. As vendas normais continuam e você pode reativar depois.", steps: [{ action: "PAUSE", mlItemId: item.id } as Act] };
+  if (item.action === "Testar Ads") {
+    const campaign = campaigns.find((c) => c.id === chosen);
+    if (!campaign) return null;
+    const budget = budgetWithTest(campaign.budget, item.daily);
+    return {
+      label: "Começar teste",
+      text: "Coloca o produto na campanha “" + campaign.name + "” e sobe o orçamento dela de " + (campaign.budget == null ? "—" : money.format(campaign.budget)) + " para " + money.format(budget) + " por dia (" + money.format(item.daily) + " a mais). Depois, o Radar mostra aqui se as vendas pelo anúncio deram lucro.",
+      steps: [
+        { action: "ADD_TO_CAMPAIGN", mlItemId: item.id, campaignId: campaign.id! } as Act,
+        { action: "SET_BUDGET", campaignId: campaign.id!, budget, expectedBudget: campaign.budget } as Act,
+      ],
+    };
+  }
+  if (item.action === "Aumentar orçamento" && sponsored?.campaignId) {
+    const campaign = campaigns.find((c) => c.id === sponsored.campaignId);
+    if (!campaign || campaign.budget == null) return null;
+    const budget = Math.ceil(campaign.budget * 1.3 * 100) / 100;
+    return {
+      label: "Subir orçamento 30%",
+      text: "Sobe o orçamento da campanha “" + campaign.name + "” de " + money.format(campaign.budget) + " para " + money.format(budget) + " por dia. Os outros produtos da campanha também recebem mais verba.",
+      steps: [{ action: "SET_BUDGET", campaignId: campaign.id!, budget, expectedBudget: campaign.budget } as Act],
+    };
+  }
+  return null;
+}
+
+function ProductCard({ item, groups, campaigns, onDone }: { item: PortfolioItem; groups: AdGroup[]; campaigns: Campaign[]; onDone: () => void }) {
+  const active = campaigns.filter((c) => c.status.toLowerCase() === "active");
+  const [chosen, setChosen] = useState((active[0] ?? campaigns[0])?.id ?? "");
+  const [confirming, setConfirming] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const plan = planFor(item, groups, campaigns, chosen);
+  async function apply() {
+    if (!plan) return;
+    setWorking(true);
+    setResult(null);
+    let done = 0;
+    try {
+      for (const step of plan.steps) {
+        await sendAct(step);
+        done++;
+      }
+      setResult({ ok: true, text: "Feito no Mercado Ads. A mudança aparece nos números em algumas horas." });
+      setConfirming(false);
+      onDone();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Não foi possível aplicar.";
+      setResult({ ok: false, text: done ? "A primeira parte foi aplicada, a segunda não: " + msg : msg });
+    } finally {
+      setWorking(false);
+    }
+  }
   const meta = ACTIONS[item.action];
   const spent = groups.reduce((s, g) => s + g.metrics.cost, 0);
   const sold = groups.reduce((s, g) => s + g.metrics.totalAmount, 0);
@@ -376,11 +453,34 @@ function ProductCard({ item, groups }: { item: PortfolioItem; groups: AdGroup[] 
         )}
       </dl>
       <div className="pub-card-actions">
-        {meta.lane === "invest" || item.action === "Pausar e revisar" ? (
-          <a className={item.action === "Pausar e revisar" ? "clean-secondary" : "clean-primary"} href={ADS_MANAGER} target="_blank" rel="noreferrer">
-            {item.action === "Testar Ads" ? "Criar no Mercado Ads ↗" : item.action === "Aumentar orçamento" ? "Ajustar no Mercado Ads ↗" : "Pausar no Mercado Ads ↗"}
+        {item.action === "Testar Ads" && campaigns.length > 1 && (
+          <label className="pub-campaign">
+            <span>Campanha</span>
+            <select className="clean-select" value={chosen} onChange={(e) => { setChosen(e.target.value); setConfirming(false); }}>
+              {campaigns.map((c) => <option key={c.id} value={c.id!}>{c.name}{c.budget != null ? " · " + money.format(c.budget) + "/dia" : ""}</option>)}
+            </select>
+          </label>
+        )}
+        {plan && !confirming && (
+          <button type="button" className={item.action === "Pausar e revisar" ? "clean-secondary" : "clean-primary"} onClick={() => { setConfirming(true); setResult(null); }}>
+            {plan.label}
+          </button>
+        )}
+        {plan && confirming && (
+          <div className="pub-confirm" role="group" aria-label="Confirmar mudança no Mercado Ads">
+            <p>{plan.text}</p>
+            <div>
+              <button type="button" className="clean-primary" disabled={working} onClick={() => void apply()}>{working ? "Aplicando…" : "Confirmar"}</button>
+              <button type="button" className="clean-secondary" disabled={working} onClick={() => setConfirming(false)}>Cancelar</button>
+            </div>
+          </div>
+        )}
+        {result && <p className={"pub-result" + (result.ok ? " is-ok" : " is-error")} role={result.ok ? "status" : "alert"}>{result.text}</p>}
+        {(meta.lane === "invest" || item.action === "Pausar e revisar") && (
+          <a className="pub-manager-link" href={ADS_MANAGER} target="_blank" rel="noreferrer">
+            {plan ? "Ou ajuste no Mercado Ads ↗" : item.action === "Testar Ads" ? "Criar campanha no Mercado Ads ↗" : "Ajustar no Mercado Ads ↗"}
           </a>
-        ) : null}
+        )}
         {item.action === "Revisar oferta" && (
           <a className="clean-primary" href={"/melhorar-anuncio?item=" + encodeURIComponent(item.id)}>Melhorar o anúncio</a>
         )}

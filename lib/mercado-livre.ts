@@ -1787,6 +1787,43 @@ export async function getProductAdsAdGroups(input: {
 }
 
 
+/* ---------- Product Ads: escrita (sempre por clique do vendedor) ----------
+ * PUT /advertising/{site}/product_ads/ad_groups/{id}: status e campanha do anúncio.
+ * PUT /advertising/{site}/product_ads/campaigns/{id}: orçamento e status da campanha.
+ * Erros 403/404 aqui quase sempre significam que a conta não liberou gestão por API.
+ */
+export async function updateProductAdsAdGroup(input: {
+  accessToken: string;
+  siteId: string;
+  adGroupId: string;
+  body: { status?: "active" | "paused"; campaign_id?: number };
+}) {
+  return jsonFetch<Record<string, unknown>>(
+    `${API}/advertising/${input.siteId}/product_ads/ad_groups/${encodeURIComponent(input.adGroupId)}`,
+    {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${input.accessToken}`, "api-version": "2", "content-type": "application/json" },
+      body: JSON.stringify(input.body),
+    },
+  );
+}
+
+export async function updateProductAdsCampaign(input: {
+  accessToken: string;
+  siteId: string;
+  campaignId: string;
+  body: { budget?: number; status?: "active" | "paused" };
+}) {
+  return jsonFetch<Record<string, unknown>>(
+    `${API}/advertising/${input.siteId}/product_ads/campaigns/${encodeURIComponent(input.campaignId)}`,
+    {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${input.accessToken}`, "api-version": "2", "content-type": "application/json" },
+      body: JSON.stringify(input.body),
+    },
+  );
+}
+
 /* ---------- Sinais públicos do anúncio (Radar 2.0) ----------
  * Endpoints de leitura usados para inteligência de compra e revenda.
  * Os tipos são parciais de propósito: só o que o produto usa. A normalização

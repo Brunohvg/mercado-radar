@@ -18,6 +18,7 @@ export function HunterPanel() {
   const [data, setData] = useState<HunterResult | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [creating, setCreating] = useState("");
 
   async function load(refresh = false) {
@@ -48,7 +49,7 @@ export function HunterPanel() {
           referenceSource: c.price != null ? "MEDIANA_MERCADO" : null,
         }),
       });
-      router.push(`/onde-comprar/${body.opportunity.id}`);
+      router.push(`/onde-comprar/${body.opportunity.id}?buscar=1`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível criar o estudo.");
       setCreating("");
@@ -56,11 +57,12 @@ export function HunterPanel() {
   }
 
   const viable = data?.candidates.filter((c) => c.viable) ?? [];
+  const ranked = viable.length ? viable : data?.candidates ?? [];
   return (
     <section className="vr-card vr-card--accent hunter" aria-labelledby="hunter-title">
       <div className="hunter-head">
         <div>
-          <h2 id="hunter-title">Vendem bem nas suas categorias</h2>
+          <h2 id="hunter-title">Produtos nas categorias da sua loja</h2>
           <p className="vr-muted">
             Mais vendidos e buscas em alta onde você já vende. "Pague até" é o máximo por unidade para manter a sua margem.
           </p>
@@ -95,7 +97,7 @@ export function HunterPanel() {
             <p className="vr-muted">Não encontrei produtos de catálogo nas suas categorias agora. Sincronize seus anúncios e pedidos e tente de novo.</p>
           )}
           <ol className="hunter-list">
-            {(viable.length ? viable : data.candidates).slice(0, 8).map((c) => (
+            {ranked.slice(0, expanded ? 8 : 3).map((c) => (
               <li key={c.productId}>
                 {c.picture ? <img src={c.picture} alt="" loading="lazy" /> : <span className="hunter-ph" aria-hidden="true" />}
                 <div className="hunter-main">
@@ -123,8 +125,9 @@ export function HunterPanel() {
               </li>
             ))}
           </ol>
+          {ranked.length > 3 && <button className="vr-btn vr-btn--ghost" onClick={() => setExpanded(!expanded)}>{expanded ? "Mostrar menos" : "Ver mais produtos"}</button>}
           {!!data.assumptions.length && (
-            <ul className="hunter-notes">{data.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>
+            <details><summary>Como foi calculado</summary><ul className="hunter-notes">{data.assumptions.map((a) => <li key={a}>{a}</li>)}</ul></details>
           )}
         </>
       )}

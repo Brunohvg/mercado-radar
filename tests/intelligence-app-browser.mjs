@@ -232,10 +232,11 @@ export async function runBrowserChecks({ base, cookie }) {
     assert.equal(supplier.status(), 201, await supplier.text());
     await page.goto(base + "/onde-comprar");
     await page.getByRole("heading", { name: "Encontre fornecedores para um produto" }).waitFor();
-    const discovery = page.locator(".vr-home-tool").filter({ hasText: "Descobrir produtos para revender" });
-    await discovery.waitFor();
-    assert.equal(await discovery.evaluate((element) => element.open), false);
-    assert.equal(await page.locator(".hunter").count(), 0, "Discovery should only mount after intentional opening");
+    const discovery = page.getByRole("link", {name:/Descobrir produtos para revender/});
+    await discovery.click();
+    await page.getByRole("heading", {name:"Produtos nas categorias da sua loja"}).waitFor();
+    await page.getByRole("button", {name:"Estudar fornecedores"}).first().waitFor();
+    await page.goBack();
     const capitalTool = page.locator("#vr-capital-tool");
     assert.equal(await capitalTool.evaluate((element) => element.open), false);
     await page.getByLabel("Link do anúncio ou nome do produto").fill("Ilhós Baxmann Nº 54, 1000 unidades");

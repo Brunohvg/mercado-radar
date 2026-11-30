@@ -233,7 +233,7 @@ const TOGGLES: Array<{ key: ToggleKey; label: string }> = [
   { key: "highEvidence", label: "Alta confiança" },
 ];
 
-export function OpportunityRadar() {
+export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode }) {
   const [query, setQuery] = useState("");
   const [data, setData] = useState<SearchPayload | null>(null);
   const [trends, setTrends] = useState<Trend[]>([]);
@@ -1184,9 +1184,7 @@ export function OpportunityRadar() {
         </section>
       )}
 
-      {!loading && !data && (
-        <p className="opportunity-search-tip">Inclua marca, medida e quantidade do kit para comparar ofertas equivalentes.</p>
-      )}
+      {!loading && !data && discovery}
     </section>
   );
 }

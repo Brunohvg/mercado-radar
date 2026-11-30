@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { HunterPanel } from "./hunter-panel";
 import { api, brl, dateBr, parseNumber, pct } from "./format";
 
 type OpportunityRow = {
@@ -34,7 +33,6 @@ export function SourcingHome({ reference, focusCapital = false }: { reference: {
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [showAllStudies, setShowAllStudies] = useState(false);
-  const [hunterStarted, setHunterStarted] = useState(false);
   const [capitalOpen, setCapitalOpen] = useState(focusCapital);
   const queryRef = useRef<HTMLInputElement>(null);
 
@@ -168,10 +166,7 @@ export function SourcingHome({ reference, focusCapital = false }: { reference: {
 
       <section className="vr-home-tools" aria-labelledby="vr-tools-title">
         <h2 id="vr-tools-title">Outras formas de começar</h2>
-        <details className="vr-home-tool" onToggle={(event) => { if (event.currentTarget.open) setHunterStarted(true); }}>
-          <summary><strong>Descobrir produtos para revender</strong><span>Explore sinais de mercado nas suas categorias.</span></summary>
-          {hunterStarted && <HunterPanel />}
-        </details>
+        <Link className="vr-home-tool" href="/oportunidades">Descobrir produtos para revender →</Link>
         <details id="vr-capital-tool" className="vr-home-tool" open={capitalOpen} onToggle={(event) => setCapitalOpen(event.currentTarget.open)}>
           <summary><strong>Quanto investir?</strong><span>Veja quais estudos cabem no seu capital, respeitando mínimos e margem.</span></summary>
           <CapitalRadar />

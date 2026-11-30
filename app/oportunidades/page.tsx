@@ -1,5 +1,6 @@
 import { SectionTabs } from "@/components/section-tabs";
 import { AppNavigation } from "@/components/app-navigation";
+import { HunterPanel } from "@/components/sourcing/hunter-panel";
 import { OpportunityRadar } from "@/components/opportunity-radar";
 
 export default function OpportunitiesPage() {
@@ -8,7 +9,7 @@ export default function OpportunitiesPage() {
       <AppNavigation />
       <section className="content routed-content">
         <SectionTabs section="mercado" current="/oportunidades" />
-        <OpportunityRadar />
+        <OpportunityRadar discovery={<HunterPanel />} />
       </section>
     </main>
   );

@@ -78,6 +78,25 @@ export async function runBrowserChecks({ base, cookie }) {
         console.log(`PASS app-browser ${path} at ${width}`);
       }
     }
+    await page.goto(base + "/publicidade");
+    await page.getByRole("button", {name:"Sincronizar 30 dias e avaliar"}).waitFor();
+    assert.equal(await page.locator(".ads-review-budget:visible").count(), 0);
+    await page.getByRole("button", {name:/Toda a carteira/}).click();
+    await page.getByRole("searchbox", {name:"Buscar na carteira"}).fill("sem correspondência");
+    await page.getByText("Nenhum anúncio corresponde à busca.").waitFor();
+    await page.getByRole("button", {name:"Campanhas e resultados"}).click();
+    await page.getByRole("combobox", {name:"Período", exact:true}).waitFor();
+    checks++;
+    await page.goto(base + "/analisar");
+    await page.getByRole("button", {name:"Simular produto ou kit"}).click();
+    await page.getByRole("heading", {name:"Análise de produto"}).waitFor();
+    await page.getByRole("button", {name:"Calcular por anúncio"}).click();
+    await page.getByPlaceholder("Link ou código MLB").fill("MLB999000001");
+    await page.getByPlaceholder("Sem custo? Calculamos o teto").fill("3.96");
+    const calculatorRequest = page.waitForRequest(req => req.url().endsWith("/api/calculator"));
+    await page.getByRole("button", {name:"Calcular",exact:true}).click();
+    assert.equal((await calculatorRequest).postDataJSON().supplierPrice,3.96);
+    checks++;
     const menuButton = page.getByRole("button", { name: "Abrir menu" });
     await menuButton.click();
     await page.getByRole("navigation", { name: "Navegação principal" }).getByRole("link", { name: "Reposição" }).click();

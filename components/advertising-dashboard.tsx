@@ -62,6 +62,7 @@ type AdGroup = {
 };
 
 type Payload = {
+  dataStatus?: "OK" | "PARTIAL" | "ERROR";
   enabled: boolean;
   days: number;
   dateFrom?: string;
@@ -154,6 +155,7 @@ function statusLabel(value: string) {
 }
 
 export function AdvertisingDashboard() {
+  const [campaignsView, setCampaignsView] = useState(false);
   const [days, setDays] = useState(30);
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -203,9 +205,9 @@ export function AdvertisingDashboard() {
     <section className="ads-page">
       <header className="page-header clean-page-header">
         <div>
-          <h1>Publicidade x margem</h1>
+          <h1>Publicidade</h1>
         </div>
-        <div className="page-header-actions">
+        {campaignsView && <div className="page-header-actions">
           <select className="clean-select" aria-label="Período" value={days} onChange={(event) => setDays(Number(event.target.value))}>
             <option value={7}>Últimos 7 dias</option>
             <option value={30}>Últimos 30 dias</option>
@@ -214,10 +216,31 @@ export function AdvertisingDashboard() {
           <button type="button" className="clean-secondary" disabled={refreshing} onClick={() => void load(true)}>
             {refreshing ? "Atualizando..." : "Atualizar"}
           </button>
-        </div>
+        </div>}
       </header>
 
-      <AdsPortfolioPanel />
+      <div className="calc-mode" role="group" aria-label="Visão de publicidade">
+        <button aria-pressed={!campaignsView} onClick={() => setCampaignsView(false)}>Recomendações</button>
+        <button aria-pressed={campaignsView} onClick={() => setCampaignsView(true)}>Campanhas e resultados</button>
+      </div>
+      <div hidden={campaignsView}>
+        <AdsPortfolioPanel />
+        {groups.some(g => g.metrics.units > 0 && g.margin.verdict === "SEM_CUSTO") && (
+          <section className="clean-panel ads-margin-panel">
+            <h2>Venderam com Ads. Quanto sobrou?</h2>
+            <p>Vendas atribuídas pelo Mercado Livre nos últimos {data?.days} dias. O lucro depende dos custos e do vínculo com o produto.</p>
+            <ul className="ads-margin-list">{groups.filter(g => g.metrics.units > 0 && g.margin.verdict === "SEM_CUSTO")
+              .sort((a,b) => b.metrics.totalAmount - a.metrics.totalAmount).slice(0,3).map(g =>
+                <li key={g.id ?? g.externalId ?? g.title} className="ads-margin-row"><div>
+                  <strong>{g.product?.title || g.title || g.externalId}</strong>
+                  <p>{integer.format(g.metrics.units)} un. · {money.format(g.metrics.totalAmount)} em vendas · {money.format(g.metrics.cost)} de Ads</p>
+                </div>{g.product && groups.filter(other => other.product?.mlItemId === g.product?.mlItemId).length === 1 ?
+                  <a className="clean-secondary" href={"/produtos?item=" + encodeURIComponent(g.product.mlItemId)}>Conferir custo</a> :
+                  <span>Gasto individual sem vínculo confirmado</span>}</li>)}</ul>
+          </section>
+        )}
+      </div>
+      <div hidden={!campaignsView}>
 
       {loading && <div className="clean-loading">Lendo seus anúncios patrocinados...</div>}
       {error && <div className="error">{error}</div>}
@@ -232,9 +255,11 @@ export function AdvertisingDashboard() {
         </section>
       )}
 
-      {!loading && data?.enabled && summary && (
+      {data?.dataStatus === "PARTIAL" && <p role="status">O Mercado Livre retornou dados parciais para este período. Atualize antes de ajustar campanhas.</p>}
+      {data?.dataStatus === "ERROR" && <p role="alert">Não foi possível consultar o desempenho das campanhas. Tente atualizar novamente.</p>}
+      {!loading && data?.dataStatus !== "ERROR" && data?.enabled && summary && (
         <>
-          <details className="work-details"><summary>Resultado das campanhas no período</summary>
+
           <section className="clean-kpi-grid ads-kpis">
             <article className="clean-kpi-card">
               <span>Gasto com anúncios</span>
@@ -260,12 +285,11 @@ export function AdvertisingDashboard() {
               </small>
             </article>
             <article className={"clean-kpi-card" + (problems.length ? " ads-kpi-risk" : "")}>
-              <span>Comendo a margem</span>
+              <span>Para revisar</span>
               <strong>{problems.length}</strong>
               <small>{problems.length ? `${money.format(wasted)} gastos neles` : "nenhum anúncio"}</small>
             </article>
           </section>
-          </details>
 
           {summary.profitCoveragePercent < 70 && summary.cost > 0 && (
             <p className="ads-note">
@@ -274,13 +298,14 @@ export function AdvertisingDashboard() {
             </p>
           )}
 
-          <section className="clean-panel ads-margin-panel">
+          <details className="clean-panel ads-campaigns-details">
+            <summary>Desempenho por anúncio · {groups.length} com gasto · {problems.length} para revisar</summary>
             <div className="ads-margin-head">
               <strong>Anúncios patrocinados</strong>
               <div className="ads-chips" role="group" aria-label="Filtrar">
                 {([
                   ["todos", `Todos (${groups.length})`],
-                  ["problema", `Comendo a margem (${problems.length})`],
+                  ["problema", `Para revisar (${problems.length})`],
                   ["ok", `Se pagam (${groups.filter((g) => g.margin.tone === "good").length})`],
                 ] as const).map(([key, label]) => (
                   <button key={key} type="button" className={"ads-chip" + (filter === key ? " is-active" : "")} onClick={() => setFilter(key)}>
@@ -340,7 +365,7 @@ export function AdvertisingDashboard() {
                 })}
               </ul>
             )}
-          </section>
+          </details>
 
           {!!campaigns.length && (
             <details className="clean-panel ads-campaigns-details">
@@ -382,6 +407,7 @@ export function AdvertisingDashboard() {
           </p>
         </>
       )}
+      </div>
     </section>
   );
 }

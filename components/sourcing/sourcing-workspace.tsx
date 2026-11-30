@@ -77,6 +77,7 @@ type AiResearch = {
   searchEntryPointHtml: string | null; sources: Array<{ title: string; url: string }>; rejected: number;
 };
 type SearchOutcome = {
+  previousQuotes?: Array<{id:string; name:string; unitPrice:number; at:string; study:string; validUntil:string|null}>;
   status: string; message: string | null; candidates: Candidate[]; discarded: number;
   queries: Array<{ intent: string; query: string }>; manualLinks: Array<{ label: string; url: string }>; searchedAt: string;
   ai?: AiResearch | null;
@@ -359,7 +360,7 @@ function SuppliersTab({
     try {
       const body = await api<{ search: SearchOutcome }>(`/api/sourcing/opportunities/${o.id}/search`, { method: "POST" });
       setSearch((previous) => previous?.candidates.length && !body.search.candidates.length && body.search.status !== "OK"
-        ? { ...previous, message: body.search.message }
+        ? { ...previous, previousQuotes: body.search.previousQuotes, message: body.search.message }
         : body.search);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Falha na busca.");
@@ -584,6 +585,11 @@ function SuppliersTab({
         )}
         {search && (
           <>
+            {!!search.previousQuotes?.length && <section><h3>Cotações anteriores deste produto</h3>
+              <ul className="vr-study-list">{search.previousQuotes.map(q => <li key={q.id}><a className="vr-study" href={`/onde-comprar/${q.study}`}>
+                <strong>{q.name} · {brl(q.unitPrice)} por unidade</strong>
+                <small>Cotado em {dateBr(q.at)} · {q.validUntil ? "validade " + dateBr(q.validUntil) : "confirme o preço atual"}</small>
+              </a></li>)}</ul></section>}
             {search.message && <p className="vr-warn">{search.message}</p>}
             {search.candidates.length > 0 && (
               <div className="vr-form vr-form--row">
@@ -642,7 +648,7 @@ function SuppliersTab({
             <p className="vr-hint">Busca de {dateBr(search.searchedAt)}{search.discarded ? ` · ${search.discarded} resultado(s) sem evidência suficiente descartado(s)` : ""}.</p>
           </>
         )}
-        <details>
+        <details open={search && !search.candidates.length ? true : undefined}>
           <summary>Pesquisar no navegador</summary>
           <div className="vr-manual">
             {manualLinks.map((link) => (

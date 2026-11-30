@@ -102,6 +102,7 @@ function marketReading(item: Opportunity) {
 }
 
 type SearchPayload = {
+  observed?: Array<{id: string; title: string; price: number; source:string; at: string; daily:number|null; days:number|null; seller: string | null}>;
   generatedAt: string;
   query: string;
   category: {
@@ -262,6 +263,7 @@ export function OpportunityRadar() {
     }
 
     setLoading(true);
+    setData(null);
     setError("");
 
     try {
@@ -1161,19 +1163,25 @@ export function OpportunityRadar() {
         </>
       )}
 
+      {!loading && !!data?.observed?.length && (
+        <section className="clean-panel">
+          <h2>Preços observados para “{data.query}”</h2>
+          <p>{data.observed.length} anúncios de concorrentes registrados nos últimos sete dias. Confira a composição do kit antes de comparar preços.</p>
+          <ul className="ads-margin-list">{data.observed.map(row =>
+            <li key={row.id} className="ads-margin-row"><div><strong>{row.title}</strong>
+              <p>{row.source} · {row.seller || row.id} · {new Date(row.at).toLocaleDateString("pt-BR")}</p>
+              <small>{row.daily != null ? `${row.daily.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} vendas/dia estimadas em ${row.days} dias de histórico` : "Histórico insuficiente para medir vendas"}</small>
+            </div><div><strong>{money.format(row.price)}</strong>
+              <p><a href={"/onde-comprar?q=" + encodeURIComponent(row.title)}>Pesquisar fornecedores</a></p></div></li>)}</ul>
+        </section>
+      )}
       {!loading && data && !data.summary && (
-        <div className="module-empty opportunity-empty opportunity-no-result">
-          <strong>Nenhum comparável para “{data.query}”</strong>
-          <span>
-            {data.message ??
-              "Nenhuma oportunidade comparável foi encontrada nessa pesquisa."}
-          </span>
-          {data.extensionRecommended && (
-            <a className="secondary inline" href="/extensao">
-              Abrir a extensão
-            </a>
-          )}
-        </div>
+        <section className="clean-panel opportunity-no-result">
+          <h2>{data.observed?.length ? "Ampliar a amostra" : `Sem preços comparáveis para “${data.query}”`}</h2>
+          <p>{data.message}</p>
+          <div className="vr-actions"><a className="clean-primary" href={"https://lista.mercadolivre.com.br/" + encodeURIComponent(data.query.trim().replace(/\s+/g, "-"))} target="_blank" rel="noreferrer">Ver ofertas no Mercado Livre ↗</a>
+          <a className="clean-secondary" href="/extensao">Registrar ofertas com a extensão</a></div>
+        </section>
       )}
 
       {!loading && !data && (

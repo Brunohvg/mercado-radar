@@ -53,7 +53,25 @@ export function AdsPortfolioPanel() {
 
   const items = review?.items ?? [];
   const urgent = items.filter((i) => priorities.includes(i.action));
-  const selected = group === "Prioridades" && urgent.length ? urgent : items;
+  const [term, setTerm] = useState("");
+  const selected = group === "Prioridades" ? urgent : items.filter(item =>
+    (item.title + " " + item.id).toLocaleLowerCase("pt-BR").includes(term.trim().toLocaleLowerCase("pt-BR")));
+  const needsSync = items.some(i => i.action === "Aguardar dados" && i.reason.startsWith("Sincronize"));
+  const [syncing, setSyncing] = useState(false);
+  async function syncAndReview() {
+    setSyncing(true);
+    setError("");
+    try {
+      for (const url of ["/api/ml/products?refresh=1", "/api/ml/sales?days=30&refresh=1"]) {
+        const res = await fetch(url, {cache:"no-store"});
+        const body = await res.json();
+        if (!res.ok || body.error) throw new Error(body.error || "Falha na sincronização.");
+        if (body.sync?.truncated) throw new Error("Histórico parcial. Confira a sincronização em Vendas.");
+      }
+      setAttempt(value => value + 1);
+    } catch(e) {setError(e instanceof Error ? e.message : "Falha na sincronização.");}
+    finally {setSyncing(false);}
+  }
   return (
     <section
       className="clean-panel ads-margin-panel"
@@ -78,7 +96,7 @@ export function AdsPortfolioPanel() {
         <button
           className="clean-secondary"
           type="button"
-          disabled={loading}
+          disabled={loading || syncing}
           onClick={() => setAttempt((a) => a + 1)}
         >
           {loading ? "Analisando…" : "Reavaliar carteira"}
@@ -91,7 +109,7 @@ export function AdsPortfolioPanel() {
       )}
       {review && (
         <>
-          {!!urgent.length && (
+          {items.length > 0 && (
             <div className="ads-chips" aria-label="Filtrar recomendações">
               {groups.map((g) => (
                 <button
@@ -109,12 +127,19 @@ export function AdsPortfolioPanel() {
               ))}
             </div>
           )}
+          {group === "Prioridades" && !urgent.length && items.length > 0 && <div className="ads-decision-empty">
+            <strong>{needsSync ? "Atualize o histórico para avaliar novos testes" : "Nenhum novo teste indicado agora"}</strong>
+            {needsSync ? <button className="clean-primary" disabled={syncing || loading} onClick={syncAndReview}>{syncing ? "Sincronizando…" : "Sincronizar 30 dias e avaliar"}</button> :
+              <p>Consulte a carteira para ver o motivo de cada decisão.</p>}
+          </div>}
           {!items.length && (
             <p>
               Sincronize seus anúncios ativos na integração Mercado Livre para
               receber recomendações.
             </p>
           )}
+          {group === "Toda a carteira" && <label className="ads-search">Buscar na carteira<input type="search" placeholder="Nome ou código MLB" value={term} onChange={event => { setTerm(event.target.value); setLimit(6); }} /></label>}
+          {group === "Toda a carteira" && term && !selected.length && <p>Nenhum anúncio corresponde à busca.</p>}
           <ul className="ads-margin-list">
             {selected.slice(0, limit).map((i) => (
               <li
@@ -133,6 +158,9 @@ export function AdsPortfolioPanel() {
                   </span>
                   <strong>{i.title}</strong>
                   <p>{i.reason}</p>
+                  {(i.action === "Testar Ads" || i.action === "Pausar e revisar") && <a href="https://ads.mercadolivre.com.br/" target="_blank" rel="noreferrer">Abrir gerenciador de Ads ↗</a>}
+                  {i.action === "Aguardar dados" && i.reason.startsWith("Revise custos") &&
+                    <a href={"/produtos?item=" + encodeURIComponent(i.id)}>Conferir custo deste produto</a>}
                   {i.action === "Revisar oferta" && <a href={"/melhorar-anuncio?item=" + encodeURIComponent(i.id)}>Revisar este anúncio →</a>}
                   <details>
                     <summary>Ver dados da decisão</summary>
@@ -157,7 +185,7 @@ export function AdsPortfolioPanel() {
                     )}
                   </details>
                 </div>
-                <div className="ads-review-budget">
+                {i.daily > 0 && <div className="ads-review-budget">
                   <small>Aporte adicional</small>
                   <strong>
                     {brl.format(i.daily)}
@@ -166,7 +194,7 @@ export function AdsPortfolioPanel() {
                   {i.daily > 0 && (
                     <span>Até {brl.format(i.total)} em 7 dias</span>
                   )}
-                </div>
+                </div>}
               </li>
             ))}
           </ul>

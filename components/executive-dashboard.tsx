@@ -132,9 +132,9 @@ export function ExecutiveDashboard() {
       <header className="page-header clean-page-header">
         <div>
           <p className="page-kicker">
-            {visible?.workspaceName || "Minha operação"}
+            {visible?.workspaceName || "Mercado Livre"}
           </p>
-          <h1>Minha operação</h1>
+          <h1>Visão geral da loja</h1>
 
         </div>
         <div className="page-header-actions">
@@ -158,7 +158,7 @@ export function ExecutiveDashboard() {
           </button>
         </div>
       </header>
-      {visible?.connected && <PilotBriefing key={refreshVersion} />}
+
       {error && (
         <div className="error" role="alert">
           {error} <button onClick={() => void load()}>Tentar novamente</button>
@@ -258,16 +258,16 @@ export function ExecutiveDashboard() {
               </small>
             </article>
           </section>
+          <PilotBriefing key={refreshVersion} />
           <section
             className="radar-discover clean-panel"
             aria-label="Pesquisar uma oportunidade"
           >
             <div>
               <p className="page-kicker">Sua próxima oportunidade</p>
-              <h2>O que você está pensando em vender?</h2>
+              <h2>Pesquisar um produto</h2>
               <p>
-                Cole o link do anúncio ou digite o produto. Mostramos fornecedores
-                e quanto você pode pagar para ter lucro.
+                Compare fornecedores e cotações para uma nova compra.
               </p>
             </div>
             <form action="/onde-comprar" method="GET">

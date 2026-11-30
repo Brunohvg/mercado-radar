@@ -10,8 +10,10 @@ import {
   getMlSession,
   predictCategory,
   searchCatalogProducts,
+  searchMarketplaceDirect,
 } from "@/lib/mercado-livre";
 import { calculateSearchOpportunityScore } from "@/lib/opportunity-intelligence";
+import { prisma } from "@/lib/prisma";
 import { getMarketInsights } from "@/lib/market-intel";
 
 export const dynamic = "force-dynamic";
@@ -150,11 +152,39 @@ export async function POST(request: Request) {
       }
     }
 
+    // Capturas do próprio workspace continuam úteis quando o catálogo não expõe ofertas.
+    const queryTerms = [...new Set(tokens(query))];
+    const observedRows = queryTerms.length ? await prisma.marketItem.findMany({
+      where: {
+        workspaceId: session.account.workspaceId, isOwn: false,
+        AND: [{ OR: [{ sellerId: null }, { sellerId: { not: session.account.mercadoLivreUserId } }] }],
+        lastPrice: { gt: 0 }, lastSeenAt: { gte: new Date(Date.now() - 7 * 86400000) },
+        OR: query.split(/\s+/).filter(word => tokens(word).length).map(word => ({ title: { contains: word, mode: "insensitive" as const } })),
+      },
+      select: { id: true, title: true, lastPrice: true, lastSeenAt: true, sellerName: true },
+      orderBy: { lastSeenAt: "desc" }, take: 300,
+    }) : [];
+    const matches = observedRows.filter(row => queryTerms.every(term => tokens(row.title).includes(term)))
+      .slice(0, limit).map(row => ({ id: row.id, title: row.title, price: Number(row.lastPrice), at: row.lastSeenAt, seller: row.sellerName }));
+    const live = await searchMarketplaceDirect({accessToken: session.accessToken, query, limit: 24}).catch(() => []);
+    const references = new Map(matches.map(row => [row.id, {...row, source: "Captura do Radar"}]));
+    for (const offer of live) {
+      if (!queryTerms.length || !queryTerms.every(term => tokens(offer.title).includes(term)) ||
+          offer.currencyId !== "BRL" || !(offer.price > 0) || offer.sellerId === session.account.mercadoLivreUserId) continue;
+      references.set(offer.id, {id:offer.id, title:offer.title, price:offer.price, at:new Date(), seller:offer.sellerId, source:"Busca do Mercado Livre"});
+    }
+    const rows = [...references.values()].sort((a,b) => b.at.getTime() - a.at.getTime()).slice(0, limit);
+    const histories = await getMarketInsights(session.account.workspaceId, rows.map(row => row.id));
+    const rates = new Map(histories.filter(h => h.estimate.method === "HISTORICO").map(h => [h.id, h.estimate]));
+    const observed = rows.map(row => ({
+      ...row, daily: rates.get(row.id)?.salesPerDay.value ?? null, days: rates.get(row.id)?.windowDays ?? null,
+    }));
+    let catalogUnavailable = false;
     const catalog = await searchCatalogProducts({
       accessToken: session.accessToken,
       query,
       limit: Math.min(20, Math.max(limit, 12)),
-    });
+    }).catch(() => { catalogUnavailable = true; return []; });
 
     const rankedCatalog = catalog
       .map((product, index) => ({
@@ -175,6 +205,7 @@ export async function POST(request: Request) {
         generatedAt: new Date().toISOString(),
         query,
         source: "CATALOG_SEARCH",
+        observed,
         category: {
           id: categoryId,
           name: categoryName,
@@ -182,7 +213,8 @@ export async function POST(request: Request) {
         },
         summary: null,
         opportunities: [],
-        message:
+        extensionRecommended: true,
+        message: catalogUnavailable ? "O catálogo do Mercado Livre está indisponível agora." :
           "O buscador oficial de produtos não encontrou comparáveis de catálogo. Para anúncios tradicionais e todos os resultados do marketplace, use a Extensão Radar diretamente na busca do Mercado Livre.",
       });
     }
@@ -257,6 +289,7 @@ export async function POST(request: Request) {
         generatedAt: new Date().toISOString(),
         query,
         source: "CATALOG_SEARCH",
+        observed,
         category: {
           id: categoryId,
           name: categoryName,
@@ -264,6 +297,7 @@ export async function POST(request: Request) {
         },
         summary: null,
         opportunities: [],
+        extensionRecommended: true,
         message:
           "Encontramos produtos de catálogo, mas o Mercado Livre não liberou ofertas utilizáveis para o seu aplicativo nesta busca (nem o vencedor nem a lista de ofertas). Abra a busca no Mercado Livre com a Extensão Radar para analisar os anúncios visíveis.",
       });
@@ -476,6 +510,7 @@ export async function POST(request: Request) {
       generatedAt: new Date().toISOString(),
       query,
       source: "CATALOG_SEARCH",
+      observed,
       category: {
         id: effectiveCategoryId,
         name: categoryName,

@@ -306,6 +306,14 @@ try {
     assert.deepEqual((await req("/api/ml/ads/recommendations", cookieA)).json, a.json);
     assert.equal((await req("/api/ml/ads/recommendations")).status, 401);
   });
+  await check("market observations match the query and stay within the workspace when catalog offers are missing", async () => {
+    for (const user of [userA, userB]) await insert("MarketItem", {
+      workspaceId:user.workspaceId, id:prefix+user.id, title:"Microfone condensador QA", lastPrice:87.5, updatedAt:now,
+    });
+    const r = await req("/api/ml/opportunity-search", cookieA, "POST", {query:"Microfone condensador QA"});
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.json.observed.map(row => [row.id,row.price]), [[prefix+userA.id,87.5]]);
+  });
   for (const [suffix, status, refund] of [
     ["pending", "confirmed", false],
     ["cancel", "cancelled", false],
@@ -508,6 +516,9 @@ try {
       assert.equal(quote.json.nextAction.title, "Completar custos de venda");
       assert.equal(quote.json.nextAction.tab, "mercado");
       assert.ok(quote.json.best.missing.includes("frete do vendedor"));
+      const history = await req(`/api/sourcing/opportunities/${id}/search`, cookieA, "POST");
+      assert.equal(history.json.search.previousQuotes[0].name, "Distribuidor Teste");
+      assert.equal(history.json.search.previousQuotes[0].unitPrice, 0.018);
       const quotePath = `/api/sourcing/quotes/${quote.json.quotes[0].id}`;
       const updatedQuote = { unitPrice: 0.01799, freightCost: null, source: "COTACAO_RECEBIDA" };
       assert.equal((await req(quotePath, cookieB, "PATCH", updatedQuote)).status, 404);

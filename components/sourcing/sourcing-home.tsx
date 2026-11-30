@@ -75,7 +75,8 @@ export function SourcingHome({ reference, focusCapital = false }: { reference: {
         return;
       }
     }
-    const code = (itemId ?? link?.pathname.match(/\bMLBU?-?\d{5,15}\b/i)?.[0])?.replace("-", "").toUpperCase();
+    const linkedItem = link?.searchParams.get("item_id") ?? new URLSearchParams(link?.searchParams.get("pdp_filters")?.replace(/^item_id:/i, "item_id=")).get("item_id");
+    const code = (itemId ?? (linkedItem && /^MLB-?\d{5,15}$/i.test(linkedItem) ? linkedItem : null) ?? link?.pathname.match(/\bMLBU?-?\d{5,15}\b/i)?.[0])?.replace("-", "").toUpperCase();
     if (isUrl && !code) {
       setError("Abra o anúncio e copie o link com o código MLB ou MLBU. Você também pode buscar pelo nome.");
       return;

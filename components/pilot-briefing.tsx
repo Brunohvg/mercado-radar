@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { parseNumber } from "./sourcing/format";
 import type { PilotAction } from "@/lib/pilot/briefing";
 
 type Briefing = {
@@ -70,11 +71,7 @@ export function PilotBriefing() {
               ? `${data.actions.length} ${data.actions.length === 1 ? "ação" : "ações"} para hoje`
               : "Nada urgente hoje"}
           </h2>
-          <p>
-            {data.actions.length
-              ? "Ordenadas pelo valor em jogo."
-              : "Nenhuma pendência identificada nos dados disponíveis."}
-          </p>
+
         </div>
       </header>
 
@@ -100,13 +97,13 @@ export function PilotBriefing() {
               </div>
               <div className="pilot-item-side">
                 <span className="pilot-stake">{action.stakeLabel}</span>
-                <a
-                  className={`vr-btn vr-btn--small${action.execute?.type === "COST" ? " vr-btn--ghost" : ""}`}
+                {!action.execute && <a
+                  className="vr-btn vr-btn--small"
                   href={action.cta.href}
                   {...(action.cta.href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}
                 >
                   {action.cta.label}
-                </a>
+                </a>}
               </div>
             </li>
           ))}
@@ -150,7 +147,7 @@ function PilotExecute({ action, onDone }: { action: PilotAction; onDone: (messag
   const [price, setPrice] = useState(exec.type === "PRICE" ? exec.suggested.toFixed(2).replace(".", ",") : "");
 
   if (exec.type === "COST") {
-    const value = Number(text.replace(/\./g, "").replace(",", "."));
+    const value = parseNumber(text) ?? NaN;
     const save = async () => {
       setBusy(true); setError("");
       try {
@@ -209,7 +206,7 @@ function PilotExecute({ action, onDone }: { action: PilotAction; onDone: (messag
         await post(`/api/pilot/questions/${exec.questionId}/answer`, { text, confirm: true });
         onDone("Resposta publicada no Mercado Livre.");
       } else if (exec.type === "PRICE") {
-        const value = Number(price.replace(/\./g, "").replace(",", "."));
+        const value = parseNumber(price) ?? NaN;
         const r = await post<{ before: number; after: number }>("/api/pilot/price", {
           mlItemId: action.mlItemId, price: value, expectedCurrent: exec.current, confirm: true,
         });
@@ -221,7 +218,7 @@ function PilotExecute({ action, onDone }: { action: PilotAction; onDone: (messag
     } finally { setBusy(false); }
   }
 
-  const priceValue = Number(price.replace(/\./g, "").replace(",", "."));
+  const priceValue = parseNumber(price) ?? NaN;
   return (
     <div className="pilot-exec">
       {exec.type === "ANSWER" ? (

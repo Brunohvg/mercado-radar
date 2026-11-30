@@ -714,7 +714,7 @@ export async function searchMarketplace(input: {
   return (await searchMarketplaceWithSource(input)).items;
 }
 
-async function searchMarketplaceDirect(input: {
+export async function searchMarketplaceDirect(input: {
   accessToken: string;
   query: string;
   categoryId?: string;

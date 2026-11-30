@@ -76,7 +76,7 @@ export function evaluateAdsMargin(input: AdsMarginInput): AdsMarginResult {
   });
 
   if (cost > 0 && adsUnits === 0 && adsRevenue === 0)
-    return out("SEM_VENDA", `Gastou ${brl(cost)} e nenhuma venda veio do anúncio. Pause ou revise.`);
+    return out("SEM_VENDA", `Gasto de ${brl(cost)} sem venda atribuída no período.`);
   if (!known)
     return out("SEM_CUSTO", "Informe o custo do produto para saber se o anúncio cabe na margem.");
   if (profitAfterAds != null && profitAfterAds < 0)

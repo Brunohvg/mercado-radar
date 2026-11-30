@@ -227,7 +227,7 @@ export function buildBriefing(input: {
         id: `cost:${product.mlItemId}`,
         kind: "ADD_COST",
         ...base,
-        headline: "Informe o custo: o lucro deste produto está às cegas",
+        headline: "Cadastre o custo para apurar o lucro",
         detail: `${econ.units} un. vendidas no período sem custo cadastrado.`,
         stake: round2(econ.revenue),
         stakeLabel: `${brl(econ.revenue)} vendidos sem lucro conhecido`,
@@ -253,7 +253,7 @@ export function buildBriefing(input: {
           cta: { label: "Ver anúncio", href: product.permalink ?? "/anuncios" },
           ...priceExecute(product.price, unit.floor),
         });
-      } else if (unit.floor != null && price < unit.floor - 0.01) {
+      } else if (unit.floor != null && price < unit.floor - 0.01 && (unit.floor - price) * econ.units >= 1) {
         const gap = (unit.floor - price) * econ.units;
         actions.push({
           id: `floor:${product.mlItemId}`,

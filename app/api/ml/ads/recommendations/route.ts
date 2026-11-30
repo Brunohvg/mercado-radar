@@ -23,5 +23,5 @@ export function GET() {
   return read(6 * 3600000);
 }
 export function POST() {
-  return read(60000);
+  return read(0);
 }

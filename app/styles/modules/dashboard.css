@@ -518,14 +518,10 @@
   }
 }
 
-.overview-dashboard .pilot-head { border-bottom: 1px solid var(--line); padding-bottom: var(--s-3); }
-.overview-dashboard .pilot { border-top: 3px solid var(--brand); }
-
-.overview-dashboard > .clean-page-header {
-  padding: clamp(18px, 3vw, 32px);
-  background: radial-gradient(ellipse at top right, #185b72, transparent 62%), var(--night);
-  border-radius: var(--r-md);
-}
-.overview-dashboard > .clean-page-header h1 { color: white; }
-.overview-dashboard > .clean-page-header .page-kicker { color: #9ce2df; }
-.overview-dashboard > .clean-page-header .page-header-actions > * { background-color: var(--surface); color: var(--ink-900); }
+.overview-dashboard > .clean-page-header {padding: 4px 0 12px; border-bottom:1px solid var(--line)}
+.overview-dashboard .pilot-head {border-bottom:1px solid var(--line); padding-bottom:12px}
+.overview-dashboard .pilot-item {border:0; border-radius:0; border-bottom:1px solid var(--line); padding:14px 0}
+.overview-dashboard .pilot-item:last-child {border-bottom:0}
+.overview-dashboard .pilot-product {font-weight:600;color:var(--ink-900)}
+.overview-dashboard .clean-kpi-card.accent {background:#eef4ff}
+.ads-search {display:grid;gap:6px;max-width:28rem;margin:12px 0}

@@ -74,13 +74,21 @@ function OrderCard({ order, focusedItem }: { order: PurchaseOrder; focusedItem: 
   const lines = order.lines
     .map((l) => ({ ...l, quantity: Math.max(0, Math.floor(Number(qty[l.mlItemId]) || 0)) }))
     .filter((l) => l.quantity > 0);
-  const canContactSupplier = lines.length > 0 && lines.every((line) => line.purchaseEligible);
   const total = lines.reduce((s, l) => s + (l.unitCost ?? 0) * l.quantity, 0);
   const missingCost = lines.some((l) => l.unitCost == null);
-  const message = canContactSupplier ? orderMessage(order, lines) : "";
   const phone = order.contact?.phone?.replace(/\D/g, "");
   const valueGap = order.minimumValue == null ? null : order.minimumValue - total;
   const unitsGap = order.minimumUnits == null ? null : order.minimumUnits - lines.reduce((s, l) => s + l.quantity, 0);
+
+  const minimumPending = (valueGap ?? 0) > 0 || (unitsGap ?? 0) > 0;
+  const missingSupplier = order.name === "Sem fornecedor";
+  const pending = !lines.length ? "Selecione as unidades do pedido"
+    : missingSupplier ? "Vincule um fornecedor ao produto"
+    : !lines.every(line => line.purchaseEligible) ? "Revise a margem e o histórico dos produtos"
+    : minimumPending ? "Pedido abaixo do mínimo do fornecedor" : "";
+  const canContactSupplier = !pending;
+  const message = canContactSupplier ? orderMessage(order, lines) : "";
+  const whatsapp = phone && /^\d{10,11}$/.test(phone) ? "55" + phone : phone;
 
   async function copy() {
     if (!canContactSupplier) return;
@@ -97,7 +105,7 @@ function OrderCard({ order, focusedItem }: { order: PurchaseOrder; focusedItem: 
       <summary className="po-card-head">
         <div>
           <strong className="po-supplier-name">{order.name}</strong>
-          <span className="po-readiness">{lines.length === 0 ? "Sem unidades selecionadas" : canContactSupplier ? "Pronto para preparar" : "Revisar antes de comprar"} · {order.lines.length} produto(s)</span>
+          <span className="po-readiness">{pending || "Pronto para preparar"} · {lines.length} {lines.length === 1 ? "produto" : "produtos"}</span>
           <small>
             {order.registered
               ? [order.contact?.name, order.contact?.phone, order.leadTimeDays != null ? `entrega em ${order.leadTimeDays} dia(s)` : null].filter(Boolean).join(" · ") || "Cadastro sem contato"
@@ -156,7 +164,7 @@ function OrderCard({ order, focusedItem }: { order: PurchaseOrder; focusedItem: 
         </table>
       </div>
 
-      {((valueGap ?? 0) > 0 || (unitsGap ?? 0) > 0) && (
+      {minimumPending && (
         <p className="po-warn">
           {(valueGap ?? 0) > 0 && `Faltam ${money.format(valueGap!)} para o pedido mínimo deste fornecedor. `}
           {(unitsGap ?? 0) > 0 && `Faltam ${unitsGap} un. para o mínimo de unidades.`}
@@ -164,11 +172,11 @@ function OrderCard({ order, focusedItem }: { order: PurchaseOrder; focusedItem: 
       )}
 
       <div className="po-actions">
-        <button type="button" className="vr-btn vr-btn--small" disabled={!canContactSupplier} title={!canContactSupplier ? "Remova as linhas pendentes ou valide margem e histórico antes de preparar o pedido." : undefined} onClick={() => void copy()}>
+        <button type="button" className="vr-btn vr-btn--small" disabled={!canContactSupplier} title={pending || undefined} onClick={() => void copy()}>
           {copied ? "Mensagem copiada" : "Copiar mensagem"}
         </button>
-        {canContactSupplier && phone && phone.length >= 10 && (
-          <a className="vr-btn vr-btn--ghost vr-btn--small" href={`https://wa.me/55${phone}?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer">
+        {canContactSupplier && whatsapp && /^55\d{10,11}$/.test(whatsapp) && (
+          <a className="vr-btn vr-btn--ghost vr-btn--small" href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer">
             Abrir no WhatsApp
           </a>
         )}
@@ -177,12 +185,13 @@ function OrderCard({ order, focusedItem }: { order: PurchaseOrder; focusedItem: 
             Abrir e-mail
           </a>
         )}
-        {!order.registered && order.name !== "Sem fornecedor" && <a href="/fornecedores">Cadastrar fornecedor</a>}
+        {missingSupplier && lines.length > 0 && <a href={`/produtos?item=${encodeURIComponent(lines[0].mlItemId)}`}>Vincular fornecedor</a>}
+        {!order.registered && !missingSupplier && <a href="/fornecedores">Cadastrar fornecedor</a>}
       </div>
       {copyError && <p role="status">Seu navegador bloqueou a cópia. Selecione o texto em “Ver mensagem”.</p>}
       <details className="po-preview">
         <summary>Ver mensagem</summary>
-        {canContactSupplier ? <pre>{message}</pre> : <p>Mensagem bloqueada até validar a decisão de reposição. Linhas sem aprovação financeira não podem ser enviadas ao fornecedor.</p>}
+        {canContactSupplier ? <pre>{message}</pre> : <p>{pending}.</p>}
       </details>
     </details>
   );

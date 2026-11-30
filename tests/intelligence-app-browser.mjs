@@ -113,6 +113,9 @@ export async function runBrowserChecks({ base, cookie }) {
     await order.locator("summary").first().click();
     const quantity = order.getByRole("textbox", { name: /^Quantidade de/ }).first();
     await quantity.waitFor();
+    await order.getByText("Vincule um fornecedor ao produto", { exact: false }).first().waitFor();
+    assert.equal(await order.getByRole("button", { name: "Copiar mensagem" }).isDisabled(), true);
+    assert.match(await order.getByRole("link", { name: "Vincular fornecedor" }).getAttribute("href"), /^\/produtos\?item=.+/);
     const originalQuantity = await quantity.inputValue();
     await quantity.fill("0");
     await order.locator("summary").first().click();

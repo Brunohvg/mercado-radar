@@ -15,6 +15,7 @@ import {
 import { calculateSearchOpportunityScore } from "@/lib/opportunity-intelligence";
 import { prisma } from "@/lib/prisma";
 import { getMarketInsights } from "@/lib/market-intel";
+import { bestSellerPriceBand, categoryBestSellers } from "@/lib/market-highlights";
 
 export const dynamic = "force-dynamic";
 
@@ -200,8 +201,17 @@ export async function POST(request: Request) {
       })
       .slice(0, Math.min(16, limit));
 
+    // Sem comparável exato, os mais vendidos da categoria ainda dão preço e demanda reais.
+    const categoryFallback = async () => {
+      if (!categoryId) return { bestSellers: [], bestSellersBand: null };
+      const bestSellers = await categoryBestSellers({ accessToken: session.accessToken, categoryId, limit: 12, sellerId: session.account.mercadoLivreUserId }).catch(() => []);
+      return { bestSellers, bestSellersBand: bestSellerPriceBand(bestSellers) };
+    };
+
     if (!rankedCatalog.length) {
+      const fallback = await categoryFallback();
       return NextResponse.json({
+        ...fallback,
         generatedAt: new Date().toISOString(),
         query,
         source: "CATALOG_SEARCH",
@@ -285,7 +295,9 @@ export async function POST(request: Request) {
       );
 
     if (!winnerCandidates.length) {
+      const fallback = await categoryFallback();
       return NextResponse.json({
+        ...fallback,
         generatedAt: new Date().toISOString(),
         query,
         source: "CATALOG_SEARCH",

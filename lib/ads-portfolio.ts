@@ -22,6 +22,10 @@ export type AdsEvidence = {
 };
 
 const floorMoney = (value: number) => Math.floor(value * 100 + 1e-8) / 100;
+const brl = (value: number) =>
+  value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+/** Gasto abaixo disso, sem venda, ainda é ruído: não manda pausar. */
+export const ADS_NOISE_SPEND = 10;
 export function assessSponsorship(e: AdsEvidence) {
   const result = (
     action:
@@ -30,16 +34,20 @@ export function assessSponsorship(e: AdsEvidence) {
       | "Revisar oferta"
       | "Manter"
       | "Aguardar dados"
-      | "Sem aporte",
+      | "Sem aporte"
+      | "Aumentar orçamento",
     reason: string,
     daily = 0,
     perUnit = 0,
+    acosTarget: number | null = null,
   ) => ({
     action,
     reason,
     daily,
     total: Math.round(daily * 700) / 100,
+    /** Quanto cada venda vinda do anúncio pode custar sem dar prejuízo (teste: metade do lucro). */
     perUnit,
+    acosTarget,
   });
   if (!e.fresh || !e.complete)
     return result(
@@ -50,12 +58,12 @@ export function assessSponsorship(e: AdsEvidence) {
   if (
     !e.orders &&
     typeof e.sponsorship === "object" &&
-    e.sponsorship.spent > 0 &&
+    e.sponsorship.spent >= ADS_NOISE_SPEND &&
     e.sponsorship.directUnits === 0
   )
     return result(
       "Pausar e revisar",
-      "Houve gasto sem pedidos pagos e sem unidades atribuídas diretamente na janela analisada.",
+      "Gastou " + brl(e.sponsorship.spent) + " em 30 dias sem nenhuma venda. Pause ou revise o anúncio.",
     );
   if (!e.orders)
     return e.visits != null && e.visits >= 100
@@ -65,35 +73,61 @@ export function assessSponsorship(e: AdsEvidence) {
         )
       : result(
           "Aguardar dados",
-          "Ainda faltam vendas pagas para medir a margem.",
+          "Ainda faltam vendas pagas para medir o lucro.",
         );
   if (e.profit == null || e.price <= 0 || e.units <= 0)
     return result(
       "Aguardar dados",
       "Revise custos, frete e impostos dos pedidos em Vendas.",
     );
-  // Price increases are not treated as realized profit. Pass decreases through in full.
-  const net = e.profit / e.units + Math.min(0, e.price - e.averagePrice);
-  const room = floorMoney(net - (e.price * e.targetMargin) / 100);
-  if (room <= 0)
+  // Lucro por unidade ANTES dos anúncios. Aumento de preço não vira lucro realizado; redução entra inteira.
+  const net = floorMoney(
+    e.profit / e.units + Math.min(0, e.price - e.averagePrice),
+  );
+  if (net <= 0)
     return result(
       typeof e.sponsorship === "object" ? "Pausar e revisar" : "Sem aporte",
-      "O lucro por unidade já está abaixo ou no limite da margem desejada.",
+      "O produto não deixa lucro nem antes da publicidade. Revise preço ou custo antes de patrocinar.",
     );
+  // A decisão é pelo lucro em reais: o anúncio vale enquanto cada venda que ele traz
+  // custa menos do que o produto deixa. A margem desejada não bloqueia o anúncio;
+  // ela só aparece como referência na tela.
   if (typeof e.sponsorship === "object") {
     const { spent, directUnits } = e.sponsorship;
-    if (spent > room * Math.max(1, directUnits))
+    if (directUnits === 0)
+      return spent >= Math.max(ADS_NOISE_SPEND, net)
+        ? result(
+            "Pausar e revisar",
+            "Gastou " + brl(spent) + " sem nenhuma venda vinda do anúncio. Pause ou revise o anúncio.",
+            0,
+            net,
+          )
+        : result(
+            "Aguardar dados",
+            "Gasto de " + brl(spent) + " ainda pequeno para concluir. Reavalie quando passar de " + brl(Math.max(ADS_NOISE_SPEND, net)) + ".",
+            0,
+            net,
+          );
+    const perSale = floorMoney(spent / directUnits);
+    if (perSale > net)
       return result(
         "Pausar e revisar",
-        "O gasto supera o teto sustentado pelas unidades atribuídas diretamente.",
+        "Cada venda pelo anúncio custa " + brl(perSale) + " e o produto deixa " + brl(net) + ". O anúncio dá prejuízo por venda.",
         0,
-        room,
+        net,
+      );
+    if (perSale <= net / 2 && directUnits >= 5 && e.stock > directUnits)
+      return result(
+        "Aumentar orçamento",
+        "Cada venda pelo anúncio custa " + brl(perSale) + " e ainda sobram " + brl(net - perSale) + " de lucro. Há espaço para investir mais.",
+        0,
+        net,
       );
     return result(
       "Manter",
-      "Campanha existente. Acompanhe vendas totais antes de ampliar o investimento.",
+      "Cada venda pelo anúncio custa " + brl(perSale) + " e sobram " + brl(net - perSale) + " de lucro.",
       0,
-      room,
+      net,
     );
   }
   if (e.sponsorship === "group")
@@ -104,7 +138,7 @@ export function assessSponsorship(e: AdsEvidence) {
   if (e.sponsorship === "unknown")
     return result(
       "Aguardar dados",
-      "Não foi possível confirmar a situação deste anúncio no Mercado Ads.",
+      "Não foi possível confirmar no Mercado Ads se este anúncio já é patrocinado.",
     );
   if (e.median != null && e.price > e.median * 1.15)
     return result(
@@ -127,24 +161,26 @@ export function assessSponsorship(e: AdsEvidence) {
       "Sem aporte",
       "O ritmo atual de vendas já compromete o estoque até a reposição.",
     );
-  // Trial scenario: at most one extra unit for every five sold in a week, capped by spare stock.
-  const trialUnits = Math.min(
+  // Teste de sete dias: o anúncio pode custar até metade do lucro de cada venda,
+  // mirando metade do ritmo atual em vendas extras (mínimo de duas), limitado ao estoque livre.
+  const perSale = floorMoney(net / 2);
+  const weeklyExtra = Math.min(
     spare,
-    Math.max(1, Math.floor((e.units / 30) * 7 * 0.2)),
+    Math.max(2, Math.ceil((e.units / 30) * 7 * 0.5)),
   );
-  const daily = floorMoney((trialUnits * room) / 7);
-  if (daily <= 0)
+  const daily = floorMoney((weeklyExtra * perSale) / 7);
+  if (daily <= 0 || perSale <= 0)
     return result(
       "Sem aporte",
-      "A margem disponível não sustenta um teste de sete dias.",
+      "O lucro por venda não sustenta um teste de sete dias.",
     );
+  const acos = Math.floor((perSale / e.price) * 1000) / 10;
   return result(
     "Testar Ads",
-    "Teste de sete dias para " +
-      trialUnits +
-      " unidade(s) adicional(is). Se o mínimo da plataforma superar este teto, mantenha o orgânico.",
+    "Teste de 7 dias mirando " + weeklyExtra + " venda(s) extra(s). Configure ACOS máximo de " + acos.toLocaleString("pt-BR") + "%: cada venda pelo anúncio pode custar até " + brl(perSale) + " e ainda sobra metade do lucro.",
     daily,
-    room,
+    perSale,
+    acos,
   );
 }
 export type PortfolioItem = ReturnType<typeof assessSponsorship> & {
@@ -155,6 +191,7 @@ export type PortfolioItem = ReturnType<typeof assessSponsorship> & {
   stock: number;
   median: number | null;
   offers: number;
+  costSuggestion?: { supplierPrice: number; reason: string } | null;
 };
 export type Portfolio = {
   checkedAt: string;

@@ -8,9 +8,10 @@ const brl = new Intl.NumberFormat("pt-BR", {
   currency: "BRL",
 });
 const groups = ["Prioridades", "Toda a carteira"] as const;
-const priorities = ["Testar Ads", "Pausar e revisar", "Revisar oferta"];
+const priorities = ["Pausar e revisar", "Testar Ads", "Aumentar orçamento", "Revisar oferta"];
 const tones: Record<string, string> = {
   "Testar Ads": "good",
+  "Aumentar orçamento": "good",
   "Pausar e revisar": "risk",
   "Revisar oferta": "warn",
 };
@@ -58,6 +59,25 @@ export function AdsPortfolioPanel() {
     (item.title + " " + item.id).toLocaleLowerCase("pt-BR").includes(term.trim().toLocaleLowerCase("pt-BR")));
   const needsSync = items.some(i => i.action === "Aguardar dados" && i.reason.startsWith("Sincronize"));
   const [syncing, setSyncing] = useState(false);
+  const [applying, setApplying] = useState<string | null>(null);
+  async function applyCost(mlItemId: string, supplierPrice: number) {
+    setApplying(mlItemId);
+    setError("");
+    try {
+      const res = await fetch("/api/ml/products/cost", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mlItemId, supplierPrice }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(body?.error || "Não foi possível salvar o custo.");
+      setAttempt((value) => value + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível salvar o custo.");
+    } finally {
+      setApplying(null);
+    }
+  }
   async function syncAndReview() {
     setSyncing(true);
     setError("");
@@ -158,9 +178,16 @@ export function AdsPortfolioPanel() {
                   </span>
                   <strong>{i.title}</strong>
                   <p>{i.reason}</p>
-                  {(i.action === "Testar Ads" || i.action === "Pausar e revisar") && <a href="https://ads.mercadolivre.com.br/" target="_blank" rel="noreferrer">Abrir gerenciador de Ads ↗</a>}
-                  {i.action === "Aguardar dados" && i.reason.startsWith("Revise custos") &&
-                    <a href={"/produtos?item=" + encodeURIComponent(i.id)}>Conferir custo deste produto</a>}
+                  {["Testar Ads", "Pausar e revisar", "Aumentar orçamento"].includes(i.action) && <a href="https://ads.mercadolivre.com.br/" target="_blank" rel="noreferrer">Abrir gerenciador de Ads ↗</a>}
+                  {i.action === "Aguardar dados" && i.reason.startsWith("Revise custos") && i.costSuggestion &&
+                    <div className="ads-cost-suggestion">
+                      <small>{i.costSuggestion.reason}</small>
+                      <button type="button" className="clean-secondary" disabled={applying === i.id} onClick={() => applyCost(i.id, i.costSuggestion!.supplierPrice)}>
+                        {applying === i.id ? "Salvando…" : "Usar custo de " + brl.format(i.costSuggestion.supplierPrice)}
+                      </button>
+                    </div>}
+                  {i.action === "Aguardar dados" && i.reason.startsWith("Revise custos") && !i.costSuggestion &&
+                    <a href={"/produtos?item=" + encodeURIComponent(i.id)}>Informar o custo deste produto</a>}
                   {i.action === "Revisar oferta" && <a href={"/melhorar-anuncio?item=" + encodeURIComponent(i.id)}>Revisar este anúncio →</a>}
                   <details>
                     <summary>Ver dados da decisão</summary>
@@ -179,8 +206,9 @@ export function AdsPortfolioPanel() {
                     </p>
                     {i.perUnit > 0 && (
                       <p>
-                        Teto de publicidade por unidade adicional:{" "}
-                        {brl.format(i.perUnit)}.
+                        Cada venda vinda do anúncio pode custar até{" "}
+                        {brl.format(i.perUnit)}
+                        {i.acosTarget != null ? " (ACOS máximo de " + i.acosTarget.toLocaleString("pt-BR") + "%)" : ""}.
                       </p>
                     )}
                   </details>

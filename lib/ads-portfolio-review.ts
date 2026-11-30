@@ -8,6 +8,8 @@ import {
 import { comparableTitle, priceSample } from "@/lib/market-comparison";
 import { ECONOMICS_VERSION } from "@/lib/sales-economics";
 import { getWorkspaceSettings } from "@/lib/workspace-settings";
+import { ordersHistoryCoverage } from "@/lib/order-sync-coverage";
+import { suggestCosts } from "@/lib/cost-family";
 import {
   getProductAdsAdvertisers,
   getProductAdsAdGroups,
@@ -80,7 +82,7 @@ export async function reviewAdsPortfolio(
   if (cached && previous && now.getTime() - cached.checkedAt.getTime() < ttlMs)
     return previous;
   const start = new Date(now.getTime() - 30 * DAY);
-  const [settings, products, sales, sync, advertisers, market] =
+  const [settings, products, sales, coverage, advertisers, market] =
     await Promise.all([
       getWorkspaceSettings(workspaceId),
       prisma.mercadoLivreProduct.findMany({
@@ -95,6 +97,8 @@ export async function reviewAdsPortfolio(
           lastSyncedAt: true,
           categoryId: true,
           freeShipping: true,
+          catalogProductId: true,
+          userProductId: true,
         },
       }),
       prisma.mercadoLivreOrderItem.findMany({
@@ -117,14 +121,11 @@ export async function reviewAdsPortfolio(
           order: { select: { economicsVersion: true } },
         },
       }),
-      prisma.syncRun.findFirst({
-        where: {
-          workspaceId,
-          kind: "ML_ORDERS",
-          status: "SUCCESS",
-          metadata: { path: ["sellerUserId"], equals: sellerUserId },
-        },
-        orderBy: { finishedAt: "desc" },
+      ordersHistoryCoverage({
+        workspaceId,
+        sellerUserId,
+        days: 30,
+        maxAgeMs: DAY,
       }),
       getProductAdsAdvertisers({ accessToken: session.accessToken }).catch(
         () => null,
@@ -147,12 +148,7 @@ export async function reviewAdsPortfolio(
         },
       }),
     ]);
-  const meta = sync?.metadata as { days?: number; truncated?: boolean } | null;
-  const complete =
-    !!sync?.finishedAt &&
-    now.getTime() - sync.finishedAt.getTime() <= DAY &&
-    Number(meta?.days) >= 30 &&
-    meta?.truncated === false;
+  const complete = coverage.complete;
   const brazil = advertisers?.filter((a) => a.siteId === "MLB");
   const advertiser =
     brazil?.length === 1
@@ -166,6 +162,20 @@ export async function reviewAdsPortfolio(
     if (rows) rows.push(sale);
     else byItem.set(sale.mlItemId, [sale]);
   }
+  // Custo de kit, pacote ou cor do mesmo produto: só sugere; o lojista aplica com um clique.
+  const costSuggestions = suggestCosts(
+    products.map((p) => ({
+      mlItemId: p.mlItemId,
+      title: p.title,
+      catalogProductId: p.catalogProductId,
+      userProductId: p.userProductId,
+      price: p.currentPrice == null ? null : Number(p.currentPrice),
+      netCost:
+        p.supplierPrice == null
+          ? null
+          : Number(p.supplierPrice) * (1 - Number(p.discountPercent) / 100),
+    })),
+  );
   const items: PortfolioItem[] = [];
   const targetMargin = Number(settings.targetMarginPercent);
   const dateTo = now.toISOString().slice(0, 10);
@@ -235,24 +245,30 @@ export async function reviewAdsPortfolio(
           p.supplierPrice == null
             ? null
             : Number(p.supplierPrice) * (1 - Number(p.discountPercent) / 100);
-        const profit = rows.every(
+        // Mesma regra de "Anúncios patrocinados": basta custo conhecido em 70% das unidades;
+        // o lucro por unidade vem só das vendas com custo, sem inventar o resto.
+        const known = rows.filter(
           (r) =>
             r.profit != null &&
             r.unitCost != null &&
             r.order.economicsVersion === ECONOMICS_VERSION,
-        )
-          ? rows.reduce(
-              (sum, r) =>
-                sum +
-                Number(r.profit) -
-                Math.max(
-                  0,
-                  (currentCost ?? Number(r.unitCost)) - Number(r.unitCost),
-                ) *
-                  r.quantity,
+        );
+        const knownUnits = known.reduce((sum, r) => sum + r.quantity, 0);
+        const knownProfit = known.reduce(
+          (sum, r) =>
+            sum +
+            Number(r.profit) -
+            Math.max(
               0,
-            )
-          : null;
+              (currentCost ?? Number(r.unitCost)) - Number(r.unitCost),
+            ) *
+              r.quantity,
+          0,
+        );
+        const profit =
+          units > 0 && knownUnits >= units * 0.7
+            ? (knownProfit / knownUnits) * units
+            : null;
         const decision = assessSponsorship({
           units,
           orders,
@@ -280,6 +296,15 @@ export async function reviewAdsPortfolio(
           stock,
           median,
           offers: prices.size,
+          costSuggestion:
+            p.supplierPrice == null
+              ? (() => {
+                  const c = costSuggestions.get(id);
+                  return c
+                    ? { supplierPrice: c.supplierPrice, reason: c.reason }
+                    : null;
+                })()
+              : null,
           ...decision,
         };
       }),

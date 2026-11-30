@@ -145,6 +145,7 @@ const RANK: Record<AdsMarginResult["verdict"], number> = {
   SEM_CUSTO: 3,
   PAGA: 4,
   PODE_INVESTIR: 5,
+  APRENDENDO: 6,
 };
 
 function statusLabel(value: string) {

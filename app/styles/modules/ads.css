@@ -363,3 +363,4 @@
 .ads-page .ads-review-copy details[open] p { margin-top: .35rem; }
 .ads-page .ads-review-budget { display: grid; gap: .2rem; font-variant-numeric: tabular-nums; }
 .ads-page .ads-review-budget strong { font-size: var(--fs-18); }
+.ads-page .ads-cost-suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin: .25rem 0; }

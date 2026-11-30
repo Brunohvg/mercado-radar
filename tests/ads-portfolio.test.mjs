@@ -18,12 +18,13 @@ const base = {
   offers: 3,
   sponsorship: "none",
 };
-test("pilot preserves target margin and rounds the seven-day test down", () => {
+test("seven-day test keeps half the profit per ad sale and targets at least two extra sales", () => {
   const r = assess(base);
   assert.equal(r.action, "Testar Ads");
-  assert.equal(r.perUnit, 4);
-  assert.equal(r.daily, 0.57);
-  assert.equal(r.total, 3.99);
+  assert.equal(r.perUnit, 5);
+  assert.equal(r.acosTarget, 16.6);
+  assert.equal(r.daily, 1.42);
+  assert.equal(r.total, 9.94);
 });
 test("incomplete evidence, grouped attribution and stock prevent additional spend", () => {
   for (const delta of [
@@ -36,7 +37,7 @@ test("incomplete evidence, grouped attribution and stock prevent additional spen
     { sponsorship: "group" },
     { stock: 1 },
     { profit: null },
-    { price: 22 },
+    { price: 20 },
   ])
     assert.equal(assess({ ...base, ...delta }).daily, 0);
 });
@@ -46,8 +47,17 @@ test("market gap or weak conversion sends listing to review", () => {
 });
 test("existing spend uses only directly attributed units", () => {
   assert.equal(
-    assess({ ...base, sponsorship: { spent: 16, directUnits: 2 } }).action,
+    assess({ ...base, sponsorship: { spent: 24, directUnits: 2 } }).action,
     "Pausar e revisar",
+  );
+  // R$ 8 por venda contra R$ 10 de lucro: ainda lucrativo, mesmo abaixo da margem desejada.
+  assert.equal(
+    assess({ ...base, sponsorship: { spent: 16, directUnits: 2 } }).action,
+    "Manter",
+  );
+  assert.equal(
+    assess({ ...base, sponsorship: { spent: 20, directUnits: 10 } }).action,
+    "Aumentar orçamento",
   );
   assert.equal(
     assess({ ...base, sponsorship: { spent: 8, directUnits: 2 } }).action,
@@ -64,4 +74,10 @@ test("spend without any sales is flagged on a complete window", () => {
     }).action,
     "Pausar e revisar",
   );
+});
+
+test("tiny spend without sales is noise, not a pause", () => {
+  assert.equal(assess({ ...base, sponsorship: { spent: 0.49, directUnits: 0 } }).action, "Aguardar dados");
+  assert.equal(assess({ ...base, orders: 0, units: 0, visits: 50, sponsorship: { spent: 2.6, directUnits: 0 } }).action, "Aguardar dados");
+  assert.equal(assess({ ...base, sponsorship: { spent: 12, directUnits: 0 } }).action, "Pausar e revisar");
 });

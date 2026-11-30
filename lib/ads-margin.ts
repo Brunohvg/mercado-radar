@@ -1,6 +1,7 @@
 // Publicidade x margem: compara o que cada anúncio patrocinado gasta com o
 // lucro real que o produto deixa. Sem estimativa silenciosa: sem custo
 // conhecido em boa parte das vendas, o veredito é "faltam custos".
+import { ADS_NOISE_SPEND } from "@/lib/ads-portfolio";
 
 export type AdsMarginVerdict =
   | "COME_LUCRO" // gasto maior que todo o lucro do produto no período
@@ -8,7 +9,8 @@ export type AdsMarginVerdict =
   | "SEM_VENDA" // gastou e não vendeu nada pelo anúncio
   | "PAGA" // o anúncio se paga e ainda sobra lucro
   | "PODE_INVESTIR" // ACOS bem abaixo do limite, com volume
-  | "SEM_CUSTO"; // não dá para saber sem o custo do produto
+  | "SEM_CUSTO" // não dá para saber sem o custo do produto
+  | "APRENDENDO"; // gastou pouco e ainda não vendeu: cedo para concluir
 
 export type AdsMarginInput = {
   cost: number;
@@ -45,6 +47,7 @@ const META: Record<AdsMarginVerdict, { label: string; tone: AdsMarginResult["ton
   SEM_CUSTO: { label: "Falta o custo", tone: "muted", rank: 3 },
   PAGA: { label: "Se paga", tone: "good", rank: 4 },
   PODE_INVESTIR: { label: "Dá para investir mais", tone: "good", rank: 5 },
+  APRENDENDO: { label: "Ainda aprendendo", tone: "muted", rank: 6 },
 };
 
 export function evaluateAdsMargin(input: AdsMarginInput): AdsMarginResult {
@@ -75,8 +78,13 @@ export function evaluateAdsMargin(input: AdsMarginInput): AdsMarginResult {
     profitAfterAds,
   });
 
-  if (cost > 0 && adsUnits === 0 && adsRevenue === 0)
-    return out("SEM_VENDA", `Gasto de ${brl(cost)} sem venda atribuída no período.`);
+  if (cost > 0 && adsUnits === 0 && adsRevenue === 0) {
+    // Mesmo limite de ruído da carteira: centavos sem venda não justificam pausar.
+    const floor = Math.max(ADS_NOISE_SPEND, profitPerUnit ?? 0);
+    return cost >= floor
+      ? out("SEM_VENDA", `Gastou ${brl(cost)} sem nenhuma venda vinda do anúncio. Pause ou revise.`)
+      : out("APRENDENDO", `Gasto de ${brl(cost)} ainda pequeno para concluir. Reavalie quando passar de ${brl(floor)}.`);
+  }
   if (!known)
     return out("SEM_CUSTO", "Informe o custo do produto para saber se o anúncio cabe na margem.");
   if (profitAfterAds != null && profitAfterAds < 0)

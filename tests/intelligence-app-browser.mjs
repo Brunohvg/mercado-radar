@@ -162,7 +162,7 @@ export async function runBrowserChecks({ base, cookie }) {
     await discovery.waitFor();
     assert.equal(await discovery.evaluate((element) => element.open), false);
     assert.equal(await page.locator(".hunter").count(), 0, "Discovery should only mount after intentional opening");
-    const capitalTool = page.locator(".vr-home-tool").filter({ hasText: "Encontrar opções pelo meu orçamento" });
+    const capitalTool = page.locator("#vr-capital-tool");
     assert.equal(await capitalTool.evaluate((element) => element.open), false);
     await page.getByLabel("Link do anúncio ou nome do produto").fill("Ilhós Baxmann Nº 54, 1000 unidades");
     await page.getByText("Orçamento e preço de venda (opcionais)").click();
@@ -257,7 +257,7 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.getByRole("button", { name: "Abrir menu", exact: true }).click();
     const more = page.locator(".sidebar details.nav-more");
     if (!(await more.evaluate(el => el.open))) await more.locator("summary").click();
-    await page.getByRole("link", { name: "Concorrentes", exact: true }).click();
+    await more.locator('a[href="/concorrentes"]').click();
     await page
       .getByRole("heading", { name: "Compare o produto certo" })
       .waitFor();

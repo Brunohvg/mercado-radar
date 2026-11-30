@@ -10,36 +10,10 @@
 /* seletor de período (controle segmentado)                          */
 /* ---------------------------------------------------------------- */
 
-.sales-page .period-switch {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  background: var(--surface);
-}
-
-.sales-page .period-switch button {
-  min-height: 30px;
-  padding: 0 var(--s-3);
-  border-radius: var(--r-xs);
-  color: var(--ink-500);
-  font-size: var(--fs-13);
-  font-weight: 500;
-  white-space: nowrap;
-  transition: background-color 0.12s, color 0.12s;
-}
-
-.sales-page .period-switch button:hover {
-  background: var(--surface-2);
-  color: var(--ink-900);
-}
-
-.sales-page .period-switch button.active {
-  background: var(--brand-tint);
-  color: var(--brand-700);
-  font-weight: 600;
-}
+.sales-page .period-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 4px; gap: 4px; }
+.sales-page .period-switch button { min-height: 36px; padding: 0 14px; border-radius: 10px; color: var(--ink-700); font-size: var(--fs-13); font-weight: 700; white-space: nowrap; }
+.sales-page .period-switch button:hover { background: var(--surface-2); color: var(--ink-900); }
+.sales-page .period-switch button.active { background: var(--brand); color: #fff; box-shadow: 0 6px 14px rgba(18, 99, 255, 0.22); }
 
 .sales-page .period-switch button:focus-visible,
 .sales-page .sales-more-button:focus-visible {
@@ -486,26 +460,7 @@
   flex: none;
 }
 
-.sales-page .period-switch {
-  min-height: 42px;
-  gap: 3px;
-  padding: 4px;
-  border-color: var(--line);
-  border-radius: 10px;
-  background: #fff;
-}
-
-.sales-page .period-switch button {
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: 7px;
-  font-size: 12px;
-}
-
-.sales-page .period-switch button.active {
-  background: var(--night-2);
-  color: #fff;
-}
+/* O seletor de período segue o padrão global (components.css). */
 
 .sales-page .sales-sync-button {
   min-height: 42px;

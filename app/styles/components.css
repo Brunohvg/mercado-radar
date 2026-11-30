@@ -1019,3 +1019,11 @@
 .calc-start button[aria-pressed="true"] { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-tint), var(--shadow-card); }
 .calc-start button[aria-pressed="true"] strong { color: var(--brand); }
 @media (max-width: 560px) { .routed-content > .calc-start { grid-template-columns: 1fr; } }
+
+/* Cabeçalhos e seletores iguais em todas as telas (visual Vidalys). */
+.page-kicker,
+.eyebrow { color: var(--brand); font-size: var(--fs-11); font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; margin: 0 0 6px; }
+main .content h1 { font-size: clamp(26px, 2.4vw, 34px); }
+.calc-mode { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 4px; gap: 4px; }
+.calc-mode button { min-height: 36px; border-radius: 10px; font-weight: 700; font-size: var(--fs-13); }
+.calc-mode button[aria-pressed="true"] { background: var(--brand); color: #fff; box-shadow: 0 6px 14px rgba(18, 99, 255, 0.22); }

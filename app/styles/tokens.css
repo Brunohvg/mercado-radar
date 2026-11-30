@@ -18,27 +18,27 @@
   --fs-36: 36px;
 
   /* tinta (texto) */
-  --ink-900: #14263d;
+  --ink-900: #0f1b2d;
   --ink-700: #334155;
   --ink-500: #5c6b7f;
   --ink-400: #75849a;
   --ink-300: #a8b3c4;
 
   /* papel e superfícies */
-  --paper: #f5f7fb;
+  --paper: #f3f5f9;
   --surface: #ffffff;
   --surface-2: #f8faff;
   --surface-3: #edf2f8;
-  --line: #e2e7ef;
+  --line: #e3e8f0;
   --line-strong: #7c8da3;
 
   /* marca */
-  --brand: #1d4ed8;
-  --brand-600: #1e40af;
-  --brand-700: #1e3a8a;
-  --brand-tint: #eef3ff;
-  --brand-tint-2: #f6f8ff;
-  --signal: #22b8cf;
+  --brand: #1263ff;
+  --brand-600: #0b50dd;
+  --brand-700: #0a3fae;
+  --brand-tint: #eaf1ff;
+  --brand-tint-2: #f4f8ff;
+  --signal: #00d1e6;
 
   /* barra lateral (noite do radar) */
   --night: #0b1120;
@@ -50,14 +50,15 @@
   --brand-gradient: linear-gradient(135deg, #19d5d8 0%, #15afff 52%, #2563ff 100%);
   --night-muted: #8f9bb0;
 
-  /* navegação clara do produto; --night permanece reservado à autenticação */
-  --sidebar-bg: #ffffff;
-  --sidebar-hover: #f5f7fb;
-  --sidebar-active: #eef3ff;
-  --sidebar-line: #e2e7ef;
-  --sidebar-text: #334155;
-  --sidebar-muted: #718096;
-  --sidebar-accent: #1d4ed8;
+  /* navegação escura da família Vidalys (Fideliza/Flow), com o ciano do Radar */
+  --sidebar-bg: radial-gradient(circle at 100% 0%, rgba(0, 209, 230, 0.10), transparent 55%), #0b1120;
+  --sidebar-solid: #0b1120;
+  --sidebar-hover: rgba(255, 255, 255, 0.06);
+  --sidebar-active: rgba(18, 99, 255, 0.22);
+  --sidebar-line: rgba(255, 255, 255, 0.08);
+  --sidebar-text: #e6ebf3;
+  --sidebar-muted: #8f9bb0;
+  --sidebar-accent: #5ee6f2;
 
   /* estados */
   --ok: #0e7660;
@@ -71,14 +72,14 @@
   --risk-ink: #7f2a1f;
   --warn-line: #f0d9a6;
   --warn-ink: #6b4500;
-  --info: #1d4ed8;
-  --info-tint: #eef3ff;
+  --info: #1263ff;
+  --info-tint: #eaf1ff;
 
   /* forma */
   --r-xs: 6px;
   --r-sm: 8px;
   --r-md: 12px;
-  --r-lg: 16px;
+  --r-lg: 18px;
   --r-pill: 999px;
 
   /* espaço */
@@ -95,8 +96,9 @@
   --shadow-pop: 0 14px 36px rgba(11, 17, 32, 0.16), 0 2px 6px rgba(11, 17, 32, 0.06);
   --shadow-hair: 0 1px 0 rgba(11, 17, 32, 0.04);
 
-  --focus: 0 0 0 3px rgba(29, 78, 216, 0.22);
-  --sidebar-w: 232px;
+  --focus: 0 0 0 3px rgba(18, 99, 255, 0.24);
+  --shadow-card: 0 14px 40px rgba(15, 27, 45, 0.055);
+  --sidebar-w: 256px;
   --sidebar-w-collapsed: 72px;
   --content-max: 1280px;
 

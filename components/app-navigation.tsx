@@ -52,6 +52,40 @@ const menuGroups: MenuGroup[] = [
 ];
 const mainItems: MenuItem[] = menuGroups.flatMap((g) => g.items);
 
+// Nome de cada tela no caminho do topo (o mesmo do menu, mais as abas internas).
+const pageNames: Record<string, string> = {
+  "/": "Hoje na sua loja",
+  "/vendas": "Vendas e lucro",
+  "/anuncios": "Anúncios",
+  "/melhorar-anuncio": "Melhorar anúncio",
+  "/promocoes": "Promoções",
+  "/assistente-anuncios": "Criar anúncio",
+  "/publicidade": "Publicidade",
+  "/reposicao": "Reposição",
+  "/produtos": "Produtos e custos",
+  "/fornecedores": "Fornecedores",
+  "/oportunidades": "Oportunidades",
+  "/mercado": "Preços do mercado",
+  "/monitoramento": "Monitoramento",
+  "/onde-comprar": "Onde comprar",
+  "/analisar": "Calcular lucro",
+  "/configuracoes": "Configurações",
+  "/integracoes": "Integrações",
+  "/extensao": "Extensão",
+  "/ean": "Códigos EAN",
+  "/historico": "Histórico de análises",
+  "/onboarding": "Primeiros passos",
+  "/concorrentes": "Concorrentes",
+  "/kits": "Simulador de kits",
+};
+function pageName(pathname: string) {
+  if (pageNames[pathname]) return pageNames[pathname];
+  const base = "/" + (pathname.split("/")[1] ?? "");
+  return pageNames[base] ?? "Vidalys Radar";
+}
+const groupOf = (pathname: string) =>
+  menuGroups.find((g) => g.items.some((i) => pathname === i.href || (i.href !== "/" && pathname.startsWith(i.href)) || (i.also ?? []).some((a) => pathname.startsWith(a))))?.label ?? null;
+
 const moreItems: MenuItem[] = [
   { href: "/ean", label: "Consultar códigos EAN", icon: "products" },
   { href: "/historico", label: "Histórico de análises", icon: "history" },
@@ -333,7 +367,7 @@ export function AppNavigation() {
         </button>
         <Link className="mobile-topbar-brand" href="/">
           <img src="/brand/mark.svg" alt="" aria-hidden="true" />
-          <span>Vidalys <b>Radar</b></span>
+          <span>vidalys <b>radar</b></span>
         </Link>
       </div>
 
@@ -360,7 +394,7 @@ export function AppNavigation() {
               <img src="/brand/mark.svg" alt="" aria-hidden="true" />
             </span>
             <div className="brand-copy">
-              <strong>Vidalys Radar</strong>
+              <strong>vidalys <b>radar</b></strong>
 
             </div>
           </Link>
@@ -430,6 +464,22 @@ export function AppNavigation() {
         </button>
 
       </aside>
+
+      <header className="app-topbar">
+        <div className="app-crumbs">
+          <span>{groupOf(pathname) ?? "Vidalys Radar"}</span>
+          <i>/</i>
+          <b>{pageName(pathname)}</b>
+        </div>
+        <div className="app-topbar-right">
+          {account.loaded && (account.connected
+            ? <span className="app-status-pill">Mercado Livre conectado</span>
+            : <Link className="app-status-pill is-offline" href="/integracoes">Conectar Mercado Livre</Link>)}
+          <span className="app-avatar" title={account.nickname ?? undefined}>
+            {(account.nickname?.trim()[0] || "V").toUpperCase()}
+          </span>
+        </div>
+      </header>
     </>
   );
 }

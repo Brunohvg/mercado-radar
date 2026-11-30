@@ -73,7 +73,7 @@
   height: 34px;
   border-radius: 9px;
   overflow: hidden;
-  box-shadow: 0 0 0 1px rgba(29, 78, 216, 0.12);
+  box-shadow: 0 6px 18px rgba(18, 99, 255, 0.35);
 }
 
 .brand-mark img {
@@ -89,10 +89,15 @@
 }
 
 .brand-copy strong {
-  font-size: var(--fs-16);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--sidebar-text);
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #ffffff;
+}
+
+.brand-copy strong b {
+  font-weight: 800;
+  color: var(--signal);
 }
 
 .brand-copy small {
@@ -126,7 +131,7 @@
   margin: 0 calc(var(--s-1) * -1);
   padding: 0 var(--s-1);
   scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 
 .nav-group {
@@ -136,9 +141,11 @@
 }
 
 .nav-group-label {
-  padding: 0 var(--s-3) var(--s-1);
-  font-size: var(--fs-12);
-  font-weight: 500;
+  padding: var(--s-2) var(--s-3) var(--s-1);
+  font-size: var(--fs-11);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
   color: var(--sidebar-muted);
 }
 
@@ -166,34 +173,24 @@
   display: flex;
   align-items: center;
   gap: var(--s-3);
-  min-height: 36px;
+  min-height: 42px;
   padding: 0 var(--s-3);
-  border-radius: var(--r-sm);
-  color: var(--sidebar-text);
+  border-radius: var(--r-md);
+  color: #c9d3e1;
   font-size: var(--fs-14);
-  font-weight: 500;
+  font-weight: 600;
   transition: background-color 0.12s, color 0.12s;
 }
 
 .nav-item:hover {
   background: var(--sidebar-hover);
-  color: var(--sidebar-text);
+  color: #ffffff;
 }
 
 .nav-item.active {
   background: var(--sidebar-active);
-  color: var(--sidebar-accent);
-}
-
-.nav-item.active::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--sidebar-accent);
+  box-shadow: inset 3px 0 var(--sidebar-accent);
+  color: #ffffff;
 }
 
 .nav-item-icon {
@@ -221,7 +218,7 @@
   flex: none;
   padding: 1px 7px;
   border-radius: var(--r-pill);
-  background: var(--brand-tint);
+  background: rgba(0, 209, 230, 0.16);
   color: var(--sidebar-accent);
   font-size: var(--fs-11);
   font-weight: 600;
@@ -233,8 +230,8 @@
   gap: var(--s-3);
   padding: var(--s-3);
   border: 1px solid var(--sidebar-line);
-  border-radius: var(--r-md);
-  background: var(--surface-2);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .sidebar-account-avatar {
@@ -244,9 +241,9 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: var(--brand-tint);
-  color: var(--sidebar-accent);
-  font-weight: 600;
+  background: var(--brand);
+  color: #ffffff;
+  font-weight: 700;
 }
 
 .sidebar-account-copy {
@@ -448,14 +445,41 @@
 .section-tabs a { font-weight: 600; font-size: var(--fs-14); padding: 10px 16px; border-bottom: 3px solid transparent; color: var(--ink-500); text-decoration: none; white-space: nowrap; }
 .section-tabs a[aria-current="page"] { color: var(--ink-900); border-bottom-color: var(--brand); }
 
+/* ---------------------------------------------------------------- */
+/* topo: caminho da página e conta, como no Fideliza e no Flow       */
+/* ---------------------------------------------------------------- */
+.shell { grid-template-rows: auto 1fr; }
+.shell > .sidebar { grid-row: 1 / span 2; grid-column: 1; }
+.app-topbar {
+  grid-column: 2; grid-row: 1;
+  position: sticky; top: 0; z-index: 30;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-4);
+  min-height: 68px; padding: 0 var(--s-8);
+  background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+.shell > .content, .shell > .routed-content { grid-column: 2; grid-row: 2; }
+.app-crumbs { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--fs-14); color: var(--ink-500); }
+.app-crumbs b { color: var(--ink-900); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-crumbs i { font-style: normal; color: var(--ink-300); }
+.app-topbar-right { display: flex; align-items: center; gap: 10px; flex: none; }
+.app-status-pill { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid #cdeee0; background: var(--ok-tint); color: var(--ok); font-size: var(--fs-12); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.app-status-pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.app-status-pill.is-offline { border-color: var(--warn-line); background: var(--warn-tint); color: var(--warn); text-decoration: none; }
+.app-avatar { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--brand-tint); border: 1px solid #cfdcff; color: var(--brand-600); font-weight: 800; font-size: var(--fs-13); }
+@media (max-width: 960px) {
+  .app-topbar { display: none; }
+  .shell > .content, .shell > .routed-content { grid-column: 1; grid-row: auto; }
+}
+
 /* Busca rápida de produto no menu */
 .product-search { position: relative; margin: 4px 12px 10px; }
 .product-search-input {
-  width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 10px;
-  border: 1px solid var(--line, #dfe5f0); background: var(--surface); color: var(--ink-900); font: inherit; font-size: 13px;
+  width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px 12px; border-radius: 12px;
+  border: 1px solid var(--sidebar-line); background: rgba(255, 255, 255, 0.06); color: #ffffff; font: inherit; font-size: 13px;
 }
-.product-search-input::placeholder { color: #6b7488; }
-.product-search-input:focus { outline: 2px solid rgba(29, 78, 216, 0.18); border-color: var(--brand); }
+.product-search-input::placeholder { color: var(--sidebar-muted); }
+.product-search-input:focus { outline: 2px solid rgba(0, 209, 230, 0.35); border-color: transparent; }
 .product-search-results {
   position: absolute; z-index: 60; left: 0; right: 0; top: calc(100% + 6px);
   background: var(--surface); color: var(--ink-900); border: 1px solid var(--line, #dfe5f0); border-radius: 12px;

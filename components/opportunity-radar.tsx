@@ -102,6 +102,8 @@ function marketReading(item: Opportunity) {
 }
 
 type SearchPayload = {
+  bestSellers?: Array<{ position: number; id: string; kind: string; own?: boolean; title: string; price: number | null; thumbnail: string | null; permalink: string | null; soldQuantity: number | null }>;
+  bestSellersBand?: { count: number; p25: number; median: number; p75: number } | null;
   observed?: Array<{id: string; title: string; price: number; source:string; at: string; daily:number|null; days:number|null; seller: string | null}>;
   generatedAt: string;
   query: string;
@@ -237,6 +239,7 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
   const [query, setQuery] = useState("");
   const [data, setData] = useState<SearchPayload | null>(null);
   const [trends, setTrends] = useState<Trend[]>([]);
+  const [categoryTrends, setCategoryTrends] = useState<Array<{ categoryId: string; name: string | null; keywords: string[] }>>([]);
   const [loading, setLoading] = useState(false);
   const [trendsLoading, setTrendsLoading] = useState(true);
   const [error, setError] = useState("");
@@ -335,6 +338,7 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
         const payload = await response.json();
         if (!cancelled && response.ok) {
           setTrends(payload.trends ?? []);
+          setCategoryTrends(payload.categoryTrends ?? []);
         }
       } finally {
         if (!cancelled) setTrendsLoading(false);
@@ -471,7 +475,9 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
     <section className="opportunity-page">
       <header className="page-header clean-page-header opportunity-page-header">
         <div>
-          <h1>Radar de oportunidades</h1>
+          <p className="vr-eyebrow">Oportunidades</p>
+          <h1>O que vale a pena vender</h1>
+          <p className="opp-lead">Escreva um produto ou toque num termo em alta. O Radar mostra preço, concorrência e o que mais vende, com dados do Mercado Livre.</p>
         </div>
       </header>
 
@@ -525,10 +531,18 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
             ))}
           {!trendsLoading && trends.length === 0 && (
             <small>
-              Tendências indisponíveis agora — a pesquisa funciona normalmente.
+              Tendências indisponíveis agora. A pesquisa funciona normalmente.
             </small>
           )}
         </div>
+        {!trendsLoading && categoryTrends.map((c) => (
+          <div className="opportunity-trends is-yours" key={c.categoryId}>
+            <span>Em alta {c.name ? "em " + c.name : "na sua categoria"}</span>
+            {c.keywords.map((keyword) => (
+              <button type="button" key={keyword} onClick={() => void runSearch(keyword)}>{keyword}</button>
+            ))}
+          </div>
+        ))}
       </section>
 
       {error && (
@@ -1175,7 +1189,36 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
               <p><a href={"/onde-comprar?q=" + encodeURIComponent(row.title)}>Pesquisar fornecedores</a></p></div></li>)}</ul>
         </section>
       )}
-      {!loading && data && !data.summary && (
+      {!loading && data && !data.summary && !!data.bestSellers?.length && (
+        <section className="clean-panel opp-best" aria-labelledby="opp-best-title">
+          <p className="vr-eyebrow">Referência real do mercado</p>
+          <h2 id="opp-best-title">O que mais vende {data.category?.name ? "em " + data.category.name : "nesta categoria"}</h2>
+          <p>
+            Não achei ofertas iguais a “{data.query}” no catálogo, então trouxe os mais vendidos da categoria no Mercado Livre.
+            {data.bestSellersBand && (
+              <> O comprador paga, no meio da lista, <strong>{money.format(data.bestSellersBand.median)}</strong> (a maioria entre {money.format(data.bestSellersBand.p25)} e {money.format(data.bestSellersBand.p75)}).</>
+            )}
+          </p>
+          <ol className="opp-best-list">
+            {data.bestSellers.map((row) => (
+              <li key={row.id}>
+                <span className="opp-best-pos">{row.position}º</span>
+                {row.thumbnail ? <img src={row.thumbnail} alt="" loading="lazy" /> : <span className="opp-best-thumb" aria-hidden="true" />}
+                <div>
+                  {row.own && <span className="vr-chip-inline">Seu anúncio</span>}
+                  {row.permalink ? <a href={row.permalink} target="_blank" rel="noreferrer"><strong>{row.title}</strong></a> : <strong>{row.title}</strong>}
+                  <small>
+                    {row.price != null ? money.format(row.price) : "preço não informado"}
+                    {row.soldQuantity ? " · " + row.soldQuantity.toLocaleString("pt-BR") + " vendidos no total" : ""}
+                  </small>
+                </div>
+                {!row.own && <a className="clean-secondary" href={"/onde-comprar?q=" + encodeURIComponent(row.title)}>Onde comprar</a>}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+      {!loading && data && !data.summary && !data.bestSellers?.length && (
         <section className="clean-panel opportunity-no-result">
           <h2>{data.observed?.length ? "Ampliar a amostra" : `Sem preços comparáveis para “${data.query}”`}</h2>
           <p>{data.message}</p>

@@ -294,6 +294,18 @@ try {
     `INSERT INTO "MercadoLivreOrderItem" (id,"externalKey","orderId","mlItemId",title,quantity,"unitPrice","unitCost",profit,"updatedAt") SELECT id||'item',id||'key',id,'MLB999000001','Kit ilhós nº54 dourado e prata',1,100,40,36,NOW() FROM "MercadoLivreOrder" WHERE "sellerUserId"=$1`,
     [prefix + "100"],
   );
+  await check("Ads portfolio isolates workspaces, protects the session and caches incomplete evidence", async () => {
+    const a = await req("/api/ml/ads/recommendations", cookieA);
+    const b = await req("/api/ml/ads/recommendations", cookieB);
+    assert.equal(a.status, 200, a.text);
+    assert.equal(b.status, 200, b.text);
+    assert.deepEqual(a.json.items.map(i => i.id), ["MLB999000001"]);
+    assert.deepEqual(b.json.items.map(i => i.id), ["MLB999000002"]);
+    assert.equal(a.json.items[0].daily, 0);
+    assert.equal(a.json.items[0].action, "Aguardar dados");
+    assert.deepEqual((await req("/api/ml/ads/recommendations", cookieA)).json, a.json);
+    assert.equal((await req("/api/ml/ads/recommendations")).status, 401);
+  });
   for (const [suffix, status, refund] of [
     ["pending", "confirmed", false],
     ["cancel", "cancelled", false],
@@ -769,6 +781,11 @@ try {
         'UPDATE "MarketItem" SET "lastSeenAt"=$1,"lastPrice"=42,"lastSoldLower"=100 WHERE "workspaceId"=$2 AND id=$3',
         [at, userA.workspaceId, "MLB999000100"],
       );
+      // Monitoring uses the dated observation, including when the item summary is newer.
+      await insert("MarketItemSnapshot", {
+        id: prefix + "datedObservation", workspaceId: userA.workspaceId,
+        itemId: "MLB999000100", observedAt: at, price: 42, soldLower: 100, source: "PAGE",
+      });
       const r = await req(
         "/api/intelligence/competitors/watch",
         cookieA,

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BuyerVoice } from "@/components/buyer-voice";
 import { ListingInsightPanel, type EditableListing, type InsightData } from "@/components/listing-insight-panel";
 import type { MissingAttribute, OfficialQuality, PriceSuggestion, QualityCheck } from "@/lib/listing-quality";
 
@@ -105,6 +106,7 @@ export function ListingImprover() {
       {error && <div className="error">{error}</div>}
       {loading && <div className="clean-loading">Lendo o anúncio, a categoria e os concorrentes no Mercado Livre...</div>}
       {data && data.item.mlItemId === selected && <Improver key={data.item.mlItemId} data={data} onChanged={() => void load(data.item.mlItemId)} />}
+      {selected && <BuyerVoice mlItemId={selected} />}
     </section>
   );
 }

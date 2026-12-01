@@ -49,7 +49,9 @@ export type PilotActionKind =
   | "LOSS"
   | "ADD_COST"
   | "QUESTION"
-  | "IDLE_STOCK";
+  | "IDLE_STOCK"
+  | "BUYBOX"
+  | "SALES_DROP";
 
 export type PilotAction = {
   id: string;
@@ -84,6 +86,7 @@ export type ProductEconomics = {
 };
 
 import { priceGuard } from "./guards";
+import { isLosingBuyBox, type CatalogSignal, type SalesDropSignal } from "./signals-rules";
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
 const ceilCents = (v: number) => Math.ceil(v * 100 - 1e-6) / 100;
@@ -149,6 +152,10 @@ export function buildBriefing(input: {
   historyComplete: boolean;
   days: number;
   now?: Date;
+  /** Situação no catálogo (price_to_win) dos anúncios de catálogo. */
+  catalog?: CatalogSignal[];
+  /** Quedas de vendas estatisticamente significativas, já com a causa provável. */
+  drops?: SalesDropSignal[];
 }) {
   const now = input.now ?? new Date();
   const s = input.settings;
@@ -168,6 +175,13 @@ export function buildBriefing(input: {
     byItem.set(sale.mlItemId, list);
   }
   const products = new Map(input.products.map((p) => [p.mlItemId, p]));
+  const catalog = new Map((input.catalog ?? []).map((c) => [c.mlItemId, c]));
+  const drops = new Map((input.drops ?? []).map((d) => [d.mlItemId, d]));
+  const catalogLosing = (id: string) => {
+    const c = catalog.get(id);
+    return c != null && isLosingBuyBox(c);
+  };
+  const pctBr = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 
   for (const product of input.products) {
     if (product.status !== "active" && product.status !== "paused") continue;
@@ -255,17 +269,21 @@ export function buildBriefing(input: {
         });
       } else if (unit.floor != null && price < unit.floor - 0.01 && (unit.floor - price) * econ.units >= 1) {
         const gap = (unit.floor - price) * econ.units;
+        // Fora do destaque do catálogo, subir o preço afasta ainda mais da venda: avisa e não oferece o botão.
+        const lostBuyBox = catalogLosing(product.mlItemId);
         actions.push({
           id: `floor:${product.mlItemId}`,
           kind: "BELOW_FLOOR",
           ...base,
           headline: `Abaixo da sua meta: lucro de ${brl(unit.profit)} (${(unit.marginPercent ?? 0).toLocaleString("pt-BR")}%). Piso para ${s.targetMarginPercent}%: ${brl(unit.floor)}`,
-          detail: `Preço atual ${brl(price)}. Subir até o piso ou negociar custo abaixo de ${brl(Math.max(0, unit.maxCost))}.`,
+          detail: lostBuyBox
+            ? `Preço atual ${brl(price)}. Você está fora do destaque do catálogo: subir o preço afasta ainda mais as vendas. Negocie custo abaixo de ${brl(Math.max(0, unit.maxCost))}.`
+            : `Preço atual ${brl(price)}. Subir até o piso ou negociar custo abaixo de ${brl(Math.max(0, unit.maxCost))}.`,
           stake: round2(gap),
           stakeLabel: `${brl(gap)} abaixo da meta no período`,
           formula: unitFormula,
           cta: { label: "Ver anúncio", href: product.permalink ?? "/anuncios" },
-          ...priceExecute(product.price, unit.floor),
+          ...(lostBuyBox ? {} : priceExecute(product.price, unit.floor)),
         });
       }
     }
@@ -291,9 +309,99 @@ export function buildBriefing(input: {
         cta: { label: "Ver sugestões", href: `/melhorar-anuncio?item=${product.mlItemId}` },
       });
     }
+    // 5. Destaque do catálogo perdido: quanto custa recuperar e se ainda dá lucro.
+    const buyBox = catalog.get(product.mlItemId);
+    if (buyBox && product.status === "active" && isLosingBuyBox(buyBox)) {
+      const ptw = buyBox.priceToWin;
+      const current = product.price ?? buyBox.currentPrice;
+      const atWin =
+        ptw != null && product.cost != null && econ.feeRate != null
+          ? unitEconomics({
+              price: ptw,
+              cost: product.cost,
+              feeRate: econ.feeRate,
+              shippingPerUnit: econ.shippingPerUnit ?? 0,
+              taxRate,
+              operatingCost: s.operatingCost,
+              targetMargin: target,
+            })
+          : null;
+      const boosts = buyBox.missingBoosts.length ? `O vencedor tem ${buyBox.missingBoosts.join(", ")} e você não.` : "";
+      let headline: string;
+      let detail: string;
+      let exec: Pick<PilotAction, "execute"> = {};
+      if (ptw == null) {
+        headline = "Você está fora do destaque do catálogo";
+        detail = (boosts || "O Mercado Livre não informou um preço para ganhar.") + " Quem está no destaque leva quase todas as vendas do catálogo.";
+      } else if (!atWin) {
+        headline = `Você perdeu o destaque do catálogo. Preço para ganhar: ${brl(ptw)}`;
+        detail = `Cadastre o custo${econ.feeRate == null ? " e venda pelo menos uma vez" : ""} para o Radar dizer se ainda sobra lucro nesse preço. ${boosts}`.trim();
+      } else if (atWin.profit <= 0) {
+        headline = `Destaque perdido: para ganhar seria ${brl(ptw)}, com prejuízo de ${brl(-atWin.profit)} por venda`;
+        detail = `Não vale baixar o preço. ${boosts || "Negocie o custo ou compita por prazo e reputação."}`.trim();
+      } else if (atWin.floor != null && ptw < atWin.floor - 0.005) {
+        headline = `Destaque perdido: em ${brl(ptw)} você ganha e lucra ${brl(atWin.profit)} por venda (${pctBr(atWin.marginPercent ?? 0)}%)`;
+        detail = `Fica abaixo da sua meta de ${s.targetMarginPercent}% (piso ${brl(atWin.floor)}). Decida se o volume compensa. ${boosts}`.trim();
+      } else {
+        headline = `Destaque perdido: em ${brl(ptw)} você volta a ganhar e ainda lucra ${brl(atWin.profit)} por venda`;
+        detail = `Margem de ${pctBr(atWin.marginPercent ?? 0)}% nesse preço, dentro da sua meta de ${s.targetMarginPercent}%. ${boosts}`.trim();
+        if (current != null) {
+          const suggested = ceilCents(ptw);
+          if (priceGuard({ current, proposed: suggested, floor: atWin.floor }) == null)
+            exec = { execute: { type: "PRICE", current, suggested } };
+        }
+      }
+      const stake = econ.revenue > 0 ? econ.revenue : current ?? 0;
+      actions.push({
+        id: `buybox:${product.mlItemId}`,
+        kind: "BUYBOX",
+        ...base,
+        headline,
+        detail,
+        stake: round2(stake),
+        stakeLabel: econ.revenue > 0 ? `${brl(econ.revenue)} vendidos em ${input.days} dias neste anúncio` : "vendas do catálogo em jogo",
+        formula:
+          atWin && ptw != null
+            ? `${brl(ptw)} − tarifa ${pctBr(econ.feeRate! * 100)}% − frete ${brl(econ.shippingPerUnit ?? 0)} − imposto ${pctBr(taxRate * 100)}% − operação ${brl(s.operatingCost)} − custo ${brl(product.cost!)} = ${brl(atWin.profit)} por venda`
+            : buyBox.winnerPrice != null
+              ? `Preço do vencedor agora: ${brl(buyBox.winnerPrice)}`
+              : null,
+        cta: { label: "Ver anúncio", href: product.permalink ?? "/anuncios" },
+        ...exec,
+      });
+    }
+
+    // 6. Queda de vendas que não é oscilação: diz onde está o problema.
+    const drop = drops.get(product.mlItemId);
+    if (drop && product.status === "active" && product.stock > 0) {
+      const lostPerWeek = (drop.expected - drop.observed) * (drop.baselineAvgPrice ?? price ?? 0);
+      const reasons: string[] = [];
+      if (drop.cause === "VISITS")
+        reasons.push(`As visitas caíram ${Math.abs(drop.visitsChangePercent ?? 0)}%: menos gente está chegando ao anúncio. Confira posição na busca, anúncio pago e qualidade do anúncio.`);
+      else if (drop.cause === "CONVERSION")
+        reasons.push(`As visitas se mantiveram, mas a conversão caiu de ${pctBr(drop.conversionBefore ?? 0)}% para ${pctBr(drop.conversionAfter ?? 0)}%: as pessoas veem e não compram.`);
+      else reasons.push(drop.visitsChangePercent == null ? "Não consegui ler as visitas para separar exposição de oferta." : "Visitas e conversão variaram pouco; a queda pode ser de época ou de concorrente novo.");
+      if (drop.baselineAvgPrice != null && price != null && price > drop.baselineAvgPrice * 1.05)
+        reasons.push(`Seu preço subiu de ${brl(drop.baselineAvgPrice)} (média das vendas anteriores) para ${brl(price)}.`);
+      if (buyBox && isLosingBuyBox(buyBox)) reasons.push("Você também perdeu o destaque do catálogo.");
+      actions.push({
+        id: `drop:${product.mlItemId}`,
+        kind: "SALES_DROP",
+        ...base,
+        headline: `Vendas caíram ${Math.abs(drop.changePercent)}%: ${drop.observed} ${drop.observed === 1 ? "pedido" : "pedidos"} em 7 dias, o normal seria ${pctBr(drop.expected)}`,
+        detail: reasons.join(" "),
+        stake: round2(Math.max(0, lostPerWeek)),
+        stakeLabel: `${brl(Math.max(0, lostPerWeek))} a menos na semana`,
+        formula: `Ritmo dos 28 dias anteriores: ${pctBr(drop.expected)} pedidos por semana. Chance de uma semana assim ser só oscilação: ${drop.pValue < 0.001 ? "menos de 0,1" : pctBr(drop.pValue * 100)}%.`,
+        cta:
+          drop.cause === "VISITS"
+            ? { label: "Ver anúncio pago", href: "/publicidade" }
+            : { label: "Ver sugestões", href: `/melhorar-anuncio?item=${product.mlItemId}` },
+      });
+    }
   }
 
-  // 5. Perguntas sem resposta: cada uma é um comprador esperando.
+  // 7. Perguntas sem resposta: cada uma é um comprador esperando.
   for (const q of input.questions) {
     const product = products.get(q.itemId);
     const hours = Math.max(0, (now.getTime() - Date.parse(q.dateCreated)) / 3_600_000);

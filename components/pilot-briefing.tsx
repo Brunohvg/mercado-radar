@@ -21,6 +21,8 @@ const KIND: Record<PilotAction["kind"], { label: string; tone: string }> = {
   ADD_COST: { label: "Custo faltando", tone: "warn" },
   QUESTION: { label: "Pergunta", tone: "info" },
   IDLE_STOCK: { label: "Estoque parado", tone: "muted" },
+  BUYBOX: { label: "Destaque do catálogo", tone: "warn" },
+  SALES_DROP: { label: "Vendas caindo", tone: "risk" },
 };
 
 export function PilotBriefing() {

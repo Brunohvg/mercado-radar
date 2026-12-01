@@ -108,6 +108,7 @@ export function ProductsDashboard() {
     discountPercent: "0",
   });
   const [costSaving, setCostSaving] = useState(false);
+  const [notice, setNotice] = useState("");
   const [supplierNames, setSupplierNames] = useState<string[]>([]);
   useEffect(() => {
     fetch("/api/sourcing/suppliers", { cache: "no-store" })
@@ -231,6 +232,7 @@ export function ProductsDashboard() {
 
     setCostSaving(true);
     setError("");
+    setNotice("");
 
     try {
       const response = await fetch("/api/ml/products/cost", {
@@ -250,6 +252,10 @@ export function ProductsDashboard() {
       }
 
       setCostEditorId(null);
+      setNotice(
+        "Custo de " + product.title + " salvo: " + money.format(payload.netUnitCost) + " por unidade." +
+          (payload.ordersRecalculated ? " " + payload.ordersRecalculated + " venda(s) recalculada(s) com o novo custo." : ""),
+      );
       await load(false);
     } catch (caught) {
       setError(
@@ -264,7 +270,9 @@ export function ProductsDashboard() {
     <section className="products-page">
       <header className="page-header clean-page-header">
         <div>
-          <h1>Produtos</h1>
+          <p className="vr-eyebrow">Custos e fornecedores</p>
+          <h1>Quanto você paga em cada produto</h1>
+          <p className="products-lead">Toque no custo de um produto para mudar. O Radar refaz o lucro das vendas que usavam o custo antigo.</p>
         </div>
         <div className="page-header-actions">
           <button
@@ -280,6 +288,7 @@ export function ProductsDashboard() {
 
       {loading && <div className="clean-loading">Carregando produtos...</div>}
       {error && <div className="error">{error}</div>}
+      {notice && <p className="products-notice" role="status">{notice}</p>}
 
       {data && (
         <>
@@ -354,13 +363,11 @@ export function ProductsDashboard() {
                     <tr>
                       <th>Produto</th>
                       <th>Fornecedor</th>
+                      <th className="is-num">Custo</th>
                       <th className="is-num">Estoque</th>
                       <th className="is-num">Preço</th>
                       <th className="is-num">Margem</th>
                       <th>Ação do Radar</th>
-                      <th>
-                        <span className="sr-only">Ações</span>
-                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -397,6 +404,17 @@ export function ProductsDashboard() {
                               </button>
                             )}
                           </td>
+                          <td className="is-num">
+                            <button
+                              type="button"
+                              className={"cost-pill" + (product.netUnitCost == null ? " is-missing" : "")}
+                              aria-label={(product.netUnitCost == null ? "Informar custo de " : "Mudar custo de ") + product.title}
+                              onClick={() => (costEditorId === product.mlItemId ? setCostEditorId(null) : openCostEditor(product))}
+                            >
+                              {product.netUnitCost == null ? "Informar custo" : money.format(product.netUnitCost)}
+                              <span aria-hidden="true">✎</span>
+                            </button>
+                          </td>
                           <td className="is-num products-stock">
                             <strong className="num">{product.availableQuantity}</strong>
                             {product.health.coverageDays != null && (
@@ -431,21 +449,6 @@ export function ProductsDashboard() {
                             >
                               {healthLabel(product.health.action)}
                             </span>
-                          </td>
-                          <td>
-                            <button
-                              type="button"
-                              className="row-menu-button"
-                              aria-label={"Editar custo de " + product.title}
-                              aria-expanded={costEditorId === product.mlItemId}
-                              onClick={() =>
-                                costEditorId === product.mlItemId
-                                  ? setCostEditorId(null)
-                                  : openCostEditor(product)
-                              }
-                            >
-                              {costEditorId === product.mlItemId ? "Fechar" : "Editar"}
-                            </button>
                           </td>
                         </tr>
 

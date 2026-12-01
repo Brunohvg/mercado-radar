@@ -235,3 +235,7 @@
   .suppliers-page .supplier-item { grid-template-columns: 1fr; }
   .suppliers-page .supplier-item-stats { justify-items: start; text-align: left; }
 }
+.suppliers-page .supplier-unregistered-item { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+.suppliers-page .supplier-unregistered-item small { color: var(--ink-500); }
+.suppliers-page .page-header h1 { margin: 6px 0 0; }
+.suppliers-page .products-lead { margin: 6px 0 0; color: var(--ink-500); max-width: 720px; font-size: var(--fs-16, 16px); }

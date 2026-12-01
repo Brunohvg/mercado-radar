@@ -112,6 +112,18 @@ export function SuppliersDashboard() {
     return !q || [s.name, s.cnpj, s.city, s.contactName, s.cnpjCheck?.legalName].some((v) => v?.toLowerCase().includes(q));
   });
 
+  /** Tira um nome de fornecedor de todos os produtos. O custo de cada produto continua. */
+  async function unlink(name: string) {
+    try {
+      await api("/api/ml/products/supplier", { method: "PATCH", body: JSON.stringify({ from: name, to: null }) });
+      setDeleting(null);
+      setNotice(`${name} removido dos produtos. O custo de cada produto continua cadastrado.`);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível remover.");
+    }
+  }
+
   async function remove(supplier: Supplier) {
     try {
       await api(`/api/sourcing/suppliers/${supplier.id}`, { method: "DELETE" });
@@ -129,7 +141,9 @@ export function SuppliersDashboard() {
     <section className="suppliers-page">
       <header className="page-header clean-page-header">
         <div>
-          <h1>Fornecedores</h1>
+          <p className="vr-eyebrow">Custos e fornecedores</p>
+          <h1>Seus fornecedores</h1>
+          <p className="products-lead">Cadastre, edite ou remova. Remover um fornecedor não apaga o custo dos produtos.</p>
         </div>
         <div className="page-header-actions">
           <button type="button" className="vr-btn" onClick={() => { setEditing({ kind: "DISTRIBUIDOR" }); setNotice(""); }}>
@@ -161,9 +175,21 @@ export function SuppliersDashboard() {
           <strong>Nomes usados nos seus produtos ainda sem cadastro</strong>
           <div>
             {unregistered.map((name) => (
-              <button key={name} type="button" className="vr-btn vr-btn--ghost vr-btn--small" onClick={() => setEditing({ name, kind: "DISTRIBUIDOR" })}>
-                Cadastrar {name}
-              </button>
+              <span key={name} className="supplier-unregistered-item">
+                <b>{name}</b>
+                <small>{byName.get(key(name))?.length ?? 0} produto(s)</small>
+                <button type="button" className="vr-btn vr-btn--ghost vr-btn--small" onClick={() => setEditing({ name, kind: "DISTRIBUIDOR" })}>
+                  Cadastrar
+                </button>
+                {deleting === "name:" + name ? (
+                  <>
+                    <button type="button" className="vr-btn vr-btn--small vr-btn--danger" onClick={() => void unlink(name)}>Sim, remover</button>
+                    <button type="button" className="vr-btn vr-btn--ghost vr-btn--small" onClick={() => setDeleting(null)}>Voltar</button>
+                  </>
+                ) : (
+                  <button type="button" className="vr-link" onClick={() => setDeleting("name:" + name)}>Remover</button>
+                )}
+              </span>
             ))}
           </div>
         </div>

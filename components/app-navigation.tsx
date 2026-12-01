@@ -41,7 +41,8 @@ const menuGroups: MenuGroup[] = [
     { href: "/vendas", label: "Vendas e lucro", icon: "sales" },
     { href: "/anuncios", label: "Anúncios", icon: "listings", also: ["/melhorar-anuncio", "/promocoes", "/assistente-anuncios"] },
     { href: "/publicidade", label: "Publicidade", icon: "market" },
-    { href: "/reposicao", label: "Reposição", icon: "products", also: ["/produtos", "/fornecedores"] },
+    { href: "/reposicao", label: "Reposição", icon: "products" },
+    { href: "/produtos", label: "Custos e fornecedores", icon: "suppliers", also: ["/fornecedores"] },
   ] },
   { label: "Pesquisar", items: [
     { href: "/oportunidades", label: "Oportunidades", icon: "market", also: ["/mercado", "/monitoramento"] },
@@ -62,7 +63,7 @@ const pageNames: Record<string, string> = {
   "/assistente-anuncios": "Criar anúncio",
   "/publicidade": "Publicidade",
   "/reposicao": "Reposição",
-  "/produtos": "Produtos e custos",
+  "/produtos": "Custos dos produtos",
   "/fornecedores": "Fornecedores",
   "/oportunidades": "Oportunidades",
   "/mercado": "Preços do mercado",

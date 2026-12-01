@@ -52,14 +52,23 @@ export async function PATCH(request: Request) {
       },
     });
 
-    const affectedItems = await prisma.mercadoLivreOrderItem.findMany({
-      where: { mlItemId: product.mlItemId, unitCost: null, order: { sellerUserId: session.account.mercadoLivreUserId } },
-      select: { id: true, orderId: true },
+    // Vendas que usavam o custo do cadastro (sem custo ou com o custo antigo) passam a usar o novo.
+    // Custo informado à parte numa venda específica fica como está.
+    const previousNet =
+      product.supplierPrice == null ? null : Number(product.supplierPrice) * (1 - Number(product.discountPercent) / 100);
+    const candidates = await prisma.mercadoLivreOrderItem.findMany({
+      where: { mlItemId: product.mlItemId, order: { sellerUserId: session.account.mercadoLivreUserId } },
+      select: { id: true, orderId: true, unitCost: true },
     });
+    const affectedItems = candidates.filter(
+      (item) =>
+        item.unitCost == null ||
+        (previousNet != null && Math.abs(Number(item.unitCost) - previousNet) < 0.005 && Math.abs(Number(item.unitCost) - netUnitCost) >= 0.005),
+    );
 
     if (affectedItems.length > 0) {
       await prisma.mercadoLivreOrderItem.updateMany({
-        where: { mlItemId: product.mlItemId, unitCost: null, order: { sellerUserId: session.account.mercadoLivreUserId } },
+        where: { id: { in: affectedItems.map((item) => item.id) } },
         data: { unitCost: netUnitCost },
       });
 

@@ -42,7 +42,7 @@
   font-size: var(--fs-18);
 }
 
-.page-header p:not(.page-kicker):not(.eyebrow),
+.page-header p:not(.page-kicker):not(.eyebrow):not(.vr-eyebrow),
 .section-heading p:not(.eyebrow) {
   color: var(--ink-500);
   font-size: var(--fs-14);
@@ -1027,3 +1027,4 @@ main .content h1 { font-size: clamp(26px, 2.4vw, 34px); }
 .calc-mode { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 4px; gap: 4px; }
 .calc-mode button { min-height: 36px; border-radius: 10px; font-weight: 700; font-size: var(--fs-13); }
 .calc-mode button[aria-pressed="true"] { background: var(--brand); color: #fff; box-shadow: 0 6px 14px rgba(18, 99, 255, 0.22); }
+.page-header .vr-eyebrow, .page-header p.vr-eyebrow { margin: 0; color: var(--brand); font-size: var(--fs-11); font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; }

@@ -1,5 +1,6 @@
 import { AppNavigation } from "@/components/app-navigation";
 import { ListingDraftAssistant } from "@/components/listing-draft-assistant";
+import { ListingWizard } from "@/components/listing-wizard";
 
 import { loadListingReference } from "@/lib/listing-reference";
 
@@ -11,6 +12,8 @@ type Params = {
   produto?: string | string[];
   referencia?: string | string[];
   origem?: string | string[];
+  modo?: string | string[];
+  base?: string | string[];
 };
 
 function single(value: string | string[] | undefined) {
@@ -23,6 +26,18 @@ export default async function ListingAssistantPage({
   searchParams: Promise<Params>;
 }) {
   const params = await searchParams;
+  // Caminho simples por padrão; estudo de compra, concorrente, extensão e catálogo usam o assistente completo.
+  const advanced = params.modo === "completo" || Boolean(params.estudo || params.cotacao || params.origem || params.referencia);
+  if (!advanced) {
+    return (
+      <main className="shell">
+        <AppNavigation />
+        <section className="content routed-content">
+          <ListingWizard publishingEnabled={process.env.RADAR_ENABLE_PUBLISHING === "true"} initialName={single(params.produto)} initialBase={single(params.base)} />
+        </section>
+      </main>
+    );
+  }
   const market = params.origem === "concorrencia";
   const reference = market ? await loadListingReference(single(params.referencia)).catch(() => null) : null;
   let quotation: { name: string; supplier: string; packageCost: number } | undefined;

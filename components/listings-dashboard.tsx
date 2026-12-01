@@ -447,6 +447,10 @@ export function ListingsDashboard() {
                                 Editar conteúdo
                               </a>}
 
+                              {isOpen && <a className="row-improve-link" href={"/assistente-anuncios?base=" + item.mlItemId} title="Novo anúncio com a mesma categoria, ficha, fotos e medidas">
+                                Criar parecido
+                              </a>}
+
                               {isOpen && item.permalink && (
                                 <a
                                   className="row-external-link"

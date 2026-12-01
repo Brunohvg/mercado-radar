@@ -174,7 +174,7 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.unroute("**/api/ml/listing-insights?*");
     console.log("PASS app-browser listing editor tolerates unavailable insights, distinguishes blank from zero and handles partial edits");
     checks++;
-    await page.goto(base + "/assistente-anuncios");
+    await page.goto(base + "/assistente-anuncios?modo=completo");
     for (const width of [390, 1366]) {
       await page.setViewportSize({ width, height: 960 });
       await page.getByLabel("Nome do produto", { exact: true }).waitFor();
@@ -213,7 +213,7 @@ export async function runBrowserChecks({ base, cookie }) {
       checkedDraft = true;
       return route.fulfill({ json: { draft } });
     });
-    await page.goto(base + "/assistente-anuncios");
+    await page.goto(base + "/assistente-anuncios?modo=completo");
     await page.getByLabel("Meus rascunhos").selectOption(savedDraft.id);
     await page.getByText("Envio aguardando confirmação").waitFor();
     assert.equal(await page.getByRole("button", { name: "Validar anúncio na API do Mercado Livre" }).count(), 0);

@@ -1138,3 +1138,22 @@ main .content h1 { font-size: clamp(26px, 2.4vw, 34px); }
 .listing-group-toggle input {
   accent-color: var(--brand);
 }
+
+/* Agora na sua loja (avisos do Mercado Livre) */
+.live-feed { display: grid; gap: 10px; }
+.live-feed h2 { margin: 0; font-size: 17px; }
+.live-feed ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.live-feed li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px; border-radius: 10px; }
+.live-feed li:hover { background: var(--brand-tint-2); }
+.live-feed li.is-pending { background: var(--brand-tint); }
+.live-feed-icon { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--brand-tint); color: var(--brand-700); font-size: 12px; font-weight: 750; }
+.live-feed li.kind-order .live-feed-icon { background: var(--ok-tint); color: var(--ok); }
+.live-feed li.kind-claim .live-feed-icon { background: var(--risk-tint); color: var(--risk); }
+.live-feed li a { display: grid; min-width: 0; color: inherit; text-decoration: none; }
+.live-feed li strong { font-weight: 600; font-size: 13px; }
+.live-feed li small { color: var(--ink-500); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.live-feed time { color: var(--ink-400); font-size: 12px; white-space: nowrap; }
+.live-feed-setup { display: grid; gap: 8px; font-size: 13px; color: var(--ink-700); }
+.live-feed-setup p { margin: 0; }
+.live-feed-setup code { padding: 8px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line); font-size: 12px; word-break: break-all; }
+.live-feed-muted { margin: 0; color: var(--ink-500); font-size: 12px; }

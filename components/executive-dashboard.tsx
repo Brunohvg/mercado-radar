@@ -5,6 +5,7 @@ import { AccountHealth } from "@/components/account-health";
 import { PilotBriefing } from "@/components/pilot-briefing";
 import { RadarAssistant } from "@/components/radar-assistant";
 import { RadarImpact } from "@/components/radar-impact";
+import { LiveFeed } from "@/components/live-feed";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -247,6 +248,7 @@ export function ExecutiveDashboard() {
           <div className="home-grid">
             <PilotBriefing key={refreshVersion} />
             <div className="home-side">
+              <LiveFeed />
               <RadarAssistant />
               <RadarImpact />
               <section className="radar-discover clean-panel" aria-label="Pesquisar um produto novo">

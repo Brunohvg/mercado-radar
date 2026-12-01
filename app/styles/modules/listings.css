@@ -315,6 +315,12 @@
   color: var(--warn);
 }
 
+.listings-page .listing-status.under_review,
+.listings-page .listing-status.inactive,
+.listings-page .listing-status.payment_required {
+  color: var(--risk, #c2410c);
+}
+
 .listings-page .listing-plan {
   color: var(--ink-700);
   white-space: nowrap;

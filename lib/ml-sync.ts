@@ -27,6 +27,37 @@ function toDate(value: unknown) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+/**
+ * Confere no Mercado Livre os anúncios guardados que saíram da lista do vendedor.
+ * Se o anúncio ainda existe e não está encerrado, atualiza o status real; se foi
+ * apagado ou encerrado (ou não volta mais), marca como encerrado. Nada é apagado
+ * do banco: vendas antigas continuam ligadas ao anúncio.
+ */
+async function reconcileUnlisted(accessToken: string, sellerUserId: string, listedIds: string[]) {
+  const stale = await prisma.mercadoLivreProduct.findMany({
+    where: { sellerUserId, status: { not: "closed" }, mlItemId: { notIn: listedIds } },
+    select: { mlItemId: true },
+  });
+  if (!stale.length) return 0;
+  let closed = 0;
+  for (let i = 0; i < stale.length; i += 50) {
+    const chunk = stale.slice(i, i + 50).map((s) => s.mlItemId);
+    const found = new Map((await getItemsBulk({ accessToken, itemIds: chunk })).map((d) => [d.id, d]));
+    for (const id of chunk) {
+      const detail = found.get(id);
+      const sub = (detail?.raw as { sub_status?: unknown } | undefined)?.sub_status;
+      const deleted = Array.isArray(sub) && sub.includes("deleted");
+      if (detail && detail.status !== "closed" && !deleted) {
+        await prisma.mercadoLivreProduct.update({ where: { mlItemId: id }, data: { status: detail.status, lastSyncedAt: new Date() } });
+        continue;
+      }
+      await prisma.mercadoLivreProduct.update({ where: { mlItemId: id }, data: { status: "closed", availableQuantity: 0, lastSyncedAt: new Date() } });
+      closed += 1;
+    }
+  }
+  return closed;
+}
+
 export async function syncMercadoLivreProducts(accountId?: string) {
   const session = accountId ? await getMlSessionForAccount(accountId) : await getMlSession();
   const sellerUserId = session.account.mercadoLivreUserId;
@@ -147,6 +178,10 @@ export async function syncMercadoLivreProducts(accountId?: string) {
       });
     }
 
+    // Anúncios que o Mercado Livre não lista mais (apagados ou encerrados) não podem
+    // continuar aparecendo como ativos. Só reconcilia com a lista completa em mãos.
+    const removed = ids.length >= total ? await reconcileUnlisted(session.accessToken, sellerUserId, ids) : 0;
+
     await prisma.syncRun.update({
       where: { id: syncRun.id },
       data: {
@@ -154,11 +189,11 @@ export async function syncMercadoLivreProducts(accountId?: string) {
         finishedAt: new Date(),
         itemsRead: ids.length,
         itemsSaved: saved,
-        metadata: { total, truncated: ids.length < total },
+        metadata: { total, truncated: ids.length < total, removed },
       },
     });
 
-    return { itemsRead: ids.length, itemsSaved: saved, total, truncated: ids.length < total };
+    return { itemsRead: ids.length, itemsSaved: saved, total, truncated: ids.length < total, removed };
   } catch (error) {
     await prisma.syncRun.update({
       where: { id: syncRun.id },

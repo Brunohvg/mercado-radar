@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { BillingCheck, BillingGroup } from "@/lib/billing-check";
+import { BILLING_HELP } from "@/lib/fees-glossary";
 
 type Payload = {
   key: string;
@@ -122,6 +123,7 @@ export function BillingCheckPanel() {
                           <i className={"k-" + g.kind} style={{ width: `${charged ? Math.max(2, (Math.max(0, g.amount) / charged) * 100) : 0}%` }} />
                         </span>
                       </summary>
+                      <p className="rc-help">{BILLING_HELP[g.kind]}</p>
                       <ul className="rc-lines">
                         {g.lines.map((l, i) => (
                           <li key={l.label + i}>

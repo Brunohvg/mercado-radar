@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ReturnsPanel } from "@/components/returns-panel";
 import { BillingCheckPanel } from "@/components/billing-check-panel";
+import { MeiPanel } from "@/components/mei-panel";
+import { TaxGuide } from "@/components/tax-guide";
 
 type SalesPayload = {
   days: number;
@@ -262,11 +264,14 @@ export function SalesDashboard() {
             </section>
           )}
 
+          <MeiPanel />
+
           {data.productRows && (
             <ProductTable rows={data.productRows} targetMargin={data.targetMarginPercent ?? 20} onSaved={() => void load(false, days)} />
           )}
           <BillingCheckPanel />
           <ReturnsPanel />
+          <TaxGuide />
 
           <details className="clean-panel sales-order-list sales-orders-details">
             <summary className="module-subhead">

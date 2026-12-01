@@ -86,6 +86,9 @@ export function AccountHealth() {
       .then(async (r) => {
         const body = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(body.error ?? "Não consegui ler sua reputação agora.");
+        // Resposta fora do formato (HTML, proxy, versão antiga) não pode derrubar o Início.
+        if (!body?.health || !Array.isArray(body.health.metrics) || !Array.isArray(body.listings?.atRisk))
+          throw new Error("Não consegui ler sua reputação agora.");
         return body as Payload;
       })
       .then((b) => alive && setData(b))

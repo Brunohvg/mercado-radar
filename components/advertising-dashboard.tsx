@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Portfolio, PortfolioItem } from "@/lib/ads-portfolio";
 import type { AdsMarginResult } from "@/lib/ads-margin";
 import { budgetWithTest } from "@/lib/ads-actions-rules";
+import { groupListings, type ListingGroup } from "@/lib/listing-groups";
 
 type AdGroup = {
   id: string | null;
@@ -259,16 +260,24 @@ export function AdvertisingDashboard() {
           {LANES.map((lane) => {
             const list = byLane(lane.key);
             if (needle && !list.length) return null;
+            // Variações do mesmo produto (cores, kits, anúncios repetidos) viram um cartão só.
+            const families = groupListings(list.map((item) => ({ mlItemId: item.id, title: item.title, item })));
+            const campaignList = (ads?.campaigns ?? []).filter((c) => c.id);
             return (
               <section key={lane.key} className={"pub-lane lane-" + lane.key} aria-labelledby={"lane-" + lane.key}>
                 <h2 id={"lane-" + lane.key}>
-                  {lane.title} <span>{list.length}</span>
+                  {lane.title} <span>{families.length}</span>
+                  {families.length < list.length && <small className="pub-lane-sub">{list.length} anúncios</small>}
                 </h2>
                 {!list.length && <p className="pub-empty">{lane.empty}</p>}
                 <ul>
-                  {list.map((item) => (
-                    <ProductCard key={item.id} item={item} groups={groupsById.get(item.id) ?? []} campaigns={(ads?.campaigns ?? []).filter((c) => c.id)} onDone={() => load(true)} />
-                  ))}
+                  {families.map((f) =>
+                    f.members.length === 1 ? (
+                      <ProductCard key={f.key} item={f.members[0].item.item} groups={groupsById.get(f.key) ?? []} campaigns={campaignList} onDone={() => load(true)} />
+                    ) : (
+                      <FamilyCard key={f.key} family={f} groupsById={groupsById} campaigns={campaignList} onDone={() => load(true)} />
+                    ),
+                  )}
                 </ul>
               </section>
             );
@@ -388,7 +397,57 @@ function planFor(item: PortfolioItem, groups: AdGroup[], campaigns: Campaign[], 
   return null;
 }
 
-function ProductCard({ item, groups, campaigns, onDone }: { item: PortfolioItem; groups: AdGroup[]; campaigns: Campaign[]; onDone: () => void }) {
+type FamilyEntry = { mlItemId: string; title: string; item: PortfolioItem };
+
+/** Um produto com vários anúncios: mostra o resumo e abre cada anúncio com a ação dele. */
+function FamilyCard({ family, groupsById, campaigns, onDone }: { family: ListingGroup<FamilyEntry>; groupsById: Map<string, AdGroup[]>; campaigns: Campaign[]; onDone: () => void }) {
+  const items = family.members.map((m) => m.item.item);
+  const meta = ACTIONS[items[0].action];
+  const groups = items.flatMap((i) => groupsById.get(i.id) ?? []);
+  const spent = groups.reduce((s, g) => s + g.metrics.cost, 0);
+  const sold = groups.reduce((s, g) => s + g.metrics.totalAmount, 0);
+  const units = groups.reduce((s, g) => s + g.metrics.units, 0);
+  const orders = items.reduce((s, i) => s + i.orders, 0);
+  const stock = items.reduce((s, i) => s + i.stock, 0);
+  const reasons = [...new Set(items.map((i) => i.reason))];
+  const thumb = groups.find((g) => g.product?.thumbnail)?.product?.thumbnail;
+  return (
+    <li className={"pub-card pub-family tone-" + meta.tone}>
+      <div className="pub-card-head">
+        {thumb ? <img src={thumb} alt="" /> : <span className="pub-thumb" aria-hidden="true">{family.name.slice(0, 1)}</span>}
+        <div>
+          <span className={"pub-verb tone-" + meta.tone}>{meta.verb}</span>
+          <strong title={family.name}>{family.name}</strong>
+          <small className="pub-family-count">
+            {items.length} anúncios{family.members.some((m) => m.variant) ? ": " + family.members.map((m) => m.variant).filter(Boolean).slice(0, 4).join(", ") + (items.length > 4 ? "…" : "") : ""}
+            {family.repeatedCount > 0 && <em className="listing-repeated">{family.repeatedCount} repetidos</em>}
+          </small>
+        </div>
+      </div>
+      <p className="pub-why">{reasons.length === 1 ? reasons[0] : "Cada anúncio tem um motivo diferente. Abra para ver."}</p>
+      <dl className="pub-numbers">
+        <div><dt>Pedidos 30 dias</dt><dd>{integer.format(orders)}</dd></div>
+        <div><dt>Estoque somado</dt><dd>{integer.format(stock)}</dd></div>
+        {spent > 0 && (
+          <>
+            <div><dt>Gasto 30 dias</dt><dd>{money.format(spent)}</dd></div>
+            <div><dt>Vendeu pelo anúncio</dt><dd>{money.format(sold)}<small>{integer.format(units)} un.</small></dd></div>
+          </>
+        )}
+      </dl>
+      <details className="pub-family-list">
+        <summary>Ver os {items.length} anúncios</summary>
+        <ul>
+          {family.members.map((m) => (
+            <ProductCard key={m.item.mlItemId} item={m.item.item} label={m.variant || undefined} groups={groupsById.get(m.item.mlItemId) ?? []} campaigns={campaigns} onDone={onDone} />
+          ))}
+        </ul>
+      </details>
+    </li>
+  );
+}
+
+function ProductCard({ item, groups, campaigns, onDone, label }: { item: PortfolioItem; groups: AdGroup[]; campaigns: Campaign[]; onDone: () => void; label?: string }) {
   const active = campaigns.filter((c) => c.status.toLowerCase() === "active");
   const [chosen, setChosen] = useState((active[0] ?? campaigns[0])?.id ?? "");
   const [confirming, setConfirming] = useState(false);
@@ -427,7 +486,7 @@ function ProductCard({ item, groups, campaigns, onDone }: { item: PortfolioItem;
         {thumb ? <img src={thumb} alt="" /> : <span className="pub-thumb" aria-hidden="true">{item.title.slice(0, 1)}</span>}
         <div>
           <span className={"pub-verb tone-" + meta.tone}>{meta.verb}</span>
-          <strong title={item.title}>{item.title}</strong>
+          <strong title={item.title}>{label ?? item.title}</strong>
         </div>
       </div>
       <p className="pub-why">{item.reason}</p>

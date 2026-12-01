@@ -429,3 +429,13 @@
 .pub-result.is-ok { background: var(--ok-tint); color: var(--ok); }
 .pub-result.is-error { background: var(--risk-tint); color: var(--risk-ink); }
 .pub-manager-link { font-size: var(--fs-13, 13px); color: var(--brand); text-decoration: none; }
+
+/* produto com vários anúncios (cores, kits, repetidos) */
+.pub-lane h2 .pub-lane-sub { font-size: 12px; font-weight: 500; color: var(--ink-500); }
+.pub-family { background: linear-gradient(180deg, var(--brand-tint-2), var(--surface) 120px); }
+.pub-family .pub-card-head img, .pub-family .pub-thumb { box-shadow: 3px 3px 0 -1px var(--surface), 3px 3px 0 0 var(--line); }
+.pub-family-count { display: block; margin-top: 2px; color: var(--brand-700); font-size: 12px; font-weight: 600; }
+.pub-family:has(> .pub-family-list[open]) { grid-column: 1 / -1; }
+.pub-family-list > summary { cursor: pointer; color: var(--brand); font-weight: 650; font-size: 13px; }
+.pub-family-list > ul { margin-top: 12px !important; }
+.pub-family-list .pub-card { box-shadow: none; background: var(--surface); }

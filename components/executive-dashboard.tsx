@@ -1,6 +1,7 @@
 "use client";
 
 import { SetupChecklist } from "@/components/setup-checklist";
+import { AccountHealth } from "@/components/account-health";
 import { PilotBriefing } from "@/components/pilot-briefing";
 import { RadarAssistant } from "@/components/radar-assistant";
 import { RadarImpact } from "@/components/radar-impact";
@@ -240,6 +241,8 @@ export function ExecutiveDashboard() {
               <Link href="/configuracoes">Informar agora</Link>
             </p>
           )}
+
+          <AccountHealth key={"health-" + refreshVersion} />
 
           <div className="home-grid">
             <PilotBriefing key={refreshVersion} />

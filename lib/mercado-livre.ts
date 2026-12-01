@@ -2093,3 +2093,26 @@ export async function getItemPriceSuggestion(input: { accessToken: string; itemI
     headers: { Authorization: `Bearer ${input.accessToken}` },
   });
 }
+
+/** Experiência de compra do anúncio (nota, problemas e o que fazer), calculada pelo ML sobre 180 dias. */
+export async function getItemPurchaseExperience(input: { accessToken: string; itemId: string }) {
+  return jsonFetch<Record<string, unknown>>(
+    `${API}/reputation/items/${encodeURIComponent(input.itemId)}/purchase_experience/integrators?locale=pt_BR`,
+    { headers: { Authorization: `Bearer ${input.accessToken}` } },
+  );
+}
+
+/** Visitas por dia do anúncio (até 60 dias terminando em `ending`). */
+export async function getItemDailyVisits(input: { accessToken: string; itemId: string; last: number; ending: string }) {
+  const params = new URLSearchParams({ last: String(Math.min(Math.max(input.last, 1), 60)), unit: "day", ending: input.ending });
+  const raw = await jsonFetch<{ item_id?: string; results?: Array<{ date?: string; total?: number }> }>(
+    `${API}/items/${encodeURIComponent(input.itemId)}/visits/time_window?${params}`,
+    { headers: { Authorization: `Bearer ${input.accessToken}` } },
+  );
+  if (raw.item_id && raw.item_id !== input.itemId) throw new Error("A API devolveu visitas de outro anúncio.");
+  const days = (Array.isArray(raw.results) ? raw.results : [])
+    .filter((r) => typeof r.date === "string" && Number.isInteger(r.total) && (r.total as number) >= 0)
+    .map((r) => ({ date: r.date as string, total: r.total as number }));
+  if (!days.length) throw new Error("A API não retornou visitas por dia.");
+  return days;
+}

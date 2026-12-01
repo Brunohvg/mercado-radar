@@ -12,6 +12,7 @@ import { ordersHistoryCoverage } from "@/lib/order-sync-coverage";
 import { suggestCosts } from "@/lib/cost-family";
 import {
   getProductAdsAdvertisers,
+  getProductAdsAdGroupAds,
   getProductAdsAdGroups,
   getItemVisitWindow,
   searchMarketplaceWithSource,
@@ -50,10 +51,23 @@ async function sponsorship(
   if (!rows || page.paging?.total !== rows.length) return "unknown";
   if (!rows.length) return "none";
   if (rows.length !== 1) return "group";
-  const [row] = rows;
+  let [row] = rows;
+  // Grupo de família (variações juntas): busca o número do próprio item dentro do grupo.
+  if (row.ad_group_external_id !== itemId && row.id != null) {
+    const ads = await getProductAdsAdGroupAds({
+      accessToken: session.accessToken,
+      siteId: "MLB",
+      adGroupId: String(row.id),
+      dateFrom: from,
+      dateTo: to,
+    }).catch(() => null);
+    const own = ads?.results?.filter((a) => String(a.item_id ?? "") === itemId) ?? [];
+    if (own.length !== 1) return "group";
+    row = { ...own[0], ad_group_external_id: itemId };
+  }
   const cost = row.metrics?.cost;
   const direct = row.metrics?.direct_units_quantity;
-  if (row.status === "PAUSED" && cost === 0) return "none";
+  if (String(row.status ?? "").toUpperCase() === "PAUSED" && cost === 0) return "none";
   if (
     row.ad_group_external_id !== itemId ||
     !Number.isFinite(cost) ||

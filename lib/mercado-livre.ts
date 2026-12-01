@@ -1787,6 +1787,35 @@ export async function getProductAdsAdGroups(input: {
 }
 
 
+/**
+ * Anúncios (itens) de um ad group com métricas próprias de cada item.
+ * Necessário quando o Mercado Ads agrupa variações num ad group de família
+ * (ad_group_external_id = family_id/parent_id): o gasto do grupo não é o do item.
+ * GET /advertising/{site}/product_ads/ad_groups/{id}/ads
+ */
+export async function getProductAdsAdGroupAds(input: {
+  accessToken: string;
+  siteId: string;
+  adGroupId: string;
+  dateFrom: string;
+  dateTo: string;
+}) {
+  const params = new URLSearchParams({
+    date_from: input.dateFrom,
+    date_to: input.dateTo,
+    metrics: PRODUCT_ADS_AD_GROUP_METRICS,
+    limit: "100",
+    offset: "0",
+  });
+  return jsonFetch<{
+    paging?: { offset?: number; total?: number; limit?: number };
+    results?: Array<Record<string, any>>;
+  }>(
+    `${API}/advertising/${input.siteId}/product_ads/ad_groups/${encodeURIComponent(input.adGroupId)}/ads?${params.toString()}`,
+    { headers: { Authorization: `Bearer ${input.accessToken}`, "api-version": "2" } },
+  );
+}
+
 /* ---------- Product Ads: escrita (sempre por clique do vendedor) ----------
  * PUT /advertising/{site}/product_ads/ad_groups/{id}: status e campanha do anúncio.
  * PUT /advertising/{site}/product_ads/campaigns/{id}: orçamento e status da campanha.

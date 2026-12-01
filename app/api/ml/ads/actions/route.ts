@@ -95,6 +95,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: failure(e) }, { status: 502 });
   }
   const groups = rows.filter((r) => String(r.ad_group_external_id ?? "") === input.mlItemId && r.id != null);
+  if (!groups.length && rows.some((r) => r.id != null))
+    return NextResponse.json({ error: "No Mercado Ads este produto está junto com as variações dele. Mexer daqui mudaria todas; ajuste pelo Mercado Ads." }, { status: 409 });
   if (!groups.length)
     return NextResponse.json({ error: "Este produto ainda não aparece no Mercado Ads. Coloque-o numa campanha pelo Mercado Ads uma primeira vez." }, { status: 404 });
   if (groups.length > 1)

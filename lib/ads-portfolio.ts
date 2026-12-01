@@ -133,7 +133,7 @@ export function assessSponsorship(e: AdsEvidence) {
   if (e.sponsorship === "group")
     return result(
       "Manter",
-      "Patrocínio identificado em grupo. O gasto individual não está isolado.",
+      "Já está no Mercado Ads junto com outras variações, e o Mercado Livre não separa quanto foi gasto só com este anúncio. Por isso o Radar não manda mexer.",
     );
   if (e.sponsorship === "unknown")
     return result(

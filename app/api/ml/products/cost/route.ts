@@ -9,6 +9,8 @@ const schema = z.object({
   supplier: z.string().trim().max(120).optional().nullable(),
   supplierPrice: z.number().positive(),
   discountPercent: z.number().min(0).max(100).optional(),
+  /** Também troca o custo das vendas já feitas que usavam o custo antigo do cadastro (correção de valor errado). */
+  applyToPast: z.boolean().optional(),
 });
 
 export async function PATCH(request: Request) {
@@ -52,8 +54,9 @@ export async function PATCH(request: Request) {
       },
     });
 
-    // Vendas que usavam o custo do cadastro (sem custo ou com o custo antigo) passam a usar o novo.
-    // Custo informado à parte numa venda específica fica como está.
+    // Vendas sem custo passam a usar o novo. Vendas com o custo antigo do cadastro só mudam
+    // quando o vendedor pede (applyToPast): por padrão, o custo histórico de cada venda é preservado.
+    // Custo informado à parte numa venda específica nunca muda aqui.
     const previousNet =
       product.supplierPrice == null ? null : Number(product.supplierPrice) * (1 - Number(product.discountPercent) / 100);
     const candidates = await prisma.mercadoLivreOrderItem.findMany({
@@ -63,7 +66,7 @@ export async function PATCH(request: Request) {
     const affectedItems = candidates.filter(
       (item) =>
         item.unitCost == null ||
-        (previousNet != null && Math.abs(Number(item.unitCost) - previousNet) < 0.005 && Math.abs(Number(item.unitCost) - netUnitCost) >= 0.005),
+        (parsed.data.applyToPast === true && previousNet != null && Math.abs(Number(item.unitCost) - previousNet) < 0.005 && Math.abs(Number(item.unitCost) - netUnitCost) >= 0.005),
     );
 
     if (affectedItems.length > 0) {

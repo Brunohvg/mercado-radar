@@ -455,3 +455,5 @@
 .cost-pill:hover { background: var(--brand); color: #fff; }
 .cost-pill.is-missing { background: var(--warn-tint); border-color: var(--warn-line, var(--line)); color: var(--warn-ink); }
 .cost-pill.is-missing:hover { background: var(--warn); color: #fff; }
+.cost-apply-past { display: flex; align-items: flex-start; gap: 8px; grid-column: 1 / -1; font-size: var(--fs-13, 13px); color: var(--ink-700); cursor: pointer; }
+.cost-apply-past input { margin-top: 2px; }

@@ -106,6 +106,7 @@ export function ProductsDashboard() {
     supplier: "",
     supplierPrice: "",
     discountPercent: "0",
+    applyToPast: false,
   });
   const [costSaving, setCostSaving] = useState(false);
   const [notice, setNotice] = useState("");
@@ -209,6 +210,7 @@ export function ProductsDashboard() {
       supplierPrice:
         product.supplierPrice == null ? "" : String(product.supplierPrice),
       discountPercent: String(product.discountPercent ?? 0),
+      applyToPast: false,
     });
   }
 
@@ -243,6 +245,7 @@ export function ProductsDashboard() {
           supplier: costDraft.supplier.trim() || null,
           supplierPrice,
           discountPercent,
+          applyToPast: costDraft.applyToPast,
         }),
       });
 
@@ -254,7 +257,9 @@ export function ProductsDashboard() {
       setCostEditorId(null);
       setNotice(
         "Custo de " + product.title + " salvo: " + money.format(payload.netUnitCost) + " por unidade." +
-          (payload.ordersRecalculated ? " " + payload.ordersRecalculated + " venda(s) recalculada(s) com o novo custo." : ""),
+          (payload.ordersRecalculated
+            ? " " + payload.ordersRecalculated + " venda(s) recalculada(s) com o novo custo."
+            : " As próximas vendas já usam o novo custo; as anteriores mantêm o custo da época."),
       );
       await load(false);
     } catch (caught) {
@@ -272,7 +277,7 @@ export function ProductsDashboard() {
         <div>
           <p className="vr-eyebrow">Custos e fornecedores</p>
           <h1>Quanto você paga em cada produto</h1>
-          <p className="products-lead">Toque no custo de um produto para mudar. O Radar refaz o lucro das vendas que usavam o custo antigo.</p>
+          <p className="products-lead">Toque no custo de um produto para mudar. As próximas vendas usam o novo custo; se o antigo estava errado, você pode corrigir as vendas passadas também.</p>
         </div>
         <div className="page-header-actions">
           <button
@@ -555,6 +560,14 @@ export function ProductsDashboard() {
                                         : "—"}
                                     </strong>
                                   </div>
+                                  <label className="cost-apply-past">
+                                    <input
+                                      type="checkbox"
+                                      checked={costDraft.applyToPast}
+                                      onChange={(event) => setCostDraft((current) => ({ ...current, applyToPast: event.target.checked }))}
+                                    />
+                                    <span>Corrigir também as vendas já feitas com o custo antigo (use quando o valor antigo estava errado)</span>
+                                  </label>
                                   <button
                                     type="button"
                                     className="primary inline"

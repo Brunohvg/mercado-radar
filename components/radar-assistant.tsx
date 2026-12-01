@@ -10,6 +10,7 @@ const SUGGESTIONS = [
   "Onde vale fazer anúncio pago?",
   "Quanto faturei nos últimos 7 dias?",
   "Quais produtos dão prejuízo?",
+  "Minha reputação está em risco?",
 ];
 
 type Reply = { question: string; answer: AssistantAnswer; text: string | null };

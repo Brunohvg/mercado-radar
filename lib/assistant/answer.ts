@@ -2,6 +2,8 @@
 // Puro e determinístico: entende a intenção, acha o produto e calcula. A IA (quando
 // ligada) só reescreve em linguagem natural usando estes mesmos números.
 
+import type { AccountHealth } from "@/lib/account-health";
+
 export type ProductFact = {
   id: string;
   title: string;
@@ -29,10 +31,12 @@ export type StoreFacts = {
   totals: Record<7 | 30 | 90, { revenue: number; orders: number; units: number; profit: number | null; profitCoverage: number }>;
   leadTimeDays: number;
   historyComplete: boolean;
+  /** Reputação oficial da conta, quando o ML respondeu. */
+  reputation?: AccountHealth | null;
 };
 
 export type AssistantAnswer = {
-  intent: "STOCK" | "ADS" | "REVENUE" | "PROFIT" | "BEST" | "LOSS" | "TODAY" | "PRODUCT" | "UNKNOWN";
+  intent: "STOCK" | "ADS" | "REVENUE" | "PROFIT" | "BEST" | "LOSS" | "TODAY" | "PRODUCT" | "REPUTATION" | "UNKNOWN";
   title: string;
   lines: string[];
   product?: { id: string; title: string } | null;
@@ -100,6 +104,7 @@ export function detectDays(question: string, fallback: number) {
 
 export function detectIntent(question: string): AssistantAnswer["intent"] {
   const q = norm(question);
+  if (/\b(reputacao|termometro|cor da (minha )?conta|reclamac|cancelament|atrasad|mercadolider|medalha)/.test(q)) return "REPUTATION";
   if (/\b(estoque|repor|reposicao|comprar|compra|quantos? (preciso|devo)|acaba|durar)/.test(q)) return "STOCK";
   if (/\b(ads|publicidade|patrocin|impulsion|anunciar|anuncio pago|campanha|investir em anuncio|fazer (um )?anuncio)/.test(q)) return "ADS";
   if (/\b(prejuizo|perdendo|perda|nao da lucro|no vermelho)/.test(q)) return "LOSS";
@@ -268,6 +273,14 @@ export function answerQuestion(question: string, facts: StoreFacts): AssistantAn
     const a = adsAnswer(product);
     const s = stockAnswer(product, 15, facts.leadTimeDays);
     return { intent: "PRODUCT", title: product.title, product: a.product, lines: [s.lines[0], s.lines[s.lines.length - 1], a.lines[0]], link: { href: "/anuncios", label: "Abrir anúncios" } };
+  }
+
+  if (intent === "REPUTATION") {
+    const rep = facts.reputation;
+    if (!rep) return { intent, title: "Reputação", lines: ["Não consegui ler sua reputação no Mercado Livre agora. Tente de novo em alguns minutos."], link: null };
+    const lines = [rep.headline, ...rep.metrics.map((m) => m.name + ": " + num(m.ratePercent, 1) + "% (" + m.count + " de " + m.base + "). " + m.message)];
+    if (rep.realLevel) lines.push("Você está em proteção; a cor real seria outra. Cuide das métricas antes de a proteção acabar.");
+    return { intent, title: "Sua reputação: " + rep.levelLabel, lines, link: { href: "/", label: "Ver saúde da conta" } };
   }
 
   if (intent === "TODAY") {

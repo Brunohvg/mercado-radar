@@ -3,7 +3,8 @@ import { getSalesReport } from "@/lib/sales-report";
 import { reviewAdsPortfolio } from "@/lib/ads-portfolio-review";
 import { getWorkspaceSettings } from "@/lib/workspace-settings";
 import { ordersHistoryCoverage } from "@/lib/order-sync-coverage";
-import type { getMlSession } from "@/lib/mercado-livre";
+import { getPublicUser, type getMlSession } from "@/lib/mercado-livre";
+import { evaluateAccountHealth } from "@/lib/account-health";
 import type { StoreFacts } from "@/lib/assistant/answer";
 
 type Session = Awaited<ReturnType<typeof getMlSession>>;
@@ -12,7 +13,7 @@ type Session = Awaited<ReturnType<typeof getMlSession>>;
 export async function loadStoreFacts(session: Session): Promise<StoreFacts> {
   const seller = session.account.mercadoLivreUserId;
   const workspaceId = session.account.workspaceId;
-  const [products, r7, r30, r90, settings, coverage, ads] = await Promise.all([
+  const [products, r7, r30, r90, settings, coverage, ads, reputation] = await Promise.all([
     prisma.mercadoLivreProduct.findMany({
       where: { sellerUserId: seller, status: { in: ["active", "paused"] } },
       select: { mlItemId: true, title: true, currentPrice: true, availableQuantity: true, supplierPrice: true, discountPercent: true },
@@ -24,6 +25,10 @@ export async function loadStoreFacts(session: Session): Promise<StoreFacts> {
     ordersHistoryCoverage({ workspaceId, days: 30, maxAgeMs: 36 * 3_600_000 }),
     // Usa a análise guardada (até 6 h); não dispara chamadas novas a cada pergunta.
     reviewAdsPortfolio(session, 6 * 3_600_000).catch(() => null),
+    // Perfil da conta fica em cache por 30 min no cliente do ML.
+    getPublicUser({ accessToken: session.accessToken, userId: seller })
+      .then((u) => evaluateAccountHealth(u.seller_reputation as never))
+      .catch(() => null),
   ]);
   const rows = new Map(r30.productRows.map((r) => [r.mlItemId, r]));
   const adsById = new Map((ads?.items ?? []).map((i) => [i.id, i]));
@@ -38,6 +43,7 @@ export async function loadStoreFacts(session: Session): Promise<StoreFacts> {
     storeName: session.account.nickname ?? "sua loja",
     leadTimeDays: settings.leadTimeDays,
     historyComplete: coverage.complete,
+    reputation,
     totals: { 7: totals(r7), 30: totals(r30), 90: totals(r90) },
     products: products.map((p) => {
       const row = rows.get(p.mlItemId);

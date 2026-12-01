@@ -66,38 +66,3 @@
 .voice-fix { margin: 0; color: var(--ink-900); font-weight: 550; }
 .voice-examples { margin: 0; padding-left: 16px; color: var(--ink-500); font-size: 13px; display: grid; gap: 2px; }
 
-/* Devoluções e reclamações (Vendas e lucro) */
-.returns { display: grid; gap: 10px; margin-top: 16px; }
-.returns h2 { margin: 0; font-size: 18px; }
-.returns-muted { margin: 0; color: var(--ink-500); font-size: 13px; }
-.returns-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 10px; }
-.returns-list > li { display: grid; gap: 6px; padding: 14px; border-radius: 12px; border: 1px solid var(--line); border-left: 3px solid var(--brand); background: var(--surface); min-width: 0; }
-.returns-list > li.is-warn { border-left-color: #f59e0b; }
-.returns-list > li.is-risk { border-left-color: #e5484d; }
-.returns-title { font-size: 14px; overflow-wrap: anywhere; }
-.returns-stats, .returns-profit { font-size: 13px; }
-.returns-profit s { color: var(--ink-500); }
-.returns-tip { font-size: 12.5px; color: var(--ink-700, inherit); }
-.returns-link { font-size: 13px; font-weight: 700; color: var(--brand); text-decoration: none; }
-
-/* Lucro conferido com a fatura (Vendas e lucro) */
-.billing { display: grid; gap: 12px; margin-top: 16px; }
-.billing h2 { margin: 0; font-size: 18px; }
-.billing h3 { margin: 0 0 6px; font-size: 14px; }
-.billing-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
-.billing-period { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font: inherit; font-size: 13px; width: auto; max-width: 100%; }
-.billing-muted { margin: 0; color: var(--ink-500); font-size: 13px; }
-.billing-verdict { display: grid; gap: 4px; padding: 14px; border-radius: 12px; border: 1px solid var(--line); border-left: 3px solid var(--brand); background: var(--surface); font-size: 13px; }
-.billing-verdict strong { font-size: 15px; }
-.billing-verdict.is-risk { border-left-color: #e5484d; }
-.billing-verdict.is-good, .billing-verdict.is-ok { border-left-color: #12a150; }
-.billing-verdict s { color: var(--ink-500); }
-.billing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
-.billing-lines { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 2px; font-size: 13px; }
-.billing-lines li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px dashed var(--line); }
-.billing-lines li span { min-width: 0; overflow-wrap: anywhere; }
-.billing-lines b { white-space: nowrap; }
-.billing-lines .is-good { color: #12a150; }
-.billing-lines .is-risk { color: #e5484d; }
-.billing-total { font-weight: 700; border-bottom: 0 !important; }
-.billing .billing-head .billing-period { width: auto; flex: 0 0 auto; }

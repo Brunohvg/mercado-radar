@@ -52,7 +52,7 @@ export function billingKind(subType: string, label: string): BillingKind {
 export function checkBilling(entries: BillingEntry[], orders: RadarOrder[], gapsShown = 5): BillingCheck {
   const totals: Record<BillingKind, number> = { saleFee: 0, shipping: 0, ads: 0, other: 0 };
   let bonuses = 0;
-  const perOrder = new Map<string, { fee: number; shipping: number }>();
+  const perOrder = new Map<string, { fee: number; shipping: number; hasFee: boolean; hasShipping: boolean }>();
   for (const e of entries) {
     if (!Number.isFinite(e.amount) || e.amount === 0) continue;
     const kind = billingKind(e.subType, e.label);
@@ -61,9 +61,14 @@ export function checkBilling(entries: BillingEntry[], orders: RadarOrder[], gaps
     if (signed < 0) bonuses += -signed;
     // Só atribui ao pedido quando o lançamento é de um pedido só, para não contar duas vezes.
     if ((kind === "saleFee" || kind === "shipping") && e.orderIds.length === 1) {
-      const cur = perOrder.get(e.orderIds[0]) ?? { fee: 0, shipping: 0 };
-      if (kind === "saleFee") cur.fee += signed;
-      else cur.shipping += signed;
+      const cur = perOrder.get(e.orderIds[0]) ?? { fee: 0, shipping: 0, hasFee: false, hasShipping: false };
+      if (kind === "saleFee") {
+        cur.fee += signed;
+        cur.hasFee = true;
+      } else {
+        cur.shipping += signed;
+        cur.hasShipping = true;
+      }
       perOrder.set(e.orderIds[0], cur);
     }
   }
@@ -73,17 +78,24 @@ export function checkBilling(entries: BillingEntry[], orders: RadarOrder[], gaps
   const gaps: OrderGap[] = [];
   for (const o of orders) {
     const billed = perOrder.get(o.mlOrderId);
-    if (!billed || o.fee == null) continue;
+    if (!billed) continue;
+    // Compara só o que a fatura cobrou deste pedido: tarifa sem frete na fatura não vira "frete zero".
+    const fee = billed.hasFee && o.fee != null;
+    const ship = billed.hasShipping;
+    if (!fee && !ship) continue;
     matched += 1;
-    const rs = o.shipping ?? 0;
-    radarFee += o.fee;
-    billedFee += billed.fee;
-    radarShipping += rs;
-    billedShipping += billed.shipping;
+    const rFee = fee ? o.fee! : 0;
+    const bFee = fee ? billed.fee : 0;
+    const rShip = ship ? (o.shipping ?? 0) : 0;
+    const bShip = ship ? billed.shipping : 0;
+    radarFee += rFee;
+    billedFee += bFee;
+    radarShipping += rShip;
+    billedShipping += bShip;
     if (o.profit == null) profitKnown = false;
     else radarProfit += o.profit;
-    const gap = billed.fee + billed.shipping - (o.fee + rs);
-    if (Math.abs(gap) >= 0.5) gaps.push({ mlOrderId: o.mlOrderId, radarCost: r2(o.fee + rs), billedCost: r2(billed.fee + billed.shipping), gap: r2(gap) });
+    const gap = bFee + bShip - (rFee + rShip);
+    if (Math.abs(gap) >= 0.5) gaps.push({ mlOrderId: o.mlOrderId, radarCost: r2(rFee + rShip), billedCost: r2(bFee + bShip), gap: r2(gap) });
   }
   const difference = r2(billedFee + billedShipping - (radarFee + radarShipping));
   return {
@@ -100,4 +112,39 @@ export function checkBilling(entries: BillingEntry[], orders: RadarOrder[], gaps
     realProfit: matched && profitKnown ? r2(radarProfit - difference) : null,
     biggestGaps: gaps.sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap)).slice(0, gapsShown),
   };
+}
+
+export type BillingGroup = { kind: BillingKind; label: string; amount: number; lines: Array<{ label: string; amount: number }> };
+
+const GROUP_LABEL: Record<BillingKind, string> = {
+  saleFee: "Tarifas de venda",
+  shipping: "Envios",
+  ads: "Publicidade (Mercado Ads)",
+  other: "Outras cobranças",
+};
+
+/** Nome legível para uma linha da fatura; o ML às vezes manda só o código (CVVML, BVVML). */
+export function lineLabel(label: string, type: string) {
+  const l = label.trim();
+  if (l && !/^[A-Z0-9_]{3,10}$/.test(l)) return l;
+  const code = (l || type).toUpperCase();
+  const bonus = code.startsWith("B");
+  const kind = billingKind(code, "");
+  const base = kind === "other" ? "Cobrança" : GROUP_LABEL[kind].replace(/s$/, "").replace("Tarifas", "Tarifa").replace("Envio", "Envio");
+  return `${bonus && kind !== "other" ? "Bonificação: " + base.toLowerCase() : base} (${code})`;
+}
+
+/** Junta as linhas do resumo da fatura em grupos (venda, envios, publicidade, outros), já com bônus abatidos. */
+export function groupBillingLines(lines: Array<{ label: string; type: string; amount: number }>): BillingGroup[] {
+  const map = new Map<BillingKind, BillingGroup>();
+  for (const l of lines) {
+    const code = /^[A-Z0-9_]{3,10}$/.test(l.label.trim()) ? l.label.trim() : l.type;
+    const kind = billingKind(code, l.label);
+    const g = map.get(kind) ?? { kind, label: GROUP_LABEL[kind], amount: 0, lines: [] };
+    g.amount = r2(g.amount + l.amount);
+    g.lines.push({ label: lineLabel(l.label, l.type), amount: r2(l.amount) });
+    map.set(kind, g);
+  }
+  const order: BillingKind[] = ["saleFee", "shipping", "ads", "other"];
+  return order.flatMap((k) => (map.has(k) ? [map.get(k)!] : [])).map((g) => ({ ...g, lines: g.lines.sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)) }));
 }

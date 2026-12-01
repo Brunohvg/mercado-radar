@@ -7,6 +7,7 @@ type Payload = { days: number; ordersRead: number; products: ReturnImpact[] };
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const pct = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%";
+const tone = (rate: number) => (rate >= 10 ? "is-risk" : rate >= 5 ? "is-warn" : "is-ok");
 
 /** Produtos com devolução ou reclamação e quanto isso tira do lucro de cada venda. */
 export function ReturnsPanel() {
@@ -27,47 +28,77 @@ export function ReturnsPanel() {
   }, []);
 
   if (failed || !data) return null;
+  const lost = data.products.reduce((s, p) => s + p.shippingLost, 0);
+  const high = data.products.filter((p) => p.returnRatePercent >= 10).length;
   return (
-    <section className="clean-panel returns" aria-labelledby="returns-title">
-      <p className="vr-eyebrow">Últimos {data.days} dias · {data.ordersRead} pedidos</p>
-      <h2 id="returns-title">Devoluções e reclamações</h2>
+    <section className="clean-panel rc-panel" aria-labelledby="returns-title">
+      <header className="rc-head">
+        <div>
+          <p className="rc-kicker">Últimos {data.days} dias · {data.ordersRead} pedidos</p>
+          <h3 id="returns-title">Devoluções e reclamações</h3>
+          <p className="rc-sub">Lucro de verdade por venda, já descontando o frete que você pagou nas vendas devolvidas.</p>
+        </div>
+        {data.products.length ? (
+          <div className="rc-chips">
+            <span className="rc-pill">{data.products.length} produtos</span>
+            {high ? <span className="rc-pill is-risk">{high} com devolução alta</span> : null}
+            {lost > 0 ? <span className="rc-pill is-warn">{money.format(lost)} de frete perdido</span> : null}
+          </div>
+        ) : null}
+      </header>
+
       {data.products.length === 0 ? (
-        <p className="returns-muted">Nenhum produto com devolução ou reclamação nos pedidos importados. Ótimo sinal.</p>
+        <p className="rc-empty">Nenhum produto com devolução ou reclamação nos pedidos importados. Ótimo sinal.</p>
       ) : (
         <>
-          <p className="returns-muted">
-            O lucro que aparece nas vendas esconde o que se perde quando o comprador devolve. Aqui está o lucro de verdade por venda,
-            contando o frete que você pagou nas vendas devolvidas.
+          <div className="rc-table-wrap">
+            <table className="rc-table">
+              <thead>
+                <tr>
+                  <th scope="col">Produto</th>
+                  <th scope="col">Devolução</th>
+                  <th scope="col" className="num">Reclamações</th>
+                  <th scope="col" className="num">Lucro por venda</th>
+                  <th scope="col" className="num">Frete perdido</th>
+                  <th scope="col"><span className="sr-only">Ação</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.products.map((p) => (
+                  <tr key={p.mlItemId}>
+                    <td className="rc-product" data-label="Produto">
+                      <strong title={p.title}>{p.title}</strong>
+                      <small>{p.mlItemId}</small>
+                    </td>
+                    <td data-label="Devolução">
+                      <div>
+                        <span className={"rc-pill " + tone(p.returnRatePercent)}>{pct(p.returnRatePercent)}</span>
+                        <small className="rc-of">{p.returnedUnits} de {p.units} vendas</small>
+                      </div>
+                    </td>
+                    <td className="num" data-label="Reclamações">{p.claims || "—"}</td>
+                    <td className="num" data-label="Lucro por venda">
+                      {p.realProfitPerUnit != null && p.apparentProfitPerUnit != null ? (
+                        <div>
+                          <b className={p.realProfitPerUnit < 0 ? "is-risk" : ""}>{money.format(p.realProfitPerUnit)}</b>
+                          <small className="rc-was">era {money.format(p.apparentProfitPerUnit)}</small>
+                        </div>
+                      ) : (
+                        <small className="rc-was">sem custo</small>
+                      )}
+                    </td>
+                    <td className="num" data-label="Frete perdido">{p.shippingLost > 0 ? money.format(p.shippingLost) : "—"}</td>
+                    <td className="rc-action" data-label="">
+                      <a href={`/melhorar-anuncio?item=${p.mlItemId}`}>Ver reclamações →</a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="rc-note">
+            Acima de 10% de devolução, veja em Melhorar anúncio o que os compradores reclamam e confira se a foto e a descrição prometem o que chega.
           </p>
-          <ul className="returns-list">
-            {data.products.map((p) => {
-              const drop = p.apparentProfitPerUnit != null && p.realProfitPerUnit != null ? p.apparentProfitPerUnit - p.realProfitPerUnit : null;
-              return (
-                <li key={p.mlItemId} className={p.returnRatePercent >= 10 ? "is-risk" : p.returnRatePercent >= 5 ? "is-warn" : ""}>
-                  <strong className="returns-title">{p.title}</strong>
-                  <span className="returns-stats">
-                    {p.returnedUnits} de {p.units} vendas devolvidas ({pct(p.returnRatePercent)})
-                    {p.claims ? ` · ${p.claims} ${p.claims > 1 ? "reclamações" : "reclamação"}` : ""}
-                  </span>
-                  {p.realProfitPerUnit != null && p.apparentProfitPerUnit != null ? (
-                    <span className="returns-profit">
-                      Lucro por venda: <s>{money.format(p.apparentProfitPerUnit)}</s> → <b>{money.format(p.realProfitPerUnit)}</b>
-                      {drop != null && drop >= 0.01 ? <small> (−{money.format(drop)} por venda, por causa das devoluções)</small> : null}
-                    </span>
-                  ) : (
-                    <span className="returns-profit returns-muted">Cadastre o custo para ver o lucro de verdade.</span>
-                  )}
-                  {p.shippingLost > 0 ? <span className="returns-muted">Frete perdido: {money.format(p.shippingLost)}</span> : null}
-                  <span className="returns-tip">
-                    {p.returnRatePercent >= 10
-                      ? "Devolução alta: veja em Melhorar anúncio o que os compradores reclamam e confira se a foto e a descrição prometem o que chega."
-                      : "Acompanhe: se subir, veja as reclamações em Melhorar anúncio."}
-                  </span>
-                  <a className="returns-link" href={`/melhorar-anuncio?item=${p.mlItemId}`}>Ver o que reclamam →</a>
-                </li>
-              );
-            })}
-          </ul>
         </>
       )}
     </section>

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getBillingDetails, getBillingPeriods, getBillingSummary, MlApiError } from "@/lib/mercado-livre";
 import { pilotSession } from "@/lib/pilot/actions";
-import { checkBilling, type BillingEntry } from "@/lib/billing-check";
+import { checkBilling, groupBillingLines, type BillingEntry } from "@/lib/billing-check";
 
 export const dynamic = "force-dynamic";
 
@@ -59,10 +59,12 @@ export async function GET(request: Request) {
         profit: o.profit == null ? null : Number(o.profit),
       })),
     );
-    const lines = [
-      ...(summary.bill_includes?.charges ?? []).map((c) => ({ label: String(c.label ?? c.type ?? "Cobrança"), amount: Number(c.amount ?? 0) })),
-      ...(summary.bill_includes?.bonuses ?? []).map((c) => ({ label: String(c.label ?? c.type ?? "Bonificação"), amount: -Math.abs(Number(c.amount ?? 0)) })),
-    ].filter((l) => Number.isFinite(l.amount) && l.amount !== 0);
+    const groups = groupBillingLines(
+      [
+        ...(summary.bill_includes?.charges ?? []).map((c) => ({ label: String(c.label ?? ""), type: String(c.type ?? ""), amount: Number(c.amount ?? 0) })),
+        ...(summary.bill_includes?.bonuses ?? []).map((c) => ({ label: String(c.label ?? ""), type: String(c.type ?? ""), amount: -Math.abs(Number(c.amount ?? 0)) })),
+      ].filter((l) => Number.isFinite(l.amount) && l.amount !== 0),
+    );
     return NextResponse.json(
       {
         key,
@@ -70,7 +72,7 @@ export async function GET(request: Request) {
         dateFrom: chosen.period?.date_from ?? summary.period?.date_from ?? null,
         dateTo: chosen.period?.date_to ?? summary.period?.date_to ?? null,
         total: Number(summary.bill_includes?.total_amount ?? chosen.amount ?? 0),
-        lines: lines.sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)),
+        groups,
         periods: periods.map((p) => ({ key: p.key, status: String(p.period_status ?? "").toUpperCase() })),
         check,
       },

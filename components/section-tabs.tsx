@@ -15,6 +15,7 @@ export const SECTION_TABS = {
   ],
   compras: [
     { href: "/reposicao", label: "Reposição" },
+    { href: "/estoque", label: "Dinheiro no estoque" },
     { href: "/produtos", label: "Custos dos produtos" },
     { href: "/fornecedores", label: "Fornecedores" },
   ],

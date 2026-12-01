@@ -65,3 +65,17 @@
 .voice-themes header span { font-size: 12px; font-weight: 650; color: var(--ink-500); }
 .voice-fix { margin: 0; color: var(--ink-900); font-weight: 550; }
 .voice-examples { margin: 0; padding-left: 16px; color: var(--ink-500); font-size: 13px; display: grid; gap: 2px; }
+
+/* Devoluções e reclamações (Vendas e lucro) */
+.returns { display: grid; gap: 10px; margin-top: 16px; }
+.returns h2 { margin: 0; font-size: 18px; }
+.returns-muted { margin: 0; color: var(--ink-500); font-size: 13px; }
+.returns-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 10px; }
+.returns-list > li { display: grid; gap: 6px; padding: 14px; border-radius: 12px; border: 1px solid var(--line); border-left: 3px solid var(--brand); background: var(--surface); min-width: 0; }
+.returns-list > li.is-warn { border-left-color: #f59e0b; }
+.returns-list > li.is-risk { border-left-color: #e5484d; }
+.returns-title { font-size: 14px; overflow-wrap: anywhere; }
+.returns-stats, .returns-profit { font-size: 13px; }
+.returns-profit s { color: var(--ink-500); }
+.returns-tip { font-size: 12.5px; color: var(--ink-700, inherit); }
+.returns-link { font-size: 13px; font-weight: 700; color: var(--brand); text-decoration: none; }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { formatCnpj, isValidCnpj } from "@/lib/sourcing/cnpj";
 
 type Supplier = {
   id: string;
@@ -318,6 +319,45 @@ function SupplierForm({
   };
   const tri = (v: boolean | null | undefined) => (v === true ? "sim" : v === false ? "nao" : "");
 
+  // Digitou um CNPJ válido ou um CEP completo: o Radar busca sozinho, sem botão.
+  const lastCnpj = useRef((initial.cnpj ?? "").replace(/\D/g, ""));
+  const lastCep = useRef((initial.zipCode ?? "").replace(/\D/g, ""));
+  const [cepNote, setCepNote] = useState("");
+  const cnpjDigits = (form.cnpj ?? "").replace(/\D/g, "");
+  const cepDigits = (form.zipCode ?? "").replace(/\D/g, "");
+  useEffect(() => {
+    if (cnpjDigits.length !== 14 || cnpjDigits === lastCnpj.current || !isValidCnpj(cnpjDigits)) return;
+    lastCnpj.current = cnpjDigits;
+    void fillFromCnpj();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cnpjDigits]);
+  useEffect(() => {
+    if (cepDigits.length !== 8 || cepDigits === lastCep.current) return;
+    lastCep.current = cepDigits;
+    void fillFromCep(cepDigits);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cepDigits]);
+
+  async function fillFromCep(cep: string) {
+    setCepNote("Buscando endereço…");
+    try {
+      const r = await api<{ address: { cep: string; street: string | null; district: string | null; city: string | null; state: string | null } }>(`/api/sourcing/cep?cep=${cep}`);
+      const a = r.address;
+      const line = [a.street, a.district].filter(Boolean).join(", ");
+      // CEP novo troca rua, cidade e UF; o número e o complemento você completa.
+      setForm((f) => ({
+        ...f,
+        zipCode: a.cep,
+        address: line || f.address,
+        city: a.city ?? f.city,
+        state: a.state ?? f.state,
+      }));
+      setCepNote(line ? "Endereço preenchido pelo CEP. Complete com o número." : "CEP encontrado. Complete a rua e o número.");
+    } catch (e) {
+      setCepNote(e instanceof Error ? e.message : "Não encontrei esse CEP.");
+    }
+  }
+
   async function fillFromCnpj() {
     setBusy("cnpj");
     setError("");
@@ -325,6 +365,7 @@ function SupplierForm({
       const r = await api<{ check: CnpjCheck }>(`/api/sourcing/cnpj?cnpj=${encodeURIComponent(form.cnpj ?? "")}`);
       const c = r.check;
       setCheck(c);
+      if (c.zipCode) lastCep.current = c.zipCode.replace(/\D/g, "");
       // Só preenche o que está vazio: o que você digitou vale mais.
       setForm((f) => ({
         ...f,
@@ -396,17 +437,31 @@ function SupplierForm({
     <form className="clean-panel supplier-form" onSubmit={save}>
       <header>
         <h2>{form.id ? `Editar ${initial.name}` : "Novo fornecedor"}</h2>
-        <p>Comece pelo CNPJ: o Radar busca na Receita e preenche o que estiver vazio.</p>
+        <p>Digite o CNPJ e o resto se preenche sozinho. Sem CNPJ? Digite o CEP e o endereço aparece.</p>
       </header>
 
       <div className="supplier-form-cnpj">
         <label>
           <span>CNPJ</span>
-          <input value={form.cnpj ?? ""} onChange={set("cnpj")} inputMode="numeric" placeholder="00.000.000/0000-00" />
+          <input
+            value={form.cnpj ?? ""}
+            onChange={(e) => {
+              const d = e.target.value.replace(/\D/g, "").slice(0, 14);
+              setForm((f) => ({ ...f, cnpj: d.length === 14 ? formatCnpj(d) : d }));
+            }}
+            inputMode="numeric"
+            placeholder="Digite só os números"
+            aria-describedby="cnpj-help"
+          />
         </label>
-        <button type="button" className="vr-btn vr-btn--ghost" disabled={busy !== "" || (form.cnpj ?? "").replace(/\D/g, "").length !== 14} onClick={() => void fillFromCnpj()}>
-          {busy === "cnpj" ? "Buscando..." : "Buscar dados do CNPJ"}
+        <button type="button" className="vr-btn vr-btn--ghost" disabled={busy !== "" || cnpjDigits.length !== 14} onClick={() => void fillFromCnpj()}>
+          {busy === "cnpj" ? "Buscando na Receita…" : "Buscar de novo"}
         </button>
+        <small id="cnpj-help" className="supplier-help">
+          {cnpjDigits.length === 14 && !isValidCnpj(cnpjDigits)
+            ? "Esse CNPJ tem algum número errado. Confira os 14 dígitos."
+            : "Ao completar os 14 números, o Radar busca na Receita e preenche nome, telefone, e-mail e endereço."}
+        </small>
         {check && (
           <p className={`supplier-check ${check.status === "ATIVA" ? "is-ok" : "is-bad"}`}>
             {check.legalName ?? "Razão social não informada"} · situação {check.statusLabel ?? check.status}
@@ -434,8 +489,21 @@ function SupplierForm({
       <fieldset>
         <legend>Endereço</legend>
         <div className="supplier-form-grid">
-          <label className="span-2"><span>Endereço</span><input value={form.address ?? ""} onChange={set("address")} maxLength={300} /></label>
-          <label><span>CEP</span><input value={form.zipCode ?? ""} onChange={set("zipCode")} maxLength={10} /></label>
+          <label>
+            <span>CEP</span>
+            <input
+              value={form.zipCode ?? ""}
+              onChange={(e) => {
+                const d = e.target.value.replace(/\D/g, "").slice(0, 8);
+                setForm((f) => ({ ...f, zipCode: d.length > 5 ? d.slice(0, 5) + "-" + d.slice(5) : d }));
+              }}
+              inputMode="numeric"
+              placeholder="00000-000"
+              maxLength={9}
+            />
+            {cepNote && <small className="supplier-help">{cepNote}</small>}
+          </label>
+          <label className="span-2"><span>Endereço</span><input value={form.address ?? ""} onChange={set("address")} maxLength={300} placeholder="Rua, número, bairro" /></label>
           <label><span>Cidade</span><input value={form.city ?? ""} onChange={set("city")} maxLength={80} /></label>
           <label><span>UF</span><input value={form.state ?? ""} onChange={set("state")} maxLength={2} /></label>
         </div>

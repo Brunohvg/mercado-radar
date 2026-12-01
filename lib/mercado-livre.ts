@@ -2151,3 +2151,63 @@ export async function getItemDailyVisits(input: { accessToken: string; itemId: s
   if (!days.length) throw new Error("A API não retornou visitas por dia.");
   return days;
 }
+
+// Faturamento do Mercado Livre (só leitura). Precisa da permissão de faturas na aplicação.
+export type MlBillingPeriod = {
+  key?: string;
+  amount?: number;
+  period?: { date_from?: string; date_to?: string };
+  period_status?: string;
+};
+
+export async function getBillingPeriods(input: { accessToken: string; limit?: number }) {
+  const params = new URLSearchParams({ group: "ML", document_type: "BILL", offset: "0", limit: String(input.limit ?? 3) });
+  return jsonFetch<{ results?: MlBillingPeriod[] }>(`${API}/billing/integration/monthly/periods?${params}`, {
+    headers: { Authorization: `Bearer ${input.accessToken}` },
+  });
+}
+
+export type MlBillingSummary = {
+  period?: { date_from?: string; date_to?: string; key?: string };
+  bill_includes?: {
+    total_amount?: number;
+    charges?: Array<{ label?: string; amount?: number; type?: string }>;
+    bonuses?: Array<{ label?: string; amount?: number; type?: string }>;
+  };
+};
+
+export async function getBillingSummary(input: { accessToken: string; key: string }) {
+  const params = new URLSearchParams({ group: "ML", document_type: "BILL" });
+  return jsonFetch<MlBillingSummary>(`${API}/billing/integration/periods/key/${encodeURIComponent(input.key)}/summary/details?${params}`, {
+    headers: { Authorization: `Bearer ${input.accessToken}` },
+  });
+}
+
+export type MlBillingDetail = {
+  charge_info?: { detail_amount?: number; detail_type?: string; detail_sub_type?: string; transaction_detail?: string };
+  sales_info?: Array<{ order_id?: number | string }>;
+  items_info?: Array<{ order_id?: number | string }>;
+  order_id?: number | string;
+  details?: MlBillingDetail[];
+};
+
+/** Lançamentos da fatura, página a página (até maxPages × 1000). */
+export async function getBillingDetails(input: { accessToken: string; key: string; maxPages?: number }) {
+  const out: MlBillingDetail[] = [];
+  let fromId = 0;
+  for (let page = 0; page < (input.maxPages ?? 10); page += 1) {
+    const params = new URLSearchParams({ document_type: "BILL", limit: "1000", from_id: String(fromId), sort_by: "ID", order_by: "ASC" });
+    const body = await jsonFetch<{ results?: MlBillingDetail[]; last_id?: number }>(
+      `${API}/billing/integration/periods/key/${encodeURIComponent(input.key)}/group/ML/details?${params}`,
+      { headers: { Authorization: `Bearer ${input.accessToken}` } },
+    );
+    const batch = body.results ?? [];
+    for (const r of batch) {
+      if (r.charge_info) out.push(r);
+      for (const d of r.details ?? []) if (d.charge_info) out.push({ ...d, sales_info: d.sales_info ?? r.sales_info, items_info: d.items_info ?? r.items_info, order_id: d.order_id ?? r.order_id });
+    }
+    if (batch.length < 1000 || typeof body.last_id !== "number") break;
+    fromId = body.last_id;
+  }
+  return out;
+}

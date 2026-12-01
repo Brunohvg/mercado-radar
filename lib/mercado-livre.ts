@@ -1843,14 +1843,20 @@ export async function updateProductAdsCampaign(input: {
   campaignId: string;
   body: { budget?: number; status?: "active" | "paused" };
 }) {
-  return jsonFetch<Record<string, unknown>>(
-    `${API}/advertising/${input.siteId}/product_ads/campaigns/${encodeURIComponent(input.campaignId)}`,
-    {
-      method: "PUT",
-      headers: { Authorization: `Bearer ${input.accessToken}`, "api-version": "2", "content-type": "application/json" },
-      body: JSON.stringify(input.body),
-    },
-  );
+  const init = {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${input.accessToken}`, "api-version": "2", "content-type": "application/json" },
+    body: JSON.stringify(input.body),
+  };
+  const id = encodeURIComponent(input.campaignId);
+  // Rota documentada (Global Selling) tem o prefixo /marketplace. Se ela não existir
+  // para a conta (404, nada foi alterado), tenta a rota sem prefixo.
+  try {
+    return await jsonFetch<Record<string, unknown>>(`${API}/marketplace/advertising/${input.siteId}/product_ads/campaigns/${id}`, init);
+  } catch (error) {
+    if (!(error instanceof MlApiError) || error.status !== 404) throw error;
+    return jsonFetch<Record<string, unknown>>(`${API}/advertising/${input.siteId}/product_ads/campaigns/${id}`, init);
+  }
 }
 
 /* ---------- Sinais públicos do anúncio (Radar 2.0) ----------

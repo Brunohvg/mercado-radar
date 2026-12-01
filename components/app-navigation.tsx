@@ -38,6 +38,7 @@ type MenuGroup = { label: string | null; items: MenuItem[] };
 const menuGroups: MenuGroup[] = [
   { label: null, items: [{ href: "/", label: "Início", icon: "dashboard" }] },
   { label: "Minha loja", items: [
+    { href: "/pedidos", label: "Acompanhar vendas", icon: "monitoring" },
     { href: "/vendas", label: "Vendas e lucro", icon: "sales" },
     { href: "/anuncios", label: "Anúncios", icon: "listings", also: ["/melhorar-anuncio", "/promocoes", "/assistente-anuncios"] },
     { href: "/publicidade", label: "Publicidade", icon: "market" },
@@ -56,6 +57,7 @@ const mainItems: MenuItem[] = menuGroups.flatMap((g) => g.items);
 // Nome de cada tela no caminho do topo (o mesmo do menu, mais as abas internas).
 const pageNames: Record<string, string> = {
   "/": "Hoje na sua loja",
+  "/pedidos": "Acompanhar vendas",
   "/vendas": "Vendas e lucro",
   "/anuncios": "Anúncios",
   "/melhorar-anuncio": "Melhorar anúncio",

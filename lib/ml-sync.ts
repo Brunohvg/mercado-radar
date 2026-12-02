@@ -1,3 +1,4 @@
+import { apiSold } from "@/lib/competitor-sales-velocity";
 import { hasRefund, allocateCents } from "@/lib/sales-economics";
 import { recalculateOrder } from "@/lib/recalculate-order";
 import { prisma } from "@/lib/prisma";
@@ -24,6 +25,37 @@ function toDate(value: unknown) {
   if (typeof value !== "string" || !value) return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * Confere no Mercado Livre os anúncios guardados que saíram da lista do vendedor.
+ * Se o anúncio ainda existe e não está encerrado, atualiza o status real; se foi
+ * apagado ou encerrado (ou não volta mais), marca como encerrado. Nada é apagado
+ * do banco: vendas antigas continuam ligadas ao anúncio.
+ */
+async function reconcileUnlisted(accessToken: string, sellerUserId: string, listedIds: string[]) {
+  const stale = await prisma.mercadoLivreProduct.findMany({
+    where: { sellerUserId, status: { not: "closed" }, mlItemId: { notIn: listedIds } },
+    select: { mlItemId: true },
+  });
+  if (!stale.length) return 0;
+  let closed = 0;
+  for (let i = 0; i < stale.length; i += 50) {
+    const chunk = stale.slice(i, i + 50).map((s) => s.mlItemId);
+    const found = new Map((await getItemsBulk({ accessToken, itemIds: chunk })).map((d) => [d.id, d]));
+    for (const id of chunk) {
+      const detail = found.get(id);
+      const sub = (detail?.raw as { sub_status?: unknown } | undefined)?.sub_status;
+      const deleted = Array.isArray(sub) && sub.includes("deleted");
+      if (detail && detail.status !== "closed" && !deleted) {
+        await prisma.mercadoLivreProduct.update({ where: { mlItemId: id }, data: { status: detail.status, lastSyncedAt: new Date() } });
+        continue;
+      }
+      await prisma.mercadoLivreProduct.update({ where: { mlItemId: id }, data: { status: "closed", availableQuantity: 0, lastSyncedAt: new Date() } });
+      closed += 1;
+    }
+  }
+  return closed;
 }
 
 export async function syncMercadoLivreProducts(accountId?: string) {
@@ -89,7 +121,7 @@ export async function syncMercadoLivreProducts(accountId?: string) {
             listingCreatedAt: item.dateCreated ? new Date(item.dateCreated) : null,
             currentPrice: price,
             availableQuantity: item.availableQuantity,
-            soldQuantity: item.soldQuantity,
+            soldQuantity: apiSold(item.raw) ?? undefined,
             visitsTotal: visits[item.id] ?? null,
             permalink: item.permalink,
             thumbnail: item.thumbnail,
@@ -130,7 +162,7 @@ export async function syncMercadoLivreProducts(accountId?: string) {
           id: item.id,
           title: item.title,
           price: prices[item.id] ?? (item.currentPrice > 0 ? item.currentPrice : null),
-          soldQuantity: item.soldQuantity,
+          soldQuantity: apiSold(item.raw),
           visitsTotal: visits[item.id] ?? null,
           dateCreated: item.dateCreated,
           permalink: item.permalink,
@@ -146,6 +178,10 @@ export async function syncMercadoLivreProducts(accountId?: string) {
       });
     }
 
+    // Anúncios que o Mercado Livre não lista mais (apagados ou encerrados) não podem
+    // continuar aparecendo como ativos. Só reconcilia com a lista completa em mãos.
+    const removed = ids.length >= total ? await reconcileUnlisted(session.accessToken, sellerUserId, ids) : 0;
+
     await prisma.syncRun.update({
       where: { id: syncRun.id },
       data: {
@@ -153,11 +189,11 @@ export async function syncMercadoLivreProducts(accountId?: string) {
         finishedAt: new Date(),
         itemsRead: ids.length,
         itemsSaved: saved,
-        metadata: { total, truncated: ids.length < total },
+        metadata: { total, truncated: ids.length < total, removed },
       },
     });
 
-    return { itemsRead: ids.length, itemsSaved: saved, total, truncated: ids.length < total };
+    return { itemsRead: ids.length, itemsSaved: saved, total, truncated: ids.length < total, removed };
   } catch (error) {
     await prisma.syncRun.update({
       where: { id: syncRun.id },
@@ -463,7 +499,7 @@ export async function syncMercadoLivreOrders(days = 30, accountId?: string) {
         itemsSaved: saved,
         // o Radar só trata vendas por anúncio como "oficiais" se a janela
         // tiver 30+ dias e nenhum pedido tiver ficado de fora
-        metadata: { days, total, truncated: orders.length < total },
+        metadata: { sellerUserId, days, total, truncated: orders.length < total },
       },
     });
 

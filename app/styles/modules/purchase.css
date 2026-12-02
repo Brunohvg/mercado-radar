@@ -16,9 +16,91 @@
 .po-page .po-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .po-page .po-table td strong { display: block; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .po-page .po-table td small { color: var(--ink-500); font-size: var(--fs-12, 12px); }
+.po-page .po-table td small.po-eligible { display: block; color: var(--success-ink, #087443); }
+.po-page .po-table td small.po-ineligible { display: block; max-width: 420px; color: var(--warn-ink); }
 .po-page .po-table input { font: inherit; width: 72px; text-align: right; padding: 5px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); }
 .po-page .po-warn { margin: 0; padding: 8px 12px; border-radius: var(--r-sm); background: var(--warn-tint); color: var(--warn-ink); font-size: var(--fs-13, 13px); }
 .po-page .po-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .po-page .po-preview summary { cursor: pointer; color: var(--brand, #1263ff); font-size: var(--fs-13, 13px); }
 .po-page .po-preview pre { white-space: pre-wrap; font: inherit; font-size: var(--fs-13, 13px); background: var(--surface-2, #f6f8fb); padding: 10px 12px; border-radius: var(--r-sm); margin: 6px 0 0; }
 @media (max-width: 640px) { .po-page .po-card-head { flex-direction: column; } .po-page .po-total { justify-items: start; text-align: left; } }
+
+.po-page details.po-card { display: block; }
+.po-card > summary { list-style: none; cursor: pointer; align-items: center; }
+.po-card > summary::-webkit-details-marker { display: none; }
+.po-card > summary::after { content: "+"; font-size: var(--fs-22); color: var(--brand); }
+.po-card[open] > summary::after { content: "−"; }
+.po-card[open] > summary { border-bottom: 1px solid var(--line); padding-bottom: var(--s-3); }
+.po-card[open] > :not(summary) { margin-top: var(--s-3); }
+.po-card-head .po-total { margin-left: auto; }
+.po-supplier-name, .po-readiness { display: block; }
+.po-supplier-name { font-size: var(--fs-18); }
+.po-readiness { font-size: var(--fs-13); color: var(--ink-700); margin: .3em 0; }
+@media (max-width: 640px) {
+  .po-page .po-card-head { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: var(--s-2); }
+  .po-card-head .po-total { grid-row: 2; margin-left: 0; }
+  .po-card > summary::after { grid-column: 2; grid-row: 1; }
+}
+
+.po-page .po-table .po-focused { background: var(--brand-tint); }
+
+/* Dinheiro no estoque */
+.stock-page { display: grid; gap: 18px; max-width: 1320px; margin-inline: auto; }
+.stock-page .rc-panel { padding: 22px 24px; }
+.rc-kpi.is-warn { background: var(--warn-tint); border-color: var(--warn-line); }
+.rc-kpi.is-warn strong { color: var(--warn); }
+.rc-kpi small a { color: var(--brand); font-weight: 700; }
+.stock-kpis .rc-kpi { background: var(--surface); }
+.stock-kpis .rc-kpi.is-risk { background: var(--risk-tint); }
+.stock-kpis .rc-kpi.is-warn { background: var(--warn-tint); }
+.abc-bar { display: flex; height: 34px; border-radius: 10px; overflow: hidden; gap: 2px; }
+.abc-bar i { display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 12px; font-weight: 800; color: #fff; white-space: nowrap; overflow: hidden; }
+.abc-A { background: var(--brand); color: #fff; }
+.abc-B { background: var(--signal); color: #04323a; }
+.abc-C { background: var(--ink-300); color: var(--ink-900); }
+.abc-bar i.abc-B { color: #04323a; }
+.abc-bar i.abc-C { color: var(--ink-900); }
+.abc-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.abc-card { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-md, 12px); border-top: 3px solid var(--brand); }
+.abc-card-B { border-top-color: var(--signal); }
+.abc-card-C { border-top-color: var(--ink-300); }
+.abc-card-head { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 800; color: var(--ink-900); }
+.abc-card-head em { margin-left: auto; font-style: normal; font-size: 12px; font-weight: 600; color: var(--ink-400); }
+.abc-card strong { font-family: var(--font-num); font-size: 20px; color: var(--ink-900); }
+.abc-card p { margin: 0; color: var(--ink-500); font-size: 12.5px; line-height: 1.5; }
+.abc-badge { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; font-size: 12px; font-weight: 800; }
+.stock-product { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.stock-product img, .stock-thumb { flex: none; width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: var(--surface-3); border: 1px solid var(--line); }
+.stock-product > div { min-width: 0; }
+.stock-table .rc-product { max-width: 340px; }
+.stock-action { min-width: 240px; max-width: 340px; font-size: 12.5px; color: var(--ink-700); line-height: 1.45; }
+.stock-action > div { display: grid; gap: 4px; }
+.stock-links { display: flex; gap: 12px; }
+.stock-links a { color: var(--brand); font-weight: 800; text-decoration: none; }
+.stock-table td > div { display: grid; gap: 2px; justify-items: start; }
+.stock-table td.num > div { justify-items: end; }
+.stock-page .rc-tabs i { color: var(--ink-400); }
+.stock-page .rc-tabs button[aria-pressed="true"] i { color: #cfe0ff; }
+@media (max-width: 980px) {
+  .abc-cards { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .stock-page .rc-panel { padding: 16px 14px; }
+  .stock-page .rc-tabs { flex-wrap: wrap; border-radius: 14px; }
+  .stock-action, .stock-table .rc-product { min-width: 0; max-width: none; }
+  .stock-table td > div, .stock-table td.num > div { justify-items: end; text-align: right; }
+  .stock-table td.stock-action > div { justify-items: start; text-align: left; }
+  main table.is-labeled td.stock-action { display: block; }
+  main table.is-labeled td.stock-action::before { display: block; margin-bottom: 4px; }
+}
+.stock-table td > div.stock-product { display: flex; }
+.stock-table .rc-product strong { max-width: 260px; }
+.stock-page .abc-bar { margin-top: 2px; }
+@media (max-width: 720px) { .stock-table .rc-product strong { max-width: none; } }
+.stock-action { min-width: 200px; max-width: 300px; }
+.stock-table .rc-product strong { max-width: 220px; }
+.stock-table th, .stock-table td { padding-left: 12px; padding-right: 12px; }
+@media (max-width: 720px) {
+  .stock-table td.rc-product div, .stock-table td.rc-product { text-align: left !important; justify-items: start !important; }
+  .stock-table .rc-product strong { max-width: none; }
+}

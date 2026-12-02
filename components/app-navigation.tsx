@@ -32,41 +32,70 @@ type MenuItem = {
   also?: string[];
 };
 
-// Menu por tarefa: vender, comprar e acompanhar o mercado. Cada item abre uma
-// tela com abas para as telas irmãs; nenhuma rota foi removida.
+// Navegação acompanha o caminho do vendedor: descobrir → cotar → calcular → operar.
+// As rotas antigas continuam acessíveis por abas e ferramentas complementares.
 type MenuGroup = { label: string | null; items: MenuItem[] };
 const menuGroups: MenuGroup[] = [
-  { label: null, items: [{ href: "/", label: "Início", icon: "dashboard", also: ["/onboarding"] }] },
-  {
-    label: "Vender",
-    items: [
-      { href: "/vendas", label: "Vendas e lucro", icon: "sales" },
-      { href: "/anuncios", label: "Anúncios", icon: "listings", also: ["/melhorar-anuncio", "/promocoes", "/publicidade"] },
-    ],
-  },
-  {
-    label: "Comprar",
-    items: [
-      { href: "/reposicao", label: "Estoque e compras", icon: "products", also: ["/produtos", "/fornecedores"] },
-      { href: "/onde-comprar", label: "Onde comprar", icon: "suppliers" },
-    ],
-  },
-  {
-    label: "Mercado",
-    items: [
-      { href: "/monitoramento", label: "Concorrência", icon: "monitoring", also: ["/mercado", "/oportunidades"] },
-    ],
-  },
+  { label: null, items: [{ href: "/", label: "Início", icon: "dashboard" }] },
+  { label: "Minha loja", items: [
+    { href: "/pedidos", label: "Acompanhar vendas", icon: "monitoring" },
+    { href: "/vendas", label: "Vendas e lucro", icon: "sales" },
+    { href: "/anuncios", label: "Anúncios", icon: "listings", also: ["/melhorar-anuncio", "/promocoes", "/assistente-anuncios"] },
+    { href: "/publicidade", label: "Publicidade", icon: "market" },
+    { href: "/reposicao", label: "Reposição", icon: "products", also: ["/estoque"] },
+    { href: "/produtos", label: "Custos e fornecedores", icon: "suppliers", also: ["/fornecedores"] },
+  ] },
+  { label: "Pesquisar", items: [
+    { href: "/oportunidades", label: "Oportunidades", icon: "market", also: ["/mercado", "/monitoramento"] },
+    { href: "/onde-comprar", label: "Onde comprar", icon: "suppliers" },
+    { href: "/analisar", label: "Calcular lucro", icon: "analysis" },
+  ] },
   { label: null, items: [{ href: "/configuracoes", label: "Configurações", icon: "integrations", also: ["/integracoes", "/extensao"] }] },
 ];
 const mainItems: MenuItem[] = menuGroups.flatMap((g) => g.items);
 
+// Nome de cada tela no caminho do topo (o mesmo do menu, mais as abas internas).
+const pageNames: Record<string, string> = {
+  "/": "Hoje na sua loja",
+  "/pedidos": "Acompanhar vendas",
+  "/vendas": "Vendas e lucro",
+  "/anuncios": "Anúncios",
+  "/melhorar-anuncio": "Melhorar anúncio",
+  "/promocoes": "Promoções",
+  "/assistente-anuncios": "Criar anúncio",
+  "/publicidade": "Publicidade",
+  "/reposicao": "Reposição",
+  "/estoque": "Dinheiro no estoque",
+  "/produtos": "Custos dos produtos",
+  "/fornecedores": "Fornecedores",
+  "/oportunidades": "Oportunidades",
+  "/mercado": "Preços do mercado",
+  "/monitoramento": "Monitoramento",
+  "/onde-comprar": "Onde comprar",
+  "/analisar": "Calcular lucro",
+  "/configuracoes": "Configurações",
+  "/integracoes": "Integrações",
+  "/extensao": "Extensão",
+  "/ean": "Códigos EAN",
+  "/historico": "Histórico de análises",
+  "/onboarding": "Primeiros passos",
+  "/concorrentes": "Concorrentes",
+  "/kits": "Simulador de kits",
+};
+function pageName(pathname: string) {
+  if (pageNames[pathname]) return pageNames[pathname];
+  const base = "/" + (pathname.split("/")[1] ?? "");
+  return pageNames[base] ?? "Vidalys Radar";
+}
+const groupOf = (pathname: string) =>
+  menuGroups.find((g) => g.items.some((i) => pathname === i.href || (i.href !== "/" && pathname.startsWith(i.href)) || (i.also ?? []).some((a) => pathname.startsWith(a))))?.label ?? null;
+
 const moreItems: MenuItem[] = [
-  { href: "/analisar", label: "Calculadora de lucro", icon: "analysis" },
-  { href: "/assistente-anuncios", label: "Criar anúncio", icon: "listings" },
-  { href: "/ean", label: "EAN em lote", icon: "ean" },
+  { href: "/ean", label: "Consultar códigos EAN", icon: "products" },
   { href: "/historico", label: "Histórico de análises", icon: "history" },
   { href: "/onboarding", label: "Primeiros passos", icon: "steps" },
+  { href: "/concorrentes", label: "Comparar concorrentes", icon: "market" },
+  { href: "/kits", label: "Simulador de kits", icon: "products" },
 ];
 
 function MenuIcon({ name }: { name: IconName }) {
@@ -227,6 +256,7 @@ export function AppNavigation() {
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+
   const [intelligenceEnabled, setIntelligenceEnabled] = useState(false);
   const [account, setAccount] = useState<{
     loaded: boolean;
@@ -272,8 +302,15 @@ export function AppNavigation() {
     const old = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const close = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    const desktop = window.matchMedia("(min-width: 961px)");
+    const closeOnDesktop = () => { if (desktop.matches) setOpen(false); };
+    desktop.addEventListener("change", closeOnDesktop);
     window.addEventListener("keydown", close);
-    return () => { document.body.style.overflow = old; window.removeEventListener("keydown", close); };
+    return () => {
+      document.body.style.overflow = old;
+      desktop.removeEventListener("change", closeOnDesktop);
+      window.removeEventListener("keydown", close);
+    };
   }, [open]);
 
   async function signOut() {
@@ -290,8 +327,7 @@ export function AppNavigation() {
   }
 
   function isActive(href: string) {
-    if (href === "/") return pathname === "/";
-    return pathname === href || pathname.startsWith(href + "/");
+    return pathname === href || (href !== "/" && pathname.startsWith(href + "/"));
   }
 
   function isMainActive(item: MenuItem) {
@@ -306,7 +342,7 @@ export function AppNavigation() {
         key={item.href}
         onClick={() => setOpen(false)}
         title={collapsed ? item.label : undefined}
-        aria-current={active ? "page" : undefined}
+        aria-current={active ? (pathname === item.href ? "page" : "location") : undefined}
       >
         <span className="nav-item-icon">
           <MenuIcon name={item.icon} />
@@ -335,7 +371,7 @@ export function AppNavigation() {
         </button>
         <Link className="mobile-topbar-brand" href="/">
           <img src="/brand/mark.svg" alt="" aria-hidden="true" />
-          <span>Vidalys <b>Radar</b></span>
+          <span>vidalys <b>radar</b></span>
         </Link>
       </div>
 
@@ -362,8 +398,8 @@ export function AppNavigation() {
               <img src="/brand/mark.svg" alt="" aria-hidden="true" />
             </span>
             <div className="brand-copy">
-              <strong>Vidalys Radar</strong>
-              <small>Inteligência para revender</small>
+              <strong>vidalys <b>radar</b></strong>
+
             </div>
           </Link>
 
@@ -377,7 +413,7 @@ export function AppNavigation() {
           </button>
         </div>
 
-        {!collapsed && <ProductSearch onNavigate={() => setOpen(false)} />}
+        {(!collapsed || open) && <ProductSearch onNavigate={() => setOpen(false)} />}
 
         <nav className="sidebar-nav" aria-label="Navegação principal">
           {menuGroups.map((group, index) => (
@@ -389,12 +425,9 @@ export function AppNavigation() {
             </div>
           ))}
           <details className="nav-group nav-more" open={moreOpen} onToggle={(event) => setMoreOpen((event.target as HTMLDetailsElement).open)}>
-            <summary className="nav-group-label">Mais ferramentas</summary>
+          <summary className="nav-group-label" aria-label="Mais ferramentas" title="Mais ferramentas"><span>Mais ferramentas</span></summary>
             <div className="nav-group-items">
-              {[...moreItems, ...(intelligenceEnabled ? [
-                { href: "/concorrentes", label: "Concorrentes", icon: "market" as const },
-                { href: "/kits", label: "Simulador de kits", icon: "products" as const },
-              ] : [])].map((item) => renderItem(item, isActive(item.href)))}
+              {[...moreItems.filter((item) => item.href !== "/concorrentes" && item.href !== "/kits"), ...(intelligenceEnabled ? moreItems.filter((item) => item.href === "/concorrentes" || item.href === "/kits") : [])].map((item) => renderItem(item, isActive(item.href)))}
             </div>
           </details>
         </nav>
@@ -435,6 +468,22 @@ export function AppNavigation() {
         </button>
 
       </aside>
+
+      <header className="app-topbar">
+        <div className="app-crumbs">
+          <span>{groupOf(pathname) ?? "Vidalys Radar"}</span>
+          <i>/</i>
+          <b>{pageName(pathname)}</b>
+        </div>
+        <div className="app-topbar-right">
+          {account.loaded && (account.connected
+            ? <span className="app-status-pill">Mercado Livre conectado</span>
+            : <Link className="app-status-pill is-offline" href="/integracoes">Conectar Mercado Livre</Link>)}
+          <span className="app-avatar" title={account.nickname ?? undefined}>
+            {(account.nickname?.trim()[0] || "V").toUpperCase()}
+          </span>
+        </div>
+      </header>
     </>
   );
 }

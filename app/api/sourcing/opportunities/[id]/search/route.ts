@@ -37,6 +37,19 @@ export async function POST(_request: Request, { params }: Params) {
         search: { ...fallback, status: "INDISPONIVEL", message: "Informe o nome do produto em Custos da venda para buscar fornecedores." },
       }, noStore);
     }
+    const quotes = await prisma.sourcingQuote.findMany({
+      where: { workspaceId: user.workspaceId, supplier: {workspaceId: user.workspaceId},
+        exactMatch: true, source: { in: ["COTACAO_RECEBIDA", "PRECO_PUBLICADO"] },
+        opportunity: { workspaceId: user.workspaceId, OR: [
+          { title: { equals: opportunity.title, mode: "insensitive" } },
+          ...(identity.gtinValid && identity.gtin ? [{gtin: identity.gtin}] : []),
+          ...(opportunity.mlItemId ? [{mlItemId: opportunity.mlItemId}] : []),
+        ] },
+      },
+      orderBy: {quotedAt:"desc"}, take: 12,
+      select: {id:true, supplier:{select:{name:true}}, opportunityId:true, quotedAt:true, unitPrice:true, validUntil:true},
+    });
+    const previousQuotes = quotes.map(q => ({ id:q.id, name:q.supplier.name, unitPrice:Number(q.unitPrice), at:q.quotedAt, study:q.opportunityId, validUntil:q.validUntil }));
     const key = process.env.BRAVE_SEARCH_API_KEY?.trim();
     const useAi = aiSupplierSearchEnabled();
     if (key || useAi) {
@@ -45,7 +58,7 @@ export async function POST(_request: Request, { params }: Params) {
       } catch (error) {
         if (!(error instanceof Error) || !("code" in error) || error.code !== "QUOTA") throw error;
         const fallback = await searchSuppliers(identity, null);
-        return NextResponse.json({ search: { ...fallback, message: "Limite diário atingido. A pesquisa manual continua disponível." } }, noStore);
+        return NextResponse.json({ search: { ...fallback, previousQuotes, message: "Limite diário atingido. A pesquisa manual continua disponível." } }, noStore);
       }
     }
     let outcome = await searchSuppliers(identity, key ? braveProvider(key) : null);
@@ -56,6 +69,7 @@ export async function POST(_request: Request, { params }: Params) {
       });
       outcome = withAiResearch(outcome, research, candidates);
     }
+    const search = { ...outcome, previousQuotes };
     if (outcome.status === "OK" || !opportunity.searchSnapshot) await prisma.sourcingOpportunity.updateMany({
       where: {
         id: opportunity.id,
@@ -66,9 +80,9 @@ export async function POST(_request: Request, { params }: Params) {
         gtin: opportunity.gtin,
         packQuantity: opportunity.packQuantity,
       },
-      data: { searchSnapshot: JSON.parse(JSON.stringify(outcome)) as Prisma.InputJsonValue },
+      data: { searchSnapshot: JSON.parse(JSON.stringify(search)) as Prisma.InputJsonValue },
     });
-    return NextResponse.json({ search: outcome }, noStore);
+    return NextResponse.json({ search }, noStore);
   } catch (error) {
     return sourcingError(error, "opportunities/search");
   }

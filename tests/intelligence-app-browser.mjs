@@ -35,6 +35,10 @@ export async function runBrowserChecks({ base, cookie }) {
     "/anuncios",
     "/vendas",
     "/publicidade",
+    "/reposicao",
+    "/promocoes",
+    "/melhorar-anuncio",
+    "/assistente-anuncios",
     "/fornecedores",
     "/onde-comprar",
     "/extensao",
@@ -43,14 +47,15 @@ export async function runBrowserChecks({ base, cookie }) {
   ];
   let checks = 0;
   try {
-    for (const width of [1366, 390]) {
+    for (const width of [1366, 1024, 768, 360, 390]) {
       await page.setViewportSize({ width, height: 960 });
       for (const path of routes) {
         const response = await page.goto(base + path, {
           waitUntil: "domcontentloaded",
         });
         assert.equal(response.status(), 200, path);
-        // Existing Sales uses h2 for its page heading; preserve its presentation.
+        await page.waitForLoadState("networkidle");
+        // Wait for a usable page heading before checking layout.
         await page.locator(".content h1, .content h2").first().waitFor();
         assert.equal(await page.locator(".sidebar").count(), 1, path);
         assert.doesNotMatch(
@@ -73,6 +78,71 @@ export async function runBrowserChecks({ base, cookie }) {
         console.log(`PASS app-browser ${path} at ${width}`);
       }
     }
+    await page.goto(base + "/publicidade");
+    await page.getByRole("button", {name:"Sincronizar 30 dias e avaliar"}).waitFor();
+    assert.equal(await page.locator(".ads-review-budget:visible").count(), 0);
+    await page.getByText("Como o Radar decide?").waitFor();
+    checks++;
+    await page.goto(base + "/analisar");
+    await page.getByRole("button", {name:/Produto novo ou kit/}).click();
+    await page.getByPlaceholder("Comece a digitar o produto ou informe o código de barras").waitFor();
+    await page.getByRole("button", {name:/Tenho o anúncio/}).click();
+    await page.getByPlaceholder("Link ou código MLB").fill("MLB999000001");
+    await page.getByPlaceholder("Sem custo? Calculamos o teto").fill("3.96");
+    const calculatorRequest = page.waitForRequest(req => req.url().endsWith("/api/calculator"));
+    await page.getByRole("button", {name:"Calcular",exact:true}).click();
+    assert.equal((await calculatorRequest).postDataJSON().supplierPrice,3.96);
+    checks++;
+    const menuButton = page.getByRole("button", { name: "Abrir menu" });
+    await menuButton.click();
+    await page.getByRole("navigation", { name: "Navegação principal" }).getByRole("link", { name: "Reposição" }).click();
+    await page.waitForURL("**/reposicao");
+    await menuButton.click();
+    await page.setViewportSize({ width: 1024, height: 960 });
+    await page.waitForFunction(() => document.body.style.overflow !== "hidden");
+    await page.getByRole("button", { name: "Recolher menu" }).click();
+    const compactTools = page.locator("details.nav-more");
+    if (await compactTools.evaluate(details => details.open)) await compactTools.locator("summary").click();
+    await compactTools.locator("summary").click();
+    await page.locator('nav a[href="/ean"]').click();
+    await page.waitForURL("**/ean");
+    await page.getByRole("button", { name: "Expandir menu" }).click();
+    await page.setViewportSize({ width: 390, height: 960 });
+    checks++;
+    let offline = true;
+    await page.route("**/api/pilot/briefing", route => offline
+      ? route.fulfill({ status: 503, json: {} })
+      : route.fulfill({ json: { actions: [], assumptions: [], totalStake: 0 } }));
+    await page.goto(base + "/");
+    await page.getByRole("heading", { name: "Não foi possível carregar as prioridades" }).waitFor();
+    offline = false;
+    await page.getByRole("button", { name: "Tentar novamente" }).click();
+    await page.getByRole("heading", { name: "Nada urgente hoje" }).waitFor();
+    await page.unroute("**/api/pilot/briefing");
+    checks++;
+    await page.goto(base + "/reposicao");
+    const criteria = page.getByText("Critérios de reposição", { exact: true });
+    await criteria.click();
+    await page.getByRole("link", { name: "Ajustar prazos" }).waitFor();
+    const order = page.locator("details.po-card").first();
+    await order.locator("summary").first().click();
+    const quantity = order.getByRole("textbox", { name: /^Quantidade de/ }).first();
+    await quantity.waitFor();
+    await order.getByText("Vincule um fornecedor ao produto", { exact: false }).first().waitFor();
+    assert.equal(await order.getByRole("button", { name: "Copiar mensagem" }).isDisabled(), true);
+    assert.match(await order.getByRole("link", { name: "Vincular fornecedor" }).getAttribute("href"), /^\/produtos\?item=.+/);
+    const originalQuantity = await quantity.inputValue();
+    await quantity.fill("0");
+    await order.locator("summary").first().click();
+    await order.locator("summary").first().click();
+    assert.equal(await quantity.inputValue(), "0");
+    await quantity.fill(originalQuantity);
+    checks++;
+    await page.goto(base + "/extensao/conectar");
+    await page.getByRole("heading", { name: "Conectar extensão" }).waitFor();
+    await page.getByRole("button", { name: "Autorizar extensão neste navegador" }).click();
+    await page.getByText("Identificador da extensão inválido.").waitFor();
+    checks++;
     await page.goto(base + "/anuncios");
     await page.route("**/api/ml/listing-insights?*", (route) =>
       route.fulfill({ status: 503, json: { error: "Análise temporariamente indisponível" } }));
@@ -104,7 +174,7 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.unroute("**/api/ml/listing-insights?*");
     console.log("PASS app-browser listing editor tolerates unavailable insights, distinguishes blank from zero and handles partial edits");
     checks++;
-    await page.goto(base + "/assistente-anuncios");
+    await page.goto(base + "/assistente-anuncios?modo=completo");
     for (const width of [390, 1366]) {
       await page.setViewportSize({ width, height: 960 });
       await page.getByLabel("Nome do produto", { exact: true }).waitFor();
@@ -143,7 +213,7 @@ export async function runBrowserChecks({ base, cookie }) {
       checkedDraft = true;
       return route.fulfill({ json: { draft } });
     });
-    await page.goto(base + "/assistente-anuncios");
+    await page.goto(base + "/assistente-anuncios?modo=completo");
     await page.getByLabel("Meus rascunhos").selectOption(savedDraft.id);
     await page.getByText("Envio aguardando confirmação").waitFor();
     assert.equal(await page.getByRole("button", { name: "Validar anúncio na API do Mercado Livre" }).count(), 0);
@@ -158,11 +228,12 @@ export async function runBrowserChecks({ base, cookie }) {
     assert.equal(supplier.status(), 201, await supplier.text());
     await page.goto(base + "/onde-comprar");
     await page.getByRole("heading", { name: "Encontre fornecedores para um produto" }).waitFor();
-    const discovery = page.locator(".vr-home-tool").filter({ hasText: "Descobrir produtos para revender" });
-    await discovery.waitFor();
-    assert.equal(await discovery.evaluate((element) => element.open), false);
-    assert.equal(await page.locator(".hunter").count(), 0, "Discovery should only mount after intentional opening");
-    const capitalTool = page.locator(".vr-home-tool").filter({ hasText: "Encontrar opções pelo meu orçamento" });
+    const discovery = page.getByRole("link", {name:/Descobrir produtos para revender/});
+    await discovery.click();
+    await page.getByRole("heading", {name:"Produtos nas categorias da sua loja"}).waitFor();
+    await page.getByRole("button", {name:"Estudar fornecedores"}).first().waitFor();
+    await page.goBack();
+    const capitalTool = page.locator("#vr-capital-tool");
     assert.equal(await capitalTool.evaluate((element) => element.open), false);
     await page.getByLabel("Link do anúncio ou nome do produto").fill("Ilhós Baxmann Nº 54, 1000 unidades");
     await page.getByText("Orçamento e preço de venda (opcionais)").click();
@@ -257,7 +328,7 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.getByRole("button", { name: "Abrir menu", exact: true }).click();
     const more = page.locator(".sidebar details.nav-more");
     if (!(await more.evaluate(el => el.open))) await more.locator("summary").click();
-    await page.getByRole("link", { name: "Concorrentes", exact: true }).click();
+    await more.locator('a[href="/concorrentes"]').click();
     await page
       .getByRole("heading", { name: "Compare o produto certo" })
       .waitFor();
@@ -318,7 +389,7 @@ export async function runBrowserChecks({ base, cookie }) {
     checks++;
     assert.deepEqual(errors, []);
     console.log(
-      `APP_BROWSER_OK ${checks} checks (authenticated routes x 2 widths, sourcing, competitor-to-kit draft, login); synthetic API and isolated PostgreSQL`,
+      `APP_BROWSER_OK ${checks} checks (authenticated routes x 5 widths, sourcing, competitor-to-kit draft, login); synthetic API and isolated PostgreSQL`,
     );
   } finally {
     await browser.close();

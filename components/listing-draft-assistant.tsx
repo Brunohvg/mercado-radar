@@ -694,8 +694,8 @@ export function ListingDraftAssistant({
           <div className="listing-assistant__finance">
             <div className="listing-assistant__finance-head">
               <div><span>Lucro estimado</span><strong>{money(price.analysis.profit)}</strong></div>
-              <div><span>Margem</span><strong>{price.analysis.marginPercent.toFixed(2)}%</strong></div>
-              <div><span>ROI</span><strong>{price.analysis.roiPercent.toFixed(2)}%</strong></div>
+              <div><span>Margem</span><strong>{price.analysis.marginPercent.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%</strong></div>
+              <div><span>ROI</span><strong>{price.analysis.roiPercent.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%</strong></div>
             </div>
             <p>Mercadoria {money(price.analysis.purchaseCost)} · Tarifa total ML {money(price.quote?.saleFeeAmount)} (inclui tarifa fixa {money(price.quote?.fixedFee)}) · Frete {money(price.quote?.shippingCost)} · Imposto {money(price.analysis.taxAmount)} · Operação {money(price.analysis.operatingCost)}.</p>
             <p>Cotação estimada para {price.quote?.logisticType || "logística informada"}, frete grátis {price.quote?.freeShipping ? "sim" : "não"}. O valor efetivo depende da venda e das regras da sua conta.</p>

@@ -328,11 +328,13 @@ export async function saveMlAccount(input: {
   expiresIn: number;
   scope?: string;
 }) {
-  const otherAccount = await prisma.mercadoLivreAccount.findFirst({ where: { workspaceId: input.workspaceId, mercadoLivreUserId: { not: input.userId } } });
+  return prisma.$transaction(async tx => {
+  await tx.$queryRaw`SELECT "id" FROM "RadarWorkspace" WHERE "id" = ${input.workspaceId} FOR UPDATE`;
+  const otherAccount = await tx.mercadoLivreAccount.findFirst({ where: { workspaceId: input.workspaceId, mercadoLivreUserId: { not: input.userId } } });
   if (otherAccount) throw new Error("O piloto permite uma conta do Mercado Livre por operação. Reconecte a conta já vinculada.");
-  const existing = await prisma.mercadoLivreAccount.findUnique({ where: { mercadoLivreUserId: input.userId } });
+  const existing = await tx.mercadoLivreAccount.findUnique({ where: { mercadoLivreUserId: input.userId } });
   if (existing && existing.workspaceId !== input.workspaceId) throw new Error("Esta conta já está vinculada a outro cliente.");
-  return prisma.mercadoLivreAccount.upsert({
+  return tx.mercadoLivreAccount.upsert({
     where: { mercadoLivreUserId: input.userId, workspaceId: input.workspaceId },
     update: {
       nickname: input.nickname,
@@ -350,6 +352,7 @@ export async function saveMlAccount(input: {
       tokenExpiresAt: new Date(Date.now() + input.expiresIn * 1000),
       scopes: input.scope,
     },
+  });
   });
 }
 
@@ -711,7 +714,7 @@ export async function searchMarketplace(input: {
   return (await searchMarketplaceWithSource(input)).items;
 }
 
-async function searchMarketplaceDirect(input: {
+export async function searchMarketplaceDirect(input: {
   accessToken: string;
   query: string;
   categoryId?: string;
@@ -1752,6 +1755,7 @@ export async function getProductAdsAdGroups(input: {
   dateFrom: string;
   dateTo: string;
   limit?: number;
+  itemId?: string;
   offset?: number;
 }) {
   const params = new URLSearchParams({
@@ -1764,6 +1768,8 @@ export async function getProductAdsAdGroups(input: {
     sort: "desc",
     sort_by: "cost",
   });
+
+  if (input.itemId) params.set("filters[item_ids]", input.itemId);
 
   return jsonFetch<{
     paging?: { offset?: number; total?: number; limit?: number };
@@ -1780,6 +1786,78 @@ export async function getProductAdsAdGroups(input: {
   );
 }
 
+
+/**
+ * Anúncios (itens) de um ad group com métricas próprias de cada item.
+ * Necessário quando o Mercado Ads agrupa variações num ad group de família
+ * (ad_group_external_id = family_id/parent_id): o gasto do grupo não é o do item.
+ * GET /advertising/{site}/product_ads/ad_groups/{id}/ads
+ */
+export async function getProductAdsAdGroupAds(input: {
+  accessToken: string;
+  siteId: string;
+  adGroupId: string;
+  dateFrom: string;
+  dateTo: string;
+}) {
+  const params = new URLSearchParams({
+    date_from: input.dateFrom,
+    date_to: input.dateTo,
+    metrics: PRODUCT_ADS_AD_GROUP_METRICS,
+    limit: "100",
+    offset: "0",
+  });
+  return jsonFetch<{
+    paging?: { offset?: number; total?: number; limit?: number };
+    results?: Array<Record<string, any>>;
+  }>(
+    `${API}/advertising/${input.siteId}/product_ads/ad_groups/${encodeURIComponent(input.adGroupId)}/ads?${params.toString()}`,
+    { headers: { Authorization: `Bearer ${input.accessToken}`, "api-version": "2" } },
+  );
+}
+
+/* ---------- Product Ads: escrita (sempre por clique do vendedor) ----------
+ * PUT /advertising/{site}/product_ads/ad_groups/{id}: status e campanha do anúncio.
+ * PUT /advertising/{site}/product_ads/campaigns/{id}: orçamento e status da campanha.
+ * Erros 403/404 aqui quase sempre significam que a conta não liberou gestão por API.
+ */
+export async function updateProductAdsAdGroup(input: {
+  accessToken: string;
+  siteId: string;
+  adGroupId: string;
+  body: { status?: "active" | "paused"; campaign_id?: number };
+}) {
+  return jsonFetch<Record<string, unknown>>(
+    `${API}/advertising/${input.siteId}/product_ads/ad_groups/${encodeURIComponent(input.adGroupId)}`,
+    {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${input.accessToken}`, "api-version": "2", "content-type": "application/json" },
+      body: JSON.stringify(input.body),
+    },
+  );
+}
+
+export async function updateProductAdsCampaign(input: {
+  accessToken: string;
+  siteId: string;
+  campaignId: string;
+  body: { budget?: number; status?: "active" | "paused" };
+}) {
+  const init = {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${input.accessToken}`, "api-version": "2", "content-type": "application/json" },
+    body: JSON.stringify(input.body),
+  };
+  const id = encodeURIComponent(input.campaignId);
+  // Rota documentada (Global Selling) tem o prefixo /marketplace. Se ela não existir
+  // para a conta (404, nada foi alterado), tenta a rota sem prefixo.
+  try {
+    return await jsonFetch<Record<string, unknown>>(`${API}/marketplace/advertising/${input.siteId}/product_ads/campaigns/${id}`, init);
+  } catch (error) {
+    if (!(error instanceof MlApiError) || error.status !== 404) throw error;
+    return jsonFetch<Record<string, unknown>>(`${API}/advertising/${input.siteId}/product_ads/campaigns/${id}`, init);
+  }
+}
 
 /* ---------- Sinais públicos do anúncio (Radar 2.0) ----------
  * Endpoints de leitura usados para inteligência de compra e revenda.
@@ -2049,4 +2127,87 @@ export async function getItemPriceSuggestion(input: { accessToken: string; itemI
   return jsonFetch<Record<string, unknown>>(`${API}/suggestions/items/${input.itemId}/details`, {
     headers: { Authorization: `Bearer ${input.accessToken}` },
   });
+}
+
+/** Experiência de compra do anúncio (nota, problemas e o que fazer), calculada pelo ML sobre 180 dias. */
+export async function getItemPurchaseExperience(input: { accessToken: string; itemId: string }) {
+  return jsonFetch<Record<string, unknown>>(
+    `${API}/reputation/items/${encodeURIComponent(input.itemId)}/purchase_experience/integrators?locale=pt_BR`,
+    { headers: { Authorization: `Bearer ${input.accessToken}` } },
+  );
+}
+
+/** Visitas por dia do anúncio (até 60 dias terminando em `ending`). */
+export async function getItemDailyVisits(input: { accessToken: string; itemId: string; last: number; ending: string }) {
+  const params = new URLSearchParams({ last: String(Math.min(Math.max(input.last, 1), 60)), unit: "day", ending: input.ending });
+  const raw = await jsonFetch<{ item_id?: string; results?: Array<{ date?: string; total?: number }> }>(
+    `${API}/items/${encodeURIComponent(input.itemId)}/visits/time_window?${params}`,
+    { headers: { Authorization: `Bearer ${input.accessToken}` } },
+  );
+  if (raw.item_id && raw.item_id !== input.itemId) throw new Error("A API devolveu visitas de outro anúncio.");
+  const days = (Array.isArray(raw.results) ? raw.results : [])
+    .filter((r) => typeof r.date === "string" && Number.isInteger(r.total) && (r.total as number) >= 0)
+    .map((r) => ({ date: r.date as string, total: r.total as number }));
+  if (!days.length) throw new Error("A API não retornou visitas por dia.");
+  return days;
+}
+
+// Faturamento do Mercado Livre (só leitura). Precisa da permissão de faturas na aplicação.
+export type MlBillingPeriod = {
+  key?: string;
+  amount?: number;
+  period?: { date_from?: string; date_to?: string };
+  period_status?: string;
+};
+
+export async function getBillingPeriods(input: { accessToken: string; limit?: number }) {
+  const params = new URLSearchParams({ group: "ML", document_type: "BILL", offset: "0", limit: String(input.limit ?? 3) });
+  return jsonFetch<{ results?: MlBillingPeriod[] }>(`${API}/billing/integration/monthly/periods?${params}`, {
+    headers: { Authorization: `Bearer ${input.accessToken}` },
+  });
+}
+
+export type MlBillingSummary = {
+  period?: { date_from?: string; date_to?: string; key?: string };
+  bill_includes?: {
+    total_amount?: number;
+    charges?: Array<{ label?: string; amount?: number; type?: string }>;
+    bonuses?: Array<{ label?: string; amount?: number; type?: string }>;
+  };
+};
+
+export async function getBillingSummary(input: { accessToken: string; key: string }) {
+  const params = new URLSearchParams({ group: "ML", document_type: "BILL" });
+  return jsonFetch<MlBillingSummary>(`${API}/billing/integration/periods/key/${encodeURIComponent(input.key)}/summary/details?${params}`, {
+    headers: { Authorization: `Bearer ${input.accessToken}` },
+  });
+}
+
+export type MlBillingDetail = {
+  charge_info?: { detail_amount?: number; detail_type?: string; detail_sub_type?: string; transaction_detail?: string };
+  sales_info?: Array<{ order_id?: number | string }>;
+  items_info?: Array<{ order_id?: number | string }>;
+  order_id?: number | string;
+  details?: MlBillingDetail[];
+};
+
+/** Lançamentos da fatura, página a página (até maxPages × 1000). */
+export async function getBillingDetails(input: { accessToken: string; key: string; maxPages?: number }) {
+  const out: MlBillingDetail[] = [];
+  let fromId = 0;
+  for (let page = 0; page < (input.maxPages ?? 10); page += 1) {
+    const params = new URLSearchParams({ document_type: "BILL", limit: "1000", from_id: String(fromId), sort_by: "ID", order_by: "ASC" });
+    const body = await jsonFetch<{ results?: MlBillingDetail[]; last_id?: number }>(
+      `${API}/billing/integration/periods/key/${encodeURIComponent(input.key)}/group/ML/details?${params}`,
+      { headers: { Authorization: `Bearer ${input.accessToken}` } },
+    );
+    const batch = body.results ?? [];
+    for (const r of batch) {
+      if (r.charge_info) out.push(r);
+      for (const d of r.details ?? []) if (d.charge_info) out.push({ ...d, sales_info: d.sales_info ?? r.sales_info, items_info: d.items_info ?? r.items_info, order_id: d.order_id ?? r.order_id });
+    }
+    if (batch.length < 1000 || typeof body.last_id !== "number") break;
+    fromId = body.last_id;
+  }
+  return out;
 }

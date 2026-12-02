@@ -95,3 +95,13 @@ O dashboard deve tratar o período corrente como potencialmente parcial e nunca 
 - comparar ROAS atual x roas_target;
 - recomendar aumentar, manter ou reduzir orçamento;
 - histórico diário próprio no PostgreSQL.
+
+## Onde investir
+
+Em /publicidade, a carteira usa pedidos pagos em BRL, sincronização completa de 30 dias identificada pelo vendedor, custos realizados, estoque, visitas e patrocínio oficial por item. A primeira sincronização de pedidos após a atualização grava a identificação necessária. A pesquisa compara títulos, quantidades, categoria e modalidade de frete e exige três preços para exibir a mediana. Ofertas observadas nos últimos sete dias complementam a busca. Títulos semelhantes continuam sujeitos a diferenças de composição.
+
+O piloto preserva a meta de margem em Configurações, desconta quedas de preço e aumentos conhecidos de custo e reserva estoque para a reposição. O cenário de sete dias considera até 20% do ritmo semanal, com pelo menos uma unidade para o teste. O valor é um teto condicionado a vendas adicionais. Cada sugestão é individual. Se o mínimo da campanha não couber no teto, o aporte recomendado na plataforma é zero. A API de leitura não informa se uma venda atribuída teria acontecido organicamente.
+
+O cron existente /api/cron/radar-monitoring atualiza anúncios, pedidos e recomendações. Configure sua chamada diária autenticada no Coolify caso ainda não esteja agendada. A carteira guarda a avaliação por conta e emite um alerta consolidado quando um produto entra em teste, revisão de oferta ou revisão de gasto. A página também pode recalcular sob demanda. A ativação e a pausa reais ficam no gerenciador de publicidade do Mercado Livre.
+
+O Dockerfile aplica a migração aditiva de AdsPortfolioReview no início do container. Para homologar, sincronize anúncios e pedidos, abra Publicidade, confira o custo de um kit em Vendas e expanda os dados da decisão. Repita a análise e confirme que a mesma decisão não gera um segundo alerta.

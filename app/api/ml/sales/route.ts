@@ -1,3 +1,4 @@
+import { ordersHistoryCoverage } from "@/lib/order-sync-coverage";
 import { getSalesReport } from "@/lib/sales-report";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -68,12 +69,12 @@ export async function GET(request: Request) {
     ]);
     const productRows = report.productRows.map((r) => ({ ...r, costSuggestion: r.unitCost == null ? suggestions.get(r.mlItemId) ?? null : null }));
     const lastSync = await prisma.syncRun.findFirst({ where: { workspaceId: session.account.workspaceId, kind: "ML_ORDERS", status: "SUCCESS" }, orderBy: { finishedAt: "desc" } });
-    const metadata = lastSync?.metadata as { days?: number; truncated?: boolean } | null;
+    const coverage = await ordersHistoryCoverage({ workspaceId: session.account.workspaceId, days, maxAgeMs: 36 * 60 * 60 * 1000 });
     return NextResponse.json({
       sellerUserId, nickname: session.account.nickname, days, sync,
       summary: report.summary, topProducts: report.topProducts, missingCosts: report.missingCosts, productRows, targetMarginPercent: Number(settings.targetMarginPercent),
       pagination: { page, limit, total: count, pages: Math.ceil(count / limit) },
-      dataQuality: { syncedAt: lastSync?.finishedAt ?? null, reportComplete: Boolean(lastSync?.finishedAt && Date.now() - lastSync.finishedAt.getTime() < 36 * 60 * 60 * 1000 && (metadata?.days ?? 0) >= days && metadata?.truncated === false) },
+      dataQuality: { syncedAt: lastSync?.finishedAt ?? null, reportComplete: coverage.complete },
       orders: orders.map((order) => ({
         id: order.id,
         mlOrderId: order.mlOrderId,

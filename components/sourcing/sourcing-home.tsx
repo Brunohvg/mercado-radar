@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { HunterPanel } from "./hunter-panel";
 import { api, brl, dateBr, parseNumber, pct } from "./format";
 
 type OpportunityRow = {
@@ -28,13 +27,13 @@ type CapitalMatch = {
   };
 };
 
-export function SourcingHome({ reference }: { reference: { id: string; title: string; price: number | null; observed: string; permalink: string | null } | null }) {
+export function SourcingHome({ reference, focusCapital = false }: { reference: { id: string; title: string; price: number | null; observed: string; permalink: string | null } | null; focusCapital?: boolean }) {
   const router = useRouter();
   const [rows, setRows] = useState<OpportunityRow[] | null>(null);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [showAllStudies, setShowAllStudies] = useState(false);
-  const [hunterStarted, setHunterStarted] = useState(false);
+  const [capitalOpen, setCapitalOpen] = useState(focusCapital);
   const queryRef = useRef<HTMLInputElement>(null);
 
   // Vem do "O que você quer revender?" do Início: link vai no campo de link,
@@ -45,6 +44,13 @@ export function SourcingHome({ reference }: { reference: { id: string; title: st
     if (!q) return;
     if (queryRef.current) { queryRef.current.value = q.slice(0, 300); queryRef.current.focus(); }
   }, [reference]);
+
+  useEffect(() => {
+    if (!focusCapital) return;
+    window.requestAnimationFrame(() => {
+      document.getElementById("vr-capital-tool")?.scrollIntoView({ block: "center", behavior: "smooth" });
+    });
+  }, [focusCapital]);
 
   useEffect(() => {
     api<{ opportunities: OpportunityRow[] }>("/api/sourcing/opportunities")
@@ -67,7 +73,8 @@ export function SourcingHome({ reference }: { reference: { id: string; title: st
         return;
       }
     }
-    const code = (itemId ?? link?.pathname.match(/\bMLBU?-?\d{5,15}\b/i)?.[0])?.replace("-", "").toUpperCase();
+    const linkedItem = link?.searchParams.get("item_id") ?? new URLSearchParams(link?.searchParams.get("pdp_filters")?.replace(/^item_id:/i, "item_id=")).get("item_id");
+    const code = (itemId ?? (linkedItem && /^MLB-?\d{5,15}$/i.test(linkedItem) ? linkedItem : null) ?? link?.pathname.match(/\bMLBU?-?\d{5,15}\b/i)?.[0])?.replace("-", "").toUpperCase();
     if (isUrl && !code) {
       setError("Abra o anúncio e copie o link com o código MLB ou MLBU. Você também pode buscar pelo nome.");
       return;
@@ -106,7 +113,6 @@ export function SourcingHome({ reference }: { reference: { id: string; title: st
       <header className="page-header clean-page-header vr-home-header">
         <div>
           <h1>Onde comprar</h1>
-          <p>Encontre fornecedores, compare cotações e decida quanto investir.</p>
         </div>
       </header>
 
@@ -160,12 +166,9 @@ export function SourcingHome({ reference }: { reference: { id: string; title: st
 
       <section className="vr-home-tools" aria-labelledby="vr-tools-title">
         <h2 id="vr-tools-title">Outras formas de começar</h2>
-        <details className="vr-home-tool" onToggle={(event) => { if (event.currentTarget.open) setHunterStarted(true); }}>
-          <summary><strong>Descobrir produtos para revender</strong><span>Explore sinais de mercado nas suas categorias.</span></summary>
-          {hunterStarted && <HunterPanel />}
-        </details>
-        <details className="vr-home-tool">
-          <summary><strong>Encontrar opções pelo meu orçamento</strong><span>Compare os produtos já estudados com seu capital.</span></summary>
+        <Link className="vr-home-tool" href="/oportunidades">Descobrir produtos para revender →</Link>
+        <details id="vr-capital-tool" className="vr-home-tool" open={capitalOpen} onToggle={(event) => setCapitalOpen(event.currentTarget.open)}>
+          <summary><strong>Quanto investir?</strong><span>Veja quais estudos cabem no seu capital, respeitando mínimos e margem.</span></summary>
           <CapitalRadar />
         </details>
       </section>

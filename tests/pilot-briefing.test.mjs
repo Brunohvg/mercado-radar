@@ -22,7 +22,10 @@ test("reposição aparece quando o estoque acaba antes do prazo do fornecedor, c
   const b = buildBriefing({ products: [product({ stock: 3, cost: 22 })], sales: sales("MLB1", 30), questions: [], settings, historyComplete: true, days: 30 });
   const restock = b.actions.find((a) => a.kind === "RESTOCK");
   assert.ok(restock);
-  assert.match(restock.headline, /Acaba em 3 dia\(s\): compre 18 un\. pagando até/);
+  assert.equal(restock.headline, "Estoque para 3 dias");
+  assert.match(restock.detail, /18 un/);
+  assert.equal(restock.cta.href, "/reposicao?item=MLB1");
+  assert.match(restock.formula, /Teto de compra/);
   assert.equal(b.actions.find((a) => a.kind === "BELOW_FLOOR")?.kind, "BELOW_FLOOR");
 });
 
@@ -41,7 +44,7 @@ test("sem custo não afirma lucro; pede o custo com o valor vendido em jogo", ()
 
 test("prejuízo, estoque parado e perguntas entram ordenados por dinheiro em jogo", () => {
   const b = buildBriefing({
-    products: [product({ mlItemId: "MLB9", cost: 40, stock: 50 }), product({ mlItemId: "MLB3", cost: 10, stock: 100 })],
+    products: [product({ mlItemId: "MLB9", cost: 40, stock: 50 }), product({ mlItemId: "MLB3", cost: 10, stock: 100, listingCreatedAt: new Date("2026-08-01T00:00:00Z") })],
     sales: sales("MLB9", 10),
     questions: [{ id: "q1", itemId: "MLB9", text: "Vende no atacado?", dateCreated: "2026-11-25T10:00:00Z" }],
     settings, historyComplete: true, days: 30, now: new Date("2026-11-25T15:00:00Z"),
@@ -50,6 +53,14 @@ test("prejuízo, estoque parado e perguntas entram ordenados por dinheiro em jog
   assert.deepEqual(kinds, ["IDLE_STOCK", "LOSS", "QUESTION"]);
   assert.match(b.actions[2].headline, /há 5 h/);
   assert.ok(b.actions[1].formula.includes("por venda"));
+});
+
+test("anúncio publicado há poucos dias não aparece como estoque parado", () => {
+  const b = buildBriefing({
+    products: [product({ mlItemId: "MLB3", cost: 10, stock: 100, listingCreatedAt: new Date("2026-11-22T00:00:00Z") })],
+    sales: [], questions: [], settings, historyComplete: true, days: 30, now: new Date("2026-11-25T15:00:00Z"),
+  });
+  assert.equal(b.actions.some((a) => a.kind === "IDLE_STOCK"), false);
 });
 
 const { answerProblems, buildAnswerPrompt, priceGuard } = await loadTs("../lib/pilot/guards.ts");

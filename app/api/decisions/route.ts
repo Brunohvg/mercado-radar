@@ -1,3 +1,4 @@
+import { ordersHistoryCoverage } from "@/lib/order-sync-coverage";
 import { getWorkspaceMlAccount } from "@/lib/mercado-livre";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -49,13 +50,11 @@ export async function GET(request: Request) {
       orderBy: { finishedAt: "desc" },
     }),
   ]);
-  const meta = sync?.metadata as { days?: number; truncated?: boolean } | null;
-  const historyComplete = Boolean(
-    sync?.finishedAt &&
-    Date.now() - sync.finishedAt.getTime() < 36 * 60 * 60 * 1000 &&
-    (meta?.days ?? 0) >= 30 &&
-    meta?.truncated === false,
-  );
+  const [history, periodCoverage] = await Promise.all([
+    ordersHistoryCoverage({ workspaceId: user.workspaceId, days: 30, maxAgeMs: 36 * 3_600_000 }),
+    ordersHistoryCoverage({ workspaceId: user.workspaceId, days, maxAgeMs: 36 * 3_600_000 }),
+  ]);
+  const historyComplete = history.complete;
   const items = (monthly ?? report).items;
   const decisions = products
     .map((product) => {
@@ -164,11 +163,6 @@ export async function GET(request: Request) {
     historyComplete,
     lastSyncedAt: sync?.finishedAt ?? null,
     productsSyncedAt: productSync?.finishedAt ?? null,
-    reportComplete: Boolean(
-      sync?.finishedAt &&
-      Date.now() - sync.finishedAt.getTime() < 36 * 60 * 60 * 1000 &&
-      (meta?.days ?? 0) >= days &&
-      meta?.truncated === false,
-    ),
+    reportComplete: periodCoverage.complete,
   });
 }

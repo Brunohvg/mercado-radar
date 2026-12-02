@@ -206,12 +206,7 @@ export function AnalysisHistoryDashboard() {
     <section className="analysis-history-page">
       <header className="page-header clean-page-header">
         <div>
-          <p className="page-kicker">Inteligência</p>
           <h1>Histórico de análises</h1>
-          <p>
-            Compare simulações feitas no painel e na extensão sem recalcular
-            tudo do zero.
-          </p>
         </div>
         <div className="page-header-actions">
           <a className="primary" href="/analisar">
@@ -225,6 +220,7 @@ export function AnalysisHistoryDashboard() {
 
       {!loading && (
         <>
+          <details className="work-details"><summary>Resumo das simulações</summary>
           <section className="clean-kpi-grid">
             <article className="clean-kpi-card">
               <span>Análises salvas</span>
@@ -240,16 +236,17 @@ export function AnalysisHistoryDashboard() {
 
             <article className="clean-kpi-card">
               <span>Margem média</span>
-              <strong>{summary.averageMargin.toFixed(1)}%</strong>
+              <strong>{summary.averageMargin.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%</strong>
               <small>entre simulações armazenadas</small>
             </article>
 
             <article className="clean-kpi-card accent">
               <span>ROI médio</span>
-              <strong>{summary.averageRoi.toFixed(1)}%</strong>
+              <strong>{summary.averageRoi.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%</strong>
               <small>histórico completo</small>
             </article>
           </section>
+          </details>
 
           <section className="clean-panel products-table-panel history-table-panel">
             <div className="products-table-toolbar history-toolbar">
@@ -369,10 +366,10 @@ export function AnalysisHistoryDashboard() {
                           </span>
                         </td>
                         <td className="history-num">
-                          {item.marginPercent.toFixed(1)}%
+                          {item.marginPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
                         </td>
                         <td className="history-num">
-                          {item.roiPercent.toFixed(1)}%
+                          {item.roiPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
                         </td>
                         <td className="history-num">
                           {money.format(item.minimumSuggestedPrice)}

@@ -356,7 +356,7 @@ try {
     },
   );
   await check(
-    "seller dashboard offers discovery without displaying unknown capital as zero",
+    "seller dashboard does not display unknown capital as zero",
     async () => {
       await page.route("**/api/decisions?**", (route) =>
         route.fulfill({
@@ -373,13 +373,8 @@ try {
         }),
       );
       await page.goto(base + "/dashboard");
-      await page.locator(".radar-discover").waitFor();
-      assert.equal(
-        await page.locator(".radar-discover form").getAttribute("action"),
-        "/onde-comprar",
-      );
       await page
-        .getByText("Capital conhecido em estoque", { exact: true })
+        .getByText("Dinheiro em estoque", { exact: true })
         .waitFor();
       assert.match(
         await page.locator(".clean-kpi-card").last().innerText(),

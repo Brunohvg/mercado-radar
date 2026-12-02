@@ -33,7 +33,7 @@ const fields: Array<{
   {
     key: "taxPercent",
     label: "Imposto sobre a venda (%)",
-    help: "Informe sua alíquota efetiva. Confirme 0 explicitamente quando aplicável.",
+    help: "Vende no CPF ou é MEI: 0 (no MEI o imposto é o DAS fixo por mês, não por venda). Simples Nacional: sua alíquota efetiva, que no comércio começa em 4%.",
     min: 0,
     max: 50,
     step: "0.01",
@@ -246,11 +246,7 @@ export function WorkspaceSettings() {
     <section className="workspace-settings">
       <header className="page-header clean-page-header">
         <div>
-          <p className="page-kicker">Sua operação</p>
           <h1>Metas, custos e acesso</h1>
-          <p>
-            Uma base financeira consistente para todas as decisões do Radar.
-          </p>
         </div>
       </header>
       {error && (

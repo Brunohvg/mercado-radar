@@ -56,13 +56,14 @@ export function SetupChecklist() {
       <header>
         <div>
           <strong id="setup-title">Deixe o Radar pronto · {done} de {items.length}</strong>
-          <small>Cada passo deixa os números mais certos. Comece por: {next.title.toLowerCase()}.</small>
+          <small>{next.title} · <Link href={next.href}>{next.cta}</Link></small>
         </div>
         <button type="button" className="setup-hide" onClick={() => { setHidden(true); try { window.localStorage.setItem(HIDE_KEY, "1"); } catch { /* */ } }}>
           Esconder
         </button>
       </header>
       <div className="setup-bar" aria-hidden="true"><span style={{ width: `${(done / items.length) * 100}%` }} /></div>
+      <details className="work-details"><summary>Ver etapas de configuração</summary>
       <ol className="setup-list">
         {items.map((item) => (
           <li key={item.title} className={item.done ? "is-done" : item === next ? "is-next" : ""}>
@@ -76,7 +77,7 @@ export function SetupChecklist() {
             )}
           </li>
         ))}
-      </ol>
+      </ol></details>
     </section>
   );
 }

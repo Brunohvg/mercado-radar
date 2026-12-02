@@ -48,9 +48,9 @@ h1,
 h2,
 h3,
 h4 {
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.2;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   text-wrap: balance;
 }
 
@@ -142,4 +142,10 @@ b {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Título de página no padrão Vidalys: forte e compacto. */
+main h1 {
+  font-weight: 800;
+  letter-spacing: -0.035em;
 }

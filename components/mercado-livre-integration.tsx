@@ -86,12 +86,8 @@ export function MercadoLivreIntegration() {
     <section className="integration-panel" id="integracoes">
       <header className="page-header clean-page-header integration-head">
         <div>
-          <p className="page-kicker">Configuração</p>
           <h1>Integrações</h1>
-          <p>
-            Conecte sua conta para o Radar buscar tarifa e frete da sua
-            operação, em vez de depender de estimativas manuais.
-          </p>
+          <p>Conecte a conta para sincronizar anúncios, pedidos e tarifas.</p>
         </div>
       </header>
 
@@ -112,10 +108,11 @@ export function MercadoLivreIntegration() {
               (status?.connected ? "good online" : "neutral")
             }
           >
-            {status?.connected ? "Conectado" : "Não conectado"}
+            {status ? (status.connected ? "Conectado" : "Não conectado") : error ? "Indisponível" : "Consultando…"}
           </span>
         </div>
 
+        {status && <details className="work-details"><summary>Dados da conta e da aplicação</summary>
         <div className="clean-mini-grid integration-grid">
           <div>
             <span>Aplicação</span>
@@ -141,6 +138,8 @@ export function MercadoLivreIntegration() {
             <small>identificador no Mercado Livre</small>
           </div>
         </div>
+
+        </details>}
 
         {status?.connected && (
           <div className="integration-note" role="status">

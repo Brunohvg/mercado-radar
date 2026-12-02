@@ -227,7 +227,7 @@
 
 .listings-page .listings-table {
   width: 100%;
-  min-width: 1040px;
+  min-width: min(100%, 780px);
   border-collapse: separate;
   border-spacing: 0;
   font-size: var(--fs-13);
@@ -313,6 +313,12 @@
 
 .listings-page .listing-status.paused {
   color: var(--warn);
+}
+
+.listings-page .listing-status.under_review,
+.listings-page .listing-status.inactive,
+.listings-page .listing-status.payment_required {
+  color: var(--risk, #c2410c);
 }
 
 .listings-page .listing-plan {
@@ -920,3 +926,6 @@
 .insight2-competitors li small { grid-column: 1; color: var(--ink-500); font-size: var(--fs-12, 12px); }
 .insight2-competitors li b { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-variant-numeric: tabular-nums; }
 @media (max-width: 860px) { .insight2 { grid-template-columns: 1fr; } .insight2-edit-grid { grid-template-columns: 1fr 1fr; } }
+
+.listings-page .listing-reference { font-size: var(--fs-12); color: var(--ink-500); }
+.listings-page .clean-product-cell img[hidden] { display: none; }

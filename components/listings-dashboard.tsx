@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { ListingInsightPanel } from "@/components/listing-insight-panel";
+import { groupListings } from "@/lib/listing-groups";
 
 type Listing = {
   mlItemId: string;
@@ -163,6 +164,9 @@ function statusLabel(value: string) {
   if (value === "active") return "Ativo";
   if (value === "paused") return "Pausado";
   if (value === "closed") return "Encerrado";
+  if (value === "under_review") return "Em revisão no ML";
+  if (value === "inactive") return "Inativo";
+  if (value === "payment_required") return "Pagamento pendente";
   return value;
 }
 
@@ -192,6 +196,8 @@ export function ListingsDashboard() {
   const [insightLoading, setInsightLoading] = useState<string | null>(null);
   const [insightById, setInsightById] = useState<Record<string, ListingInsight>>({});
   const [insightError, setInsightError] = useState("");
+  const [grouped, setGrouped] = useState(true);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
   const load = useCallback(
     async (refresh = false) => {
@@ -331,6 +337,9 @@ export function ListingsDashboard() {
     });
   }, [data, filter, query, sort]);
 
+  // Mesmo produto em vários anúncios (cores, tamanhos de kit, repetidos) vira uma linha só.
+  const groups = useMemo(() => groupListings(listings), [listings]);
+
   const metrics = useMemo(() => {
     const rows = data?.products ?? [];
     const scoreRows = rows.filter((item) => Number.isFinite(item.score.total));
@@ -358,6 +367,139 @@ export function ListingsDashboard() {
     };
   }, [data]);
 
+  function renderRow(item: Listing, variant = "", nested = false, repeated = false) {
+                    const insight = insightById[item.mlItemId] ?? null;
+                    const isOpen = insightItemId === item.mlItemId;
+                    const isLoadingInsight =
+                      insightLoading === item.mlItemId;
+
+                    return (
+                      <Fragment key={item.mlItemId}>
+                        <tr className={nested ? "listing-member-row" : undefined}>
+                          <td>
+                            <div className="clean-product-cell">
+                              {item.thumbnail ? (
+                                <img src={item.thumbnail.replace(/^http:\/\//i, "https://")} alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} />
+                              ) : (
+                                <span className="clean-product-thumb">ML</span>
+                              )}
+
+                              <div>
+                                <strong>{nested && variant ? variant : item.title}</strong>
+                                <small>
+                                  {item.sku || item.mlItemId}
+                                  {repeated && <em className="listing-repeated" title="Outro anúncio tem exatamente o mesmo título">Repetido</em>}
+                                </small>
+                              </div>
+                            </div>
+                          </td>
+
+                          <td>
+                            <span className={"listing-status " + item.status}>
+                              {statusLabel(item.status)}
+                            </span>
+                          </td>
+
+                          <td>
+                            <strong className="listing-price">
+                              {item.currentPrice == null
+                                ? "—"
+                                : money.format(item.currentPrice)}
+                            </strong>
+                          </td>
+
+                          <td className="num">{item.availableQuantity}</td>
+                          <td className="num">{item.health.unitsSold}</td>
+
+                          <td>
+                            {item.health.decisionMarginPercent == null ? (
+                              <span className="table-muted">Sem custo</span>
+                            ) : (
+                              <span
+                                className={
+                                  item.health.decisionMarginPercent >= 15
+                                    ? "margin-good"
+                                    : "margin-bad"
+                                }
+                              >
+                                {item.health.decisionMarginPercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
+                              </span>
+                            )}
+                          </td>
+
+                          <td>
+                            <div className="listing-row-actions">
+                              <button
+                                type="button"
+                                className={
+                                  "row-insight-button " +
+                                  (isOpen ? "active" : "")
+                                }
+                                onClick={() => void toggleInsight(item)}
+                                aria-expanded={isOpen}
+                                disabled={isLoadingInsight}
+                                title="Editar preço, estoque e status"
+                              >
+                                {isLoadingInsight ? "Abrindo…" : isOpen ? "Fechar" : "Editar"}
+                              </button>
+
+                              {isOpen && <a className="row-improve-link" href={"/melhorar-anuncio?item=" + item.mlItemId} title="Título, ficha técnica e descrição com IA">
+                                Editar conteúdo
+                              </a>}
+
+                              {isOpen && <a className="row-improve-link" href={"/assistente-anuncios?base=" + item.mlItemId} title="Novo anúncio com a mesma categoria, ficha, fotos e medidas">
+                                Criar parecido
+                              </a>}
+
+                              {isOpen && item.permalink && (
+                                <a
+                                  className="row-external-link"
+                                  href={item.permalink}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  aria-label={"Abrir " + item.title}
+                                >
+                                  ↗
+                                </a>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+
+                        {isOpen && (
+                          <tr className="listing-insight-row">
+                            <td colSpan={7}>
+                              <div className="listing-insight-panel">
+                                {isLoadingInsight && (
+                                  <div className="listing-insight-loading">
+                                    Analisando posição, concorrência e preço...
+                                  </div>
+                                )}
+
+                                {!isLoadingInsight && insightError && !insight && (
+                                  <div className="error">{insightError}</div>
+                                )}
+
+                                  <p className="listing-reference">{[item.mlItemId, listingType(item.listingTypeId), channelLabel(item.channel), item.listingCreatedAt ? "Desde " + new Date(item.listingCreatedAt).toLocaleDateString("pt-BR") : null, "Pontuação " + item.score.total + "/100"].filter(Boolean).join(" · ")}</p>
+                                  <ListingInsightPanel
+                                    item={item}
+                                    insight={insight ?? null}
+                                    onEdited={(patch) =>
+                                      setData((current) =>
+                                        current
+                                          ? { ...current, products: current.products.map((p) => (p.mlItemId === item.mlItemId ? { ...p, ...patch } : p)) }
+                                          : current,
+                                      )
+                                    }
+                                  />
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+  }
+
   const activePercent =
     data && data.summary.total > 0
       ? (data.summary.active / data.summary.total) * 100
@@ -367,11 +509,7 @@ export function ListingsDashboard() {
     <section className="listings-page">
       <header className="page-header clean-page-header">
         <div>
-          <p className="page-kicker">Vender</p>
           <h1>Anúncios</h1>
-          <p>
-            Crie anúncios ou atualize preço, estoque e conteúdo dos anúncios existentes.
-          </p>
         </div>
 
         <div className="page-header-actions">
@@ -403,6 +541,7 @@ export function ListingsDashboard() {
 
       {data && (
         <>
+          <details className="work-details"><summary>Indicadores dos anúncios</summary>
           <section className="listing-overview-grid">
             <div className="listing-overview-stack">
               <article className="clean-kpi-card listing-kpi-compact">
@@ -414,7 +553,7 @@ export function ListingsDashboard() {
               <article className="clean-kpi-card listing-kpi-compact">
                 <span>Anúncios ativos</span>
                 <strong>{data.summary.active}</strong>
-                <small>{activePercent.toFixed(1)}% do total</small>
+                <small>{activePercent.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% do total</small>
               </article>
             </div>
 
@@ -466,12 +605,23 @@ export function ListingsDashboard() {
               </p>
             </article>
           </section>
+          <footer className="table-footer-note">
+              <span>
+                O score Radar combina status, custo cadastrado, margem, vendas
+                recentes, cobertura de estoque e visibilidade. Não mistura
+                períodos incompatíveis para estimar conversão.
+              </span>
+            </footer>
+          </details>
 
           <section className="clean-panel products-table-panel listings-panel">
             <div className="products-table-toolbar">
               <div>
                 <strong>Lista de anúncios</strong>
                 <span className="num">{listings.length}</span>
+                {groups.length < listings.length && (
+                  <small className="listing-group-count">em {groups.length} produtos</small>
+                )}
               </div>
 
               <div className="products-table-actions listings-toolbar-actions">
@@ -514,6 +664,11 @@ export function ListingsDashboard() {
                   <option value="PRICE">Maior preço</option>
                   <option value="ORIGINAL">Ordem original</option>
                 </select>
+
+                <label className="listing-group-toggle">
+                  <input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} />
+                  <span>Juntar produtos iguais</span>
+                </label>
               </div>
             </div>
 
@@ -527,7 +682,6 @@ export function ListingsDashboard() {
                     <th>Estoque</th>
                     <th>Vendas 30d</th>
                     <th>Margem</th>
-                    <th>Score</th>
                     <th aria-label="Ações" />
                   </tr>
                 </thead>
@@ -535,7 +689,7 @@ export function ListingsDashboard() {
                 <tbody>
                   {listings.length === 0 && (
                     <tr className="listing-empty-row">
-                      <td colSpan={8}>
+                      <td colSpan={7}>
                         <div className="empty-result">
                           <strong>
                             {data.products.length === 0
@@ -551,177 +705,76 @@ export function ListingsDashboard() {
                       </td>
                     </tr>
                   )}
-                  {listings.map((item) => {
-                    const insight = insightById[item.mlItemId] ?? null;
-                    const isOpen = insightItemId === item.mlItemId;
-                    const isLoadingInsight =
-                      insightLoading === item.mlItemId;
-
-                    return (
-                      <Fragment key={item.mlItemId}>
-                        <tr>
-                          <td>
-                            <div className="clean-product-cell">
-                              {item.thumbnail ? (
-                                <img src={item.thumbnail} alt="" loading="lazy" />
-                              ) : (
-                                <span className="clean-product-thumb">ML</span>
-                              )}
-
-                              <div>
-                                <strong>{item.title}</strong>
-                                <small>
-                                  {[item.mlItemId, item.listingTypeId ? listingType(item.listingTypeId) : null, channelLabel(item.channel)].filter(Boolean).join(" · ")}
-                                  {item.sku ? " · SKU " + item.sku : ""}
-                                  {item.listingCreatedAt
-                                    ? " · desde " +
-                                      new Date(
-                                        item.listingCreatedAt,
-                                      ).toLocaleDateString("pt-BR")
-                                    : ""}
-                                </small>
-                              </div>
-                            </div>
-                          </td>
-
-                          <td>
-                            <span className={"listing-status " + item.status}>
-                              {statusLabel(item.status)}
-                            </span>
-                          </td>
-
-                          <td>
-                            <strong className="listing-price">
-                              {item.currentPrice == null
-                                ? "—"
-                                : money.format(item.currentPrice)}
-                            </strong>
-                          </td>
-
-                          <td className="num">{item.availableQuantity}</td>
-                          <td className="num">{item.health.unitsSold}</td>
-
-                          <td>
-                            {item.health.decisionMarginPercent == null ? (
-                              <span className="table-muted">Sem custo</span>
-                            ) : (
-                              <span
-                                className={
-                                  item.health.decisionMarginPercent >= 15
-                                    ? "margin-good"
-                                    : "margin-bad"
-                                }
-                              >
-                                {item.health.decisionMarginPercent.toFixed(1)}%
-                              </span>
-                            )}
-                          </td>
-
-                          <td>
-                            <div
-                              className={
-                                "listing-score-pill " +
-                                scoreTone(item.score.total)
-                              }
-                              title={
-                                "Status " +
-                                item.score.breakdown.status +
-                                "/10 · Custo " +
-                                item.score.breakdown.cost +
-                                "/15 · Margem " +
-                                item.score.breakdown.margin +
-                                "/30 · Vendas " +
-                                item.score.breakdown.sales +
-                                "/20 · Estoque " +
-                                item.score.breakdown.inventory +
-                                "/15 · Visibilidade " +
-                                item.score.breakdown.visibility +
-                                "/10"
-                              }
-                            >
-                              <strong>{item.score.total}</strong>
-                              <span>/100</span>
-                            </div>
-                          </td>
-
-                          <td>
-                            <div className="listing-row-actions">
-                              <button
-                                type="button"
-                                className={
-                                  "row-insight-button " +
-                                  (isOpen ? "active" : "")
-                                }
-                                onClick={() => void toggleInsight(item)}
-                                aria-expanded={isOpen}
-                                disabled={isLoadingInsight}
-                                title="Editar preço, estoque e status"
-                              >
-                                {isLoadingInsight ? "Abrindo…" : isOpen ? "Fechar" : "Editar"}
-                              </button>
-
-                              <a className="row-improve-link" href={"/melhorar-anuncio?item=" + item.mlItemId} title="Título, ficha técnica e descrição com IA">
-                                Editar conteúdo
-                              </a>
-
-                              {item.permalink && (
-                                <a
-                                  className="row-external-link"
-                                  href={item.permalink}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  aria-label={"Abrir " + item.title}
-                                >
-                                  ↗
-                                </a>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-
-                        {isOpen && (
-                          <tr className="listing-insight-row">
-                            <td colSpan={8}>
-                              <div className="listing-insight-panel">
-                                {isLoadingInsight && (
-                                  <div className="listing-insight-loading">
-                                    Analisando posição, concorrência e preço...
-                                  </div>
+                  {grouped
+                    ? groups.map((g) => {
+                        if (g.members.length === 1) return renderRow(g.members[0].item);
+                        const items = g.members.map((m) => m.item);
+                        const open = openGroups[g.key] ?? query.trim() !== "";
+                        const prices = items.map((i) => i.currentPrice).filter((v): v is number => v != null);
+                        const min = prices.length ? Math.min(...prices) : null;
+                        const max = prices.length ? Math.max(...prices) : null;
+                        const active = items.filter((i) => i.status === "active").length;
+                        const margins = items.map((i) => i.health.decisionMarginPercent).filter((v): v is number => v != null);
+                        const lead = items.find((i) => i.thumbnail) ?? items[0];
+                        const pct = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%";
+                        return (
+                          <Fragment key={"g-" + g.key}>
+                            <tr className={"listing-group-row" + (open ? " is-open" : "")}>
+                              <td>
+                                <button type="button" className="listing-group-head" aria-expanded={open} onClick={() => setOpenGroups((o) => ({ ...o, [g.key]: !open }))}>
+                                  {lead.thumbnail ? (
+                                    <img src={lead.thumbnail.replace(/^http:\/\//i, "https://")} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true; }} />
+                                  ) : (
+                                    <span className="clean-product-thumb">ML</span>
+                                  )}
+                                  <span>
+                                    <strong>{g.name}</strong>
+                                    <small>
+                                      {items.length} anúncios
+                                      {g.members.some((m) => m.variant) ? " · " + g.members.map((m) => m.variant).filter(Boolean).slice(0, 4).join(", ") + (items.length > 4 ? "…" : "") : ""}
+                                      {g.repeatedCount > 0 && <em className="listing-repeated">{g.repeatedCount} repetidos</em>}
+                                    </small>
+                                  </span>
+                                  <i aria-hidden="true">{open ? "▾" : "▸"}</i>
+                                </button>
+                              </td>
+                              <td>
+                                <span className={"listing-status " + (active ? "active" : "paused")}>
+                                  {active === items.length ? "Todos ativos" : active + " de " + items.length + " ativos"}
+                                </span>
+                              </td>
+                              <td>
+                                <strong className="listing-price">
+                                  {min == null ? "—" : min === max ? money.format(min) : money.format(min) + " a " + money.format(max!)}
+                                </strong>
+                              </td>
+                              <td className="num">{items.reduce((s, i) => s + i.availableQuantity, 0)}</td>
+                              <td className="num">{items.reduce((s, i) => s + i.health.unitsSold, 0)}</td>
+                              <td>
+                                {margins.length === 0 ? (
+                                  <span className="table-muted">Sem custo</span>
+                                ) : (
+                                  <span className={Math.min(...margins) >= 15 ? "margin-good" : "margin-bad"}>
+                                    {Math.min(...margins) === Math.max(...margins) ? pct(margins[0]) : pct(Math.min(...margins)) + " a " + pct(Math.max(...margins))}
+                                  </span>
                                 )}
-
-                                {!isLoadingInsight && insightError && !insight && (
-                                  <div className="error">{insightError}</div>
-                                )}
-
-                                  <ListingInsightPanel
-                                    item={item}
-                                    insight={insight ?? null}
-                                    onEdited={(patch) =>
-                                      setData((current) =>
-                                        current
-                                          ? { ...current, products: current.products.map((p) => (p.mlItemId === item.mlItemId ? { ...p, ...patch } : p)) }
-                                          : current,
-                                      )
-                                    }
-                                  />
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </Fragment>
-                    );
-                  })}
+                              </td>
+                              <td>
+                                <button type="button" className="row-insight-button" onClick={() => setOpenGroups((o) => ({ ...o, [g.key]: !open }))}>
+                                  {open ? "Recolher" : "Ver " + items.length}
+                                </button>
+                              </td>
+                            </tr>
+                            {open && g.members.map((m) => renderRow(m.item, m.variant, true, m.repeated))}
+                          </Fragment>
+                        );
+                      })
+                    : listings.map((item) => renderRow(item))}
                 </tbody>
               </table>
             </div>
 
-            <footer className="table-footer-note">
-              <span>
-                O score Radar combina status, custo cadastrado, margem, vendas
-                recentes, cobertura de estoque e visibilidade. Não mistura
-                períodos incompatíveis para estimar conversão.
-              </span>
-            </footer>
+
           </section>
         </>
       )}

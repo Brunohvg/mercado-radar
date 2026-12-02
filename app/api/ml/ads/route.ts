@@ -1,3 +1,4 @@
+import { ECONOMICS_VERSION } from "@/lib/sales-economics";
 import { evaluateAdsMargin } from "@/lib/ads-margin";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -160,6 +161,7 @@ export async function GET(request: Request) {
 
     const now = new Date();
     const from = new Date(now.getTime() - (days - 1) * 24 * 60 * 60 * 1000);
+    from.setUTCHours(0, 0, 0, 0);
     const dateFrom = dateOnly(from);
     const dateTo = dateOnly(now);
 
@@ -226,6 +228,7 @@ export async function GET(request: Request) {
           select: {
             mlItemId: true,
             quantity: true,
+            order: {select:{economicsVersion:true}},
             unitPrice: true,
             profit: true,
           },
@@ -238,7 +241,7 @@ export async function GET(request: Request) {
             title: true,
             thumbnail: true,
           },
-          take: 500,
+
         }),
       ]);
 
@@ -276,7 +279,7 @@ export async function GET(request: Request) {
 
     const validOrders = orders;
     const profitReadyOrders = validOrders.filter(
-      (order) => order.profit != null && order.economicsVersion === 1,
+      (order) => order.profit != null && order.economicsVersion === ECONOMICS_VERSION,
     );
     const realizedProfitBeforeAds = profitReadyOrders.reduce(
       (sum, order) => sum + Number(order.profit ?? 0),
@@ -306,10 +309,13 @@ export async function GET(request: Request) {
       }
     >();
 
+    const seenUserProducts = new Set<string>();
     for (const product of products) {
       productByExternalId.set(product.mlItemId, product);
       if (product.userProductId) {
-        productByExternalId.set(product.userProductId, product);
+        if (seenUserProducts.has(product.userProductId)) productByExternalId.delete(product.userProductId);
+        else productByExternalId.set(product.userProductId, product);
+        seenUserProducts.add(product.userProductId);
       }
     }
 
@@ -334,7 +340,7 @@ export async function GET(request: Request) {
       current.totalUnits += item.quantity;
       current.revenue += Number(item.unitPrice) * item.quantity;
 
-      if (item.profit != null) {
+      if (item.profit != null && item.order.economicsVersion === ECONOMICS_VERSION) {
         current.profit += Number(item.profit);
         current.readyUnits += item.quantity;
       }

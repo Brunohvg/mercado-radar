@@ -221,6 +221,7 @@
 .suppliers-page .supplier-check { flex-basis: 100%; margin: 0; padding: 8px 12px; border-radius: var(--r-sm); font-size: var(--fs-13, 13px); }
 .suppliers-page .supplier-check.is-ok { background: var(--ok-tint); }
 .suppliers-page .supplier-check.is-bad { background: var(--risk-tint); }
+.suppliers-page .supplier-help { flex-basis: 100%; display: block; margin-top: 4px; color: var(--ink-500); font-size: var(--fs-12, 12px); font-weight: 500; }
 .suppliers-page .supplier-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
 .suppliers-page .supplier-form legend { font-weight: 700; font-size: var(--fs-13, 13px); color: var(--ink-700, inherit); margin-bottom: 6px; }
 .suppliers-page .supplier-form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
@@ -235,3 +236,7 @@
   .suppliers-page .supplier-item { grid-template-columns: 1fr; }
   .suppliers-page .supplier-item-stats { justify-items: start; text-align: left; }
 }
+.suppliers-page .supplier-unregistered-item { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+.suppliers-page .supplier-unregistered-item small { color: var(--ink-500); }
+.suppliers-page .page-header h1 { margin: 6px 0 0; }
+.suppliers-page .products-lead { margin: 6px 0 0; color: var(--ink-500); max-width: 720px; font-size: var(--fs-16, 16px); }

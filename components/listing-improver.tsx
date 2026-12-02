@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BuyerVoice } from "@/components/buyer-voice";
 import { ListingInsightPanel, type EditableListing, type InsightData } from "@/components/listing-insight-panel";
 import type { MissingAttribute, OfficialQuality, PriceSuggestion, QualityCheck } from "@/lib/listing-quality";
 
@@ -52,33 +53,38 @@ export function ListingImprover() {
       .catch((e) => setError(e instanceof Error ? e.message : "Falha ao carregar."));
   }, []);
 
+  const request = useRef<AbortController | null>(null);
   const load = useCallback(async (id: string) => {
+    request.current?.abort();
     if (!id) return;
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
     setError("");
     setData(null);
     try {
-      const r = await fetch("/api/ml/listing-quality?id=" + encodeURIComponent(id), { cache: "no-store" });
+      const r = await fetch("/api/ml/listing-quality?id=" + encodeURIComponent(id), { cache: "no-store", signal: controller.signal });
       const body = (await r.json().catch(() => ({}))) as Quality;
       if (!r.ok) throw new Error(body.error ?? "Não foi possível ler o anúncio.");
+      if (controller.signal.aborted) return;
       setData(body);
       window.history.replaceState(null, "", "?item=" + id);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao ler o anúncio.");
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Falha ao ler o anúncio.");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, []);
 
-  useEffect(() => { void load(selected); }, [selected, load]);
+  useEffect(() => { void load(selected); return () => request.current?.abort(); }, [selected, load]);
 
   return (
     <section className="improve-page">
       <header className="page-header clean-page-header">
         <div>
-          <p className="page-kicker">Vender</p>
+
           <h1>Melhorar anúncio</h1>
-          <p>Confira a ficha, as visitas e os títulos de anúncios similares. Nada muda no Mercado Livre sem o seu clique.</p>
+
         </div>
       </header>
 
@@ -99,7 +105,8 @@ export function ListingImprover() {
       )}
       {error && <div className="error">{error}</div>}
       {loading && <div className="clean-loading">Lendo o anúncio, a categoria e os concorrentes no Mercado Livre...</div>}
-      {data && <Improver key={data.item.mlItemId} data={data} onChanged={() => void load(data.item.mlItemId)} />}
+      {data && data.item.mlItemId === selected && <Improver key={data.item.mlItemId} data={data} onChanged={() => void load(data.item.mlItemId)} />}
+      {selected && <BuyerVoice mlItemId={selected} />}
     </section>
   );
 }

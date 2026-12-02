@@ -8,7 +8,9 @@ const schema = z.object({
   mlItemId: z.string().min(3),
   supplier: z.string().trim().max(120).optional().nullable(),
   supplierPrice: z.number().positive(),
-  discountPercent: z.number().min(0).max(100).default(0),
+  discountPercent: z.number().min(0).max(100).optional(),
+  /** Também troca o custo das vendas já feitas que usavam o custo antigo do cadastro (correção de valor errado). */
+  applyToPast: z.boolean().optional(),
 });
 
 export async function PATCH(request: Request) {
@@ -38,27 +40,38 @@ export async function PATCH(request: Request) {
       );
     }
 
+    const discountPercent = parsed.data.discountPercent ?? Number(product.discountPercent);
     const netUnitCost =
       parsed.data.supplierPrice *
-      (1 - parsed.data.discountPercent / 100);
+      (1 - discountPercent / 100);
 
-    await prisma.mercadoLivreProduct.update({
+    const saved = await prisma.mercadoLivreProduct.update({
       where: { id: product.id },
       data: {
-        supplier: parsed.data.supplier || null,
+        supplier: parsed.data.supplier === undefined ? undefined : parsed.data.supplier || null,
         supplierPrice: parsed.data.supplierPrice,
         discountPercent: parsed.data.discountPercent,
       },
     });
 
-    const affectedItems = await prisma.mercadoLivreOrderItem.findMany({
-      where: { mlItemId: product.mlItemId, unitCost: null, order: { sellerUserId: session.account.mercadoLivreUserId } },
-      select: { id: true, orderId: true },
+    // Vendas sem custo passam a usar o novo. Vendas com o custo antigo do cadastro só mudam
+    // quando o vendedor pede (applyToPast): por padrão, o custo histórico de cada venda é preservado.
+    // Custo informado à parte numa venda específica nunca muda aqui.
+    const previousNet =
+      product.supplierPrice == null ? null : Number(product.supplierPrice) * (1 - Number(product.discountPercent) / 100);
+    const candidates = await prisma.mercadoLivreOrderItem.findMany({
+      where: { mlItemId: product.mlItemId, order: { sellerUserId: session.account.mercadoLivreUserId } },
+      select: { id: true, orderId: true, unitCost: true },
     });
+    const affectedItems = candidates.filter(
+      (item) =>
+        item.unitCost == null ||
+        (parsed.data.applyToPast === true && previousNet != null && Math.abs(Number(item.unitCost) - previousNet) < 0.005 && Math.abs(Number(item.unitCost) - netUnitCost) >= 0.005),
+    );
 
     if (affectedItems.length > 0) {
       await prisma.mercadoLivreOrderItem.updateMany({
-        where: { mlItemId: product.mlItemId, unitCost: null, order: { sellerUserId: session.account.mercadoLivreUserId } },
+        where: { id: { in: affectedItems.map((item) => item.id) } },
         data: { unitCost: netUnitCost },
       });
 
@@ -71,9 +84,9 @@ export async function PATCH(request: Request) {
     return NextResponse.json({
       ok: true,
       mlItemId: product.mlItemId,
-      supplier: parsed.data.supplier || null,
+      supplier: saved.supplier,
       supplierPrice: parsed.data.supplierPrice,
-      discountPercent: parsed.data.discountPercent,
+      discountPercent: Number(saved.discountPercent),
       netUnitCost,
       ordersRecalculated: new Set(
         affectedItems.map((item) => item.orderId),

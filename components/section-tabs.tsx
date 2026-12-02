@@ -9,13 +9,14 @@ export const SECTION_TABS = {
   ],
   anuncios: [
     { href: "/anuncios", label: "Anúncios" },
-    { href: "/melhorar-anuncio", label: "Melhorar com IA" },
+    { href: "/melhorar-anuncio", label: "Melhorar anúncio" },
     { href: "/promocoes", label: "Promoções" },
     { href: "/publicidade", label: "Publicidade" },
   ],
   compras: [
-    { href: "/reposicao", label: "Pedido de compra" },
-    { href: "/produtos", label: "Produtos e custos" },
+    { href: "/reposicao", label: "Reposição" },
+    { href: "/estoque", label: "Dinheiro no estoque" },
+    { href: "/produtos", label: "Custos dos produtos" },
     { href: "/fornecedores", label: "Fornecedores" },
   ],
   mercado: [

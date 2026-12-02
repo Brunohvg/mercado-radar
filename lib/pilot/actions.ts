@@ -27,7 +27,7 @@ export async function logPilotAction(entry: {
   workspaceId: string;
   userId: string;
   sellerId: string;
-  kind: "ANSWER_QUESTION" | "UPDATE_PRICE" | "EDIT_LISTING" | "JOIN_PROMOTION" | "IMPROVE_LISTING";
+  kind: "ANSWER_QUESTION" | "UPDATE_PRICE" | "EDIT_LISTING" | "JOIN_PROMOTION" | "IMPROVE_LISTING" | "ADS_PAUSE" | "ADS_ACTIVATE" | "ADS_ADD_TO_CAMPAIGN" | "ADS_SET_BUDGET";
   mlItemId: string;
   targetId?: string;
   before?: unknown;

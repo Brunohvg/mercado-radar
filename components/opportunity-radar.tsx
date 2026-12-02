@@ -102,6 +102,9 @@ function marketReading(item: Opportunity) {
 }
 
 type SearchPayload = {
+  bestSellers?: Array<{ position: number; id: string; kind: string; own?: boolean; title: string; price: number | null; thumbnail: string | null; permalink: string | null; soldQuantity: number | null }>;
+  bestSellersBand?: { count: number; p25: number; median: number; p75: number } | null;
+  observed?: Array<{id: string; title: string; price: number; source:string; at: string; daily:number|null; days:number|null; seller: string | null}>;
   generatedAt: string;
   query: string;
   category: {
@@ -232,10 +235,11 @@ const TOGGLES: Array<{ key: ToggleKey; label: string }> = [
   { key: "highEvidence", label: "Alta confiança" },
 ];
 
-export function OpportunityRadar() {
+export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode }) {
   const [query, setQuery] = useState("");
   const [data, setData] = useState<SearchPayload | null>(null);
   const [trends, setTrends] = useState<Trend[]>([]);
+  const [categoryTrends, setCategoryTrends] = useState<Array<{ categoryId: string; name: string | null; keywords: string[] }>>([]);
   const [loading, setLoading] = useState(false);
   const [trendsLoading, setTrendsLoading] = useState(true);
   const [error, setError] = useState("");
@@ -262,6 +266,7 @@ export function OpportunityRadar() {
     }
 
     setLoading(true);
+    setData(null);
     setError("");
 
     try {
@@ -333,6 +338,7 @@ export function OpportunityRadar() {
         const payload = await response.json();
         if (!cancelled && response.ok) {
           setTrends(payload.trends ?? []);
+          setCategoryTrends(payload.categoryTrends ?? []);
         }
       } finally {
         if (!cancelled) setTrendsLoading(false);
@@ -469,12 +475,9 @@ export function OpportunityRadar() {
     <section className="opportunity-page">
       <header className="page-header clean-page-header opportunity-page-header">
         <div>
-          <p className="page-kicker">Mercado</p>
-          <h1>Radar de oportunidades</h1>
-          <p>
-            Pesquise produtos e compare demanda, preço e potencial antes de
-            simular o seu custo.
-          </p>
+          <p className="vr-eyebrow">Oportunidades</p>
+          <h1>O que vale a pena vender</h1>
+          <p className="opp-lead">Escreva um produto ou toque num termo em alta. O Radar mostra preço, concorrência e o que mais vende, com dados do Mercado Livre.</p>
         </div>
       </header>
 
@@ -528,10 +531,18 @@ export function OpportunityRadar() {
             ))}
           {!trendsLoading && trends.length === 0 && (
             <small>
-              Tendências indisponíveis agora — a pesquisa funciona normalmente.
+              Tendências indisponíveis agora. A pesquisa funciona normalmente.
             </small>
           )}
         </div>
+        {!trendsLoading && categoryTrends.map((c) => (
+          <div className="opportunity-trends is-yours" key={c.categoryId}>
+            <span>Em alta {c.name ? "em " + c.name : "na sua categoria"}</span>
+            {c.keywords.map((keyword) => (
+              <button type="button" key={keyword} onClick={() => void runSearch(keyword)}>{keyword}</button>
+            ))}
+          </div>
+        ))}
       </section>
 
       {error && (
@@ -1166,50 +1177,57 @@ export function OpportunityRadar() {
         </>
       )}
 
-      {!loading && data && !data.summary && (
-        <div className="module-empty opportunity-empty opportunity-no-result">
-          <strong>Nenhum comparável para “{data.query}”</strong>
-          <span>
-            {data.message ??
-              "Nenhuma oportunidade comparável foi encontrada nessa pesquisa."}
-          </span>
-          {data.extensionRecommended && (
-            <a className="secondary inline" href="/extensao">
-              Abrir a extensão
-            </a>
-          )}
-        </div>
-      )}
-
-      {!loading && !data && (
-        <section className="opportunity-first-state">
-          <div className="opportunity-first-state-copy">
-            <h2>Comece por um produto real</h2>
-            <p>
-              Digite um termo ou toque numa tendência. O Radar lê os anúncios
-              comparáveis do Mercado Livre na hora e mostra:
-            </p>
-            <ul>
-              <li>
-                <strong>Faixa de preço</strong>
-                <span>mediana e faixa típica do mercado</span>
-              </li>
-              <li>
-                <strong>Demanda por anúncio</strong>
-                <span>vendas e faturamento estimados por mês</span>
-              </li>
-              <li>
-                <strong>Score</strong>
-                <span>nota de 0 a 100 com a confiança de cada dado</span>
-              </li>
-            </ul>
-            <small>
-              Quanto mais específico o termo — marca, modelo, quantidade ou
-              medida — melhores os comparáveis.
-            </small>
-          </div>
+      {!loading && !!data?.observed?.length && (
+        <section className="clean-panel">
+          <h2>Preços observados para “{data.query}”</h2>
+          <p>{data.observed.length} anúncios de concorrentes registrados nos últimos sete dias. Confira a composição do kit antes de comparar preços.</p>
+          <ul className="ads-margin-list">{data.observed.map(row =>
+            <li key={row.id} className="ads-margin-row"><div><strong>{row.title}</strong>
+              <p>{row.source} · {row.seller || row.id} · {new Date(row.at).toLocaleDateString("pt-BR")}</p>
+              <small>{row.daily != null ? `${row.daily.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} vendas/dia estimadas em ${row.days} dias de histórico` : "Histórico insuficiente para medir vendas"}</small>
+            </div><div><strong>{money.format(row.price)}</strong>
+              <p><a href={"/onde-comprar?q=" + encodeURIComponent(row.title)}>Pesquisar fornecedores</a></p></div></li>)}</ul>
         </section>
       )}
+      {!loading && data && !data.summary && !!data.bestSellers?.length && (
+        <section className="clean-panel opp-best" aria-labelledby="opp-best-title">
+          <p className="vr-eyebrow">Referência real do mercado</p>
+          <h2 id="opp-best-title">O que mais vende {data.category?.name ? "em " + data.category.name : "nesta categoria"}</h2>
+          <p>
+            Não achei ofertas iguais a “{data.query}” no catálogo, então trouxe os mais vendidos da categoria no Mercado Livre.
+            {data.bestSellersBand && (
+              <> O comprador paga, no meio da lista, <strong>{money.format(data.bestSellersBand.median)}</strong> (a maioria entre {money.format(data.bestSellersBand.p25)} e {money.format(data.bestSellersBand.p75)}).</>
+            )}
+          </p>
+          <ol className="opp-best-list">
+            {data.bestSellers.map((row) => (
+              <li key={row.id}>
+                <span className="opp-best-pos">{row.position}º</span>
+                {row.thumbnail ? <img src={row.thumbnail} alt="" loading="lazy" /> : <span className="opp-best-thumb" aria-hidden="true" />}
+                <div>
+                  {row.own && <span className="vr-chip-inline">Seu anúncio</span>}
+                  {row.permalink ? <a href={row.permalink} target="_blank" rel="noreferrer"><strong>{row.title}</strong></a> : <strong>{row.title}</strong>}
+                  <small>
+                    {row.price != null ? money.format(row.price) : "preço não informado"}
+                    {row.soldQuantity ? " · " + row.soldQuantity.toLocaleString("pt-BR") + " vendidos no total" : ""}
+                  </small>
+                </div>
+                {!row.own && <a className="clean-secondary" href={"/onde-comprar?q=" + encodeURIComponent(row.title)}>Onde comprar</a>}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+      {!loading && data && !data.summary && !data.bestSellers?.length && (
+        <section className="clean-panel opportunity-no-result">
+          <h2>{data.observed?.length ? "Ampliar a amostra" : `Sem preços comparáveis para “${data.query}”`}</h2>
+          <p>{data.message}</p>
+          <div className="vr-actions"><a className="clean-primary" href={"https://lista.mercadolivre.com.br/" + encodeURIComponent(data.query.trim().replace(/\s+/g, "-"))} target="_blank" rel="noreferrer">Ver ofertas no Mercado Livre ↗</a>
+          <a className="clean-secondary" href="/extensao">Registrar ofertas com a extensão</a></div>
+        </section>
+      )}
+
+      {!loading && !data && discovery}
     </section>
   );
 }

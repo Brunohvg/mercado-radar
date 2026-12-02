@@ -22,7 +22,9 @@ export async function PATCH(request: Request) {
       where: { sellerUserId: session.account.mercadoLivreUserId, supplier: { not: null } },
       select: { id: true, supplier: true },
     });
-    const ids = products.filter((p) => p.supplier!.trim() === parsed.data.from).map((p) => p.id);
+    // Mesmo nome com maiúsculas ou espaços diferentes conta como o mesmo fornecedor.
+    const same = (v: string) => v.trim().toLocaleLowerCase("pt-BR");
+    const ids = products.filter((p) => same(p.supplier!) === same(parsed.data.from)).map((p) => p.id);
     if (!ids.length) return NextResponse.json({ error: "Fornecedor não encontrado nos seus produtos." }, { status: 404 });
     await prisma.mercadoLivreProduct.updateMany({ where: { id: { in: ids } }, data: { supplier: to } });
     return NextResponse.json({ ok: true, updated: ids.length, supplier: to });

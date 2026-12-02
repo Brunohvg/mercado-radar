@@ -1091,10 +1091,13 @@
       $("reverseResult").hidden = true;
       if (!quoteOnly && body.reverse) {
         const r = body.reverse;
-        $("reverseMax").textContent = brl(r.forTargetMargin) + " por unidade";
+        $("reverseMax").textContent =
+          brl(r.maximumSupplierCost ?? r.forTargetMargin) + " por unidade";
         $("reverseDetail").textContent =
-          "Para ter " + pct(r.targetMarginPercent) + " de margem. Pagando " +
-          brl(r.breakEven) + " você empata. Informe o custo real para ver o lucro.";
+          "Teto para alcançar margem de " + pct(r.targetMarginPercent) +
+          " e ROI de " + pct(r.targetRoiPercent) + ". Limite individual: margem " +
+          brl(r.forTargetMargin) + ", ROI " + brl(r.forTargetRoi) +
+          ". Empate em " + brl(r.breakEven) + ". Confirme os custos antes de comprar.";
         $("reverseResult").hidden = false;
         notice("calcStatus", "");
         return;

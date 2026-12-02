@@ -445,3 +445,15 @@
 }
 
 .products-page .product-cost-suggestion { margin: 0 0 var(--s-2, 8px); padding: 8px 12px; border-radius: var(--r-sm); background: var(--info-tint); font-size: var(--fs-13, 13px); }
+
+/* Custo sempre à vista e fácil de mudar. */
+.products-lead { margin: 6px 0 0; color: var(--ink-500); max-width: 720px; font-size: var(--fs-16, 16px); }
+.products-page .page-header h1 { margin: 6px 0 0; }
+.products-notice { margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: var(--ok-tint); color: var(--ok); font-weight: 600; }
+.cost-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--brand-tint-2, var(--line)); background: var(--brand-tint); color: var(--brand); font: inherit; font-weight: 800; font-variant-numeric: tabular-nums; cursor: pointer; white-space: nowrap; }
+.cost-pill span { font-size: 12px; opacity: 0.8; }
+.cost-pill:hover { background: var(--brand); color: #fff; }
+.cost-pill.is-missing { background: var(--warn-tint); border-color: var(--warn-line, var(--line)); color: var(--warn-ink); }
+.cost-pill.is-missing:hover { background: var(--warn); color: #fff; }
+.cost-apply-past { display: flex; align-items: flex-start; gap: 8px; grid-column: 1 / -1; font-size: var(--fs-13, 13px); color: var(--ink-700); cursor: pointer; }
+.cost-apply-past input { margin-top: 2px; }

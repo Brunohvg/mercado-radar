@@ -1,3 +1,4 @@
+import { ordersHistoryCoverage } from "@/lib/order-sync-coverage";
 import { getWorkspaceSettings } from "@/lib/workspace-settings";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -92,20 +93,30 @@ export async function GET(request: Request) {
     const settings = await getWorkspaceSettings(session.account.workspaceId);
     const sellerUserId = session.account.mercadoLivreUserId;
 
-    const lastOrderSync = await prisma.syncRun.findFirst({ where: { workspaceId: session.account.workspaceId, kind: "ML_ORDERS", status: "SUCCESS" }, orderBy: { finishedAt: "desc" } });
-    const syncMeta = lastOrderSync?.metadata as { days?: number; truncated?: boolean } | null;
-    const historyComplete = Boolean(lastOrderSync?.finishedAt && Date.now() - lastOrderSync.finishedAt.getTime() < 36 * 60 * 60 * 1000 && (syncMeta?.days ?? 0) >= 30 && syncMeta?.truncated === false);
+    const historyComplete = (await ordersHistoryCoverage({ workspaceId: session.account.workspaceId, days: 30, maxAgeMs: 36 * 60 * 60 * 1000 })).complete;
     const count = await prisma.mercadoLivreProduct.count({
       where: { sellerUserId },
     });
 
+    // Lista com mais de 6 horas é conferida de novo: anúncio apagado no Mercado Livre some sozinho.
+    const lastSync = await prisma.syncRun.findFirst({
+      where: { workspaceId: session.account.workspaceId, kind: "ML_PRODUCTS", status: "SUCCESS" },
+      orderBy: { startedAt: "desc" },
+      select: { startedAt: true },
+    });
+    const stale = lastSync != null && Date.now() - lastSync.startedAt.getTime() > 6 * 60 * 60 * 1000;
+
     let sync = null;
     if (refresh || count === 0) {
       sync = await syncMercadoLivreProducts();
+    } else if (stale) {
+      // Conferência automática: se o Mercado Livre falhar agora, mostra a última lista.
+      sync = await syncMercadoLivreProducts().catch(() => null);
     }
 
+    // Encerrados e apagados no Mercado Livre saem das listas; as vendas antigas continuam no histórico.
     const products = await prisma.mercadoLivreProduct.findMany({
-      where: { sellerUserId },
+      where: { sellerUserId, status: { not: "closed" } },
       orderBy: [
         { status: "asc" },
         { soldQuantity: "desc" },
@@ -406,6 +417,7 @@ export async function GET(request: Request) {
         total: products.length,
         active: active.length,
         paused: products.filter((item) => item.status === "paused").length,
+        closed: await prisma.mercadoLivreProduct.count({ where: { sellerUserId, status: "closed" } }),
         stockUnits,
         soldUnits,
       },

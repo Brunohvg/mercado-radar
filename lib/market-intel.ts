@@ -1,3 +1,4 @@
+import { ordersHistoryCoverage } from "@/lib/order-sync-coverage";
 /**
  * Inteligência de mercado: grava as leituras de anúncios e calcula as
  * estimativas a partir do histórico. Toda regra de estimativa está em
@@ -82,6 +83,7 @@ export async function recordObservations(input: {
         id: true,
         lastPrice: true,
         lastSoldLower: true,
+        lastSoldUpper: true,
         lastReviews: true,
         lastSnapshotAt: true,
       },
@@ -116,6 +118,7 @@ export async function recordObservations(input: {
       !last ||
       toNum(last.lastPrice) !== (l.price ?? null) ||
       (last.lastSoldLower ?? null) !== (sold.lower ?? null) ||
+      (last.lastSoldUpper ?? null) !== (sold.upper ?? null) ||
       (last.lastReviews ?? null) !== (l.reviews ?? null);
     const due =
       !last?.lastSnapshotAt ||
@@ -133,12 +136,12 @@ export async function recordObservations(input: {
       lastPrice: l.price ?? undefined,
       lastOriginalPrice: l.originalPrice ?? null,
       lastSoldLower: sold.lower ?? undefined,
-      lastSoldUpper: sold.upper ?? undefined,
+      lastSoldUpper: sold.lower == null ? undefined : sold.upper,
       lastSoldLabel: l.soldLabel ?? undefined,
       lastReviews: l.reviews ?? undefined,
       lastRating: l.rating ?? undefined,
-      freeShipping: Boolean(l.freeShipping),
-      fulfillment: Boolean(l.fulfillment),
+      freeShipping: l.freeShipping,
+      fulfillment: l.fulfillment,
       bestSellerRank: l.bestSellerRank ?? null,
       bestSellerLabel: l.bestSellerLabel ?? null,
       isOwn: ownSet.has(l.id),
@@ -229,7 +232,7 @@ export async function recordOwnListings(
     id: string;
     title: string;
     price: number | null;
-    soldQuantity: number;
+    soldQuantity: number | null;
     visitsTotal: number | null;
     dateCreated: string | null;
     permalink: string | null;
@@ -274,7 +277,7 @@ export async function recordOwnListings(
       lastSoldUpper: item.soldQuantity,
       freeShipping: item.freeShipping,
       fulfillment: item.fulfillment,
-      dateCreated: created && !Number.isNaN(created.getTime()) ? created : null,
+      dateCreated: created && !Number.isNaN(created.getTime()) ? created : undefined,
       isOwn: true,
       lastSeenAt: now,
       ...(takeSnapshot ? { lastSnapshotAt: now } : {}),
@@ -372,20 +375,9 @@ async function officialFactsFor(
   const facts = new Map<string, OfficialFacts>();
   if (!ids.length) return facts;
 
-  const lastOrdersSync = await prisma.syncRun.findFirst({
-    where: { workspaceId, kind: "ML_ORDERS", status: "SUCCESS" },
-    orderBy: { finishedAt: "desc" },
-    select: { finishedAt: true, metadata: true },
-  });
-  const meta = (lastOrdersSync?.metadata ?? {}) as {
-    days?: number;
-    truncated?: boolean;
-  };
-  const usable =
-    lastOrdersSync?.finishedAt &&
-    Date.now() - lastOrdersSync.finishedAt.getTime() <= 3 * DAY_MS &&
-    Number(meta.days ?? 0) >= OFFICIAL_WINDOW_DAYS &&
-    meta.truncated === false;
+  const usable = (
+    await ordersHistoryCoverage({ workspaceId, days: OFFICIAL_WINDOW_DAYS, maxAgeMs: 3 * DAY_MS })
+  ).complete;
   // Sem uma sincronização completa de 30 dias, não dá para chamar de "oficial":
   // o anúncio cai para histórico ou estimativa.
   if (!usable) return facts;

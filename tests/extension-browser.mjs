@@ -1176,16 +1176,33 @@ try {
               note: "Simulação de custos.",
               result: null,
             };
-            if (qa.reverseMode && !p.quoteOnly && p.supplierPrice == null)
+            if (qa.reverseMode && !p.quoteOnly && p.supplierPrice == null) {
+              if (p.shippingCost == null || p.taxPercent == null)
+                return ok({
+                  ...body,
+                  availability: "PARTIAL",
+                  assumptions: [
+                    { field: "taxPercent", text: "Imposto pendente.", material: true },
+                    { field: "shippingCost", text: "Frete do vendedor pendente.", material: true },
+                  ],
+                  reverse: null,
+                });
               return ok({
                 ...body,
                 needs: [],
-                assumptions: [
-                  { field: "taxPercent", text: "Imposto não informado: calculado sem imposto.", material: true },
-                  { field: "shippingCost", text: "<b>Abaixo de R$ 79</b> o frete é pago pelo comprador.", material: false },
-                ],
-                reverse: { forTargetMargin: 21.5, breakEven: 31.5, targetMarginPercent: 20 },
+                assumptions: [],
+                availability: "REVERSE",
+                reverse: {
+                  forTargetMargin: 21.5,
+                  forTargetRoi: 17.5,
+                  maximumSupplierCost: 17.5,
+                  limitingTarget: "ROI",
+                  breakEven: 31.5,
+                  targetMarginPercent: 20,
+                  targetRoiPercent: 30,
+                },
               });
+            }
             if (!needs.length && !p.quoteOnly) {
               const purchase = round(
                   p.supplierPrice *
@@ -1434,25 +1451,46 @@ try {
     },
   );
   await check(
-    "without cost or tax the calculator answers how much the seller can pay, with visible assumptions",
+    "reverse profitability waits for confirmed tax and seller freight, then shows the combined margin and ROI limit",
     async () => {
       await page.evaluate(() => {
         __qa.reverseMode = true;
+        __qa.autoItem = false;
+        __qa.packageShipping = false;
       });
       const before = { cost: await page.locator("#supplierPrice").inputValue() };
       await page.locator("#supplierPrice").fill("");
+      if (!(await page.locator("#shippingCost").isVisible()))
+        await page.locator("#editCostInputs").click();
+      await page.locator("#shippingCost").fill("");
+      await page.locator("#taxPercent").fill("");
+      const previousCalls = await page.evaluate(() => __qa.calls.length);
+      await page.locator("#calculate").click();
+      await page.waitForFunction(
+        (count) => __qa.calls.slice(count).some((call) =>
+          call.path === "/api/extension/profitability" && !call.body.quoteOnly,
+        ),
+        previousCalls,
+      );
+      await page.waitForFunction(() => !document.querySelector("#calculate").disabled);
+      assert.equal(await page.locator("#reverseResult").isVisible(), false);
+      assert.equal(await page.locator("#calcResult").isVisible(), false);
+      await page.locator("#shippingCost").fill("0");
+      await page.locator("#taxPercent").fill("6");
       await page.locator("#calculate").click();
       await page.locator("#reverseResult").waitFor();
-      assert.match(await page.locator("#reverseMax").innerText(), /R\$\s?21,50 por unidade/);
-      assert.match(await page.locator("#reverseDetail").innerText(), /20% de margem.*R\$\s?31,50 você empata/);
+      assert.match(await page.locator("#reverseMax").innerText(), /R\$\s?17,50 por unidade/);
+      assert.match(await page.locator("#reverseDetail").innerText(), /margem de 20%.*ROI de 30%.*ROI R\$\s?17,50/);
       const notes = await page.locator("#calcAssumptions li").allInnerTexts();
-      assert.equal(notes.length, 2);
-      assert.equal(await page.locator("#calcAssumptions li.material").count(), 1);
+      assert.equal(notes.length, 0);
+      assert.equal(await page.locator("#calcAssumptions li.material").count(), 0);
       assert.equal(await page.locator("#calcAssumptions b").count(), 0, "assumptions render as text");
       const sent = await page.evaluate(() =>
         __qa.calls.filter((c) => c.path === "/api/extension/profitability" && !c.body.quoteOnly).at(-1).body,
       );
       assert.equal("supplierPrice" in sent && sent.supplierPrice != null, false);
+      assert.equal(sent.shippingCost, 0);
+      assert.equal(sent.taxPercent, 6);
       await page.evaluate(() => {
         __qa.reverseMode = false;
       });

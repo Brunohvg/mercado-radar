@@ -1,7 +1,10 @@
 "use client";
 
 import { SetupChecklist } from "@/components/setup-checklist";
+import { HomeSignals } from "@/components/home-signals";
 import { PilotBriefing } from "@/components/pilot-briefing";
+import { RadarAssistant } from "@/components/radar-assistant";
+import { LiveFeed } from "@/components/live-feed";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -44,6 +47,17 @@ type Payload = {
   };
   decisions: Decision[];
 };
+type PulseSum = { revenue: number; orders: number; profit: number | null; profitOrders: number };
+type Pulse = { days: number; current: PulseSum; previous: PulseSum; yesterday: PulseSum; today: PulseSum };
+
+/** Variação contra o período anterior, em texto curto ("↑ 12%"). */
+function delta(cur: number | null, prev: number | null) {
+  if (cur == null || prev == null || prev <= 0) return null;
+  const d = ((cur - prev) / prev) * 100;
+  if (Math.abs(d) < 1) return { text: "igual", tone: "flat" };
+  return { text: `${d > 0 ? "↑" : "↓"} ${Math.abs(d).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%`, tone: d > 0 ? "up" : "down" };
+}
+
 const money = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
@@ -53,6 +67,17 @@ const percent = (n: number | null) =>
     ? "—"
     : `${n.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 
+// Saudação pela hora do vendedor (Brasil). Calculada só no navegador: o servidor roda em UTC
+// e, à noite no Brasil, dizia "Bom dia" e ainda gerava erro de hidratação.
+function useGreeting() {
+  const [greeting, setGreeting] = useState("Olá");
+  useEffect(() => {
+    const h = Number(new Intl.DateTimeFormat("pt-BR", { hour: "numeric", hourCycle: "h23", timeZone: "America/Sao_Paulo" }).format(new Date()));
+    setGreeting(h >= 5 && h < 12 ? "Bom dia" : h >= 12 && h < 18 ? "Boa tarde" : "Boa noite");
+  }, []);
+  return greeting;
+}
+
 export function ExecutiveDashboard() {
   const [days, setDays] = useState(30);
   const [data, setData] = useState<Payload | null>(null);
@@ -60,6 +85,18 @@ export function ExecutiveDashboard() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const run = useRef(0);
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const [pulse, setPulse] = useState<Pulse | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/home/pulse?days=${days}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b) => alive && b?.current && setPulse(b as Pulse))
+      .catch(() => null);
+    return () => {
+      alive = false;
+    };
+  }, [days, refreshVersion]);
   const load = useCallback(async () => {
     const current = ++run.current;
     setLoading(true);
@@ -105,6 +142,7 @@ export function ExecutiveDashboard() {
         ),
       );
       await load();
+      setRefreshVersion(v => v + 1);
       if (results.some((r) => r.sync?.truncated))
         setError(
           "Importação parcial. Há mais dados no Mercado Livre; os indicadores mostram apenas o histórico importado.",
@@ -125,39 +163,42 @@ export function ExecutiveDashboard() {
   );
   const summary = visible?.summary;
   const coverage = summary?.profitCoveragePercent;
+  const greeting = useGreeting();
+  const storeName = visible?.workspaceName || visible?.nickname || "sua loja";
   return (
-    <section className="overview-dashboard" aria-busy={loading || refreshing}>
-      <header className="page-header clean-page-header">
-        <div>
-          <p className="page-kicker">
-            {visible?.workspaceName || "Minha operação"}
+    <section className="overview-dashboard home-v2" aria-busy={loading || refreshing}>
+      <header className="home-hero">
+        <div className="home-hero-copy">
+          <p className="vr-eyebrow">Vidalys Radar <span>•</span> {visible?.nickname || storeName}</p>
+          <h1>{greeting}, {storeName}.</h1>
+          <p>
+            {visible?.connected && pulse
+              ? `Ontem você vendeu ${money.format(pulse.yesterday.revenue)} em ${pulse.yesterday.orders} pedido${pulse.yesterday.orders === 1 ? "" : "s"}` +
+                (pulse.today.orders ? `; hoje já são ${pulse.today.orders}.` : ".") +
+                " Logo abaixo está o que fazer primeiro."
+              : visible?.connected
+                ? "Lendo suas vendas…"
+                : "O Radar lê suas vendas, estoque e anúncios e diz o que fazer, em linguagem simples."}
           </p>
-          <h1>Seu radar de decisões</h1>
-          <p>Saiba onde agir para proteger lucro e fazer o estoque girar.</p>
         </div>
-        <div className="page-header-actions">
-          <select
-            className="clean-select"
-            aria-label="Período dos indicadores"
-            value={days}
-            onChange={(e) => setDays(Number(e.target.value))}
-            disabled={refreshing}
-          >
-            <option value={7}>Últimos 7 dias</option>
-            <option value={30}>Últimos 30 dias</option>
-            <option value={90}>Últimos 90 dias</option>
-          </select>
+        <div className="home-hero-actions">
+          <div className="vr-segmented" role="group" aria-label="Período dos indicadores">
+            {[7, 30, 90].map((d) => (
+              <button key={d} type="button" aria-pressed={days === d} disabled={refreshing} onClick={() => setDays(d)}>
+                {d} dias
+              </button>
+            ))}
+          </div>
           <button
             className="clean-secondary"
             onClick={() => void refresh()}
             disabled={refreshing || loading || !visible?.connected}
           >
-            {refreshing ? "Sincronizando…" : "Atualizar dados"}
+            {refreshing ? "Atualizando…" : "Atualizar dados"}
           </button>
         </div>
       </header>
-      <SetupChecklist />
-      <PilotBriefing />
+
       {error && (
         <div className="error" role="alert">
           {error} <button onClick={() => void load()}>Tentar novamente</button>
@@ -171,136 +212,102 @@ export function ExecutiveDashboard() {
       )}
       {visible && !visible.connected && (
         <section className="radar-welcome clean-panel">
-          <span className="radar-symbol" aria-hidden="true">
-            ◎
-          </span>
-          <p className="page-kicker">Comece pelo que importa</p>
-          <h2>Transforme suas vendas em decisões.</h2>
+          <h2>Conecte o Mercado Livre</h2>
           <p>
-            Conecte sua conta, confira os custos e descubra quanto sobra em cada
-            produto.
+            Conecte sua conta e o Radar mostra quanto sobra em cada produto e o que fazer primeiro.
           </p>
           <div className="radar-start-steps">
             <span>01 · Conectar Mercado Livre</span>
-            <span>02 · Definir custos e impostos</span>
-            <span>03 · Encontrar sua próxima ação</span>
+            <span>02 · Informar custos e imposto</span>
+            <span>03 · Seguir as ações do dia</span>
           </div>
           <Link className="clean-primary" href="/integracoes">
             Conectar minha conta
           </Link>
-          <Link href="/configuracoes">Configurar minha operação →</Link>
         </section>
       )}
       {visible?.connected && (
         <>
-          {!visible.configured && (
-            <div className="radar-notice">
-              <div>
-                <strong>Complete o perfil financeiro</strong>
-                <p>
-                  Confirme seu imposto e o custo de embalagem/operação para
-                  liberar o lucro e as recomendações.
-                </p>
-              </div>
-              <Link className="clean-secondary" href="/configuracoes">
-                Definir custos
-              </Link>
-            </div>
-          )}
-          <section
-            className="clean-kpi-grid"
-            aria-label="Indicadores do período"
-          >
+          <section className="clean-kpi-grid home-kpis" aria-label="Indicadores do período">
             <article className="clean-kpi-card">
-              <span>Receita paga</span>
+              <i className="vr-chip vr-chip--blue" aria-hidden="true">R$</i>
+              <span>Vendas</span>
               <strong>{money.format(summary?.grossRevenue ?? 0)}</strong>
+              <Delta d={pulse?.days === days ? delta(pulse.current.revenue, pulse.previous.revenue) : null} days={days} />
               <small>
                 {summary?.orders ?? 0} pedidos · {summary?.units ?? 0} unidades
               </small>
             </article>
-            <article
-              className={
-                "clean-kpi-card " +
-                (summary && summary.realizedProfit < 0
-                  ? "radar-loss"
-                  : "accent")
-              }
-            >
-              <span>Lucro conhecido · antes de Ads</span>
+            <article className={"clean-kpi-card " + (summary && summary.realizedProfit < 0 ? "radar-loss" : "accent")}>
+              <i className="vr-chip vr-chip--cyan" aria-hidden="true">↗</i>
+              <span>Lucro</span>
               <strong>
-                {summary?.profitReadyCount
-                  ? money.format(summary.realizedProfit)
-                  : "A apurar"}
+                {summary?.profitReadyCount ? money.format(summary.realizedProfit) : "A apurar"}
               </strong>
+              <Delta d={pulse?.days === days ? delta(pulse.current.profit, pulse.previous.profit) : null} days={days} />
               <small>
-                {summary?.profitReadyCount ?? 0} pedidos com custos completos
+                antes de anúncios · {summary?.profitReadyCount ?? 0} pedidos com custo
               </small>
             </article>
             <article className="clean-kpi-card">
-              <span>Margem conhecida</span>
+              <i className="vr-chip vr-chip--green" aria-hidden="true">%</i>
+              <span>Margem</span>
               <strong>{percent(summary?.realizedMarginPercent ?? null)}</strong>
               <small>
-                {coverage == null ? "sem vendas no período" : `em ${coverage.toFixed(0)}% da receita · `}
-                {coverage != null && <Link href="/vendas">ver vendas</Link>}
+                {coverage == null ? "sem vendas no período" : <>de cada R$ 100 vendidos · <Link href="/vendas">ver vendas</Link></>}
               </small>
             </article>
             <article className="clean-kpi-card">
-              <span>Capital conhecido em estoque</span>
+              <i className="vr-chip vr-chip--amber" aria-hidden="true">▣</i>
+              <span>Dinheiro em estoque</span>
               <strong>
-                {decisions.some((d) => d.inventoryCapital != null)
-                  ? money.format(inventoryCapital)
-                  : "A apurar"}
+                {decisions.some((d) => d.inventoryCapital != null) ? money.format(inventoryCapital) : "A apurar"}
               </strong>
               <small>
-                {decisions.filter((d) => d.inventoryCapital != null).length} de{" "}
-                {decisions.length} produtos com custo
+                pelo custo de {decisions.filter((d) => d.inventoryCapital != null).length} de {decisions.length} produtos
               </small>
             </article>
           </section>
-          <section
-            className="radar-discover clean-panel"
-            aria-label="Pesquisar uma oportunidade"
-          >
-            <div>
-              <p className="page-kicker">Sua próxima oportunidade</p>
-              <h2>O que você está pensando em vender?</h2>
-              <p>
-                Cole o link do anúncio ou digite o produto. Mostramos fornecedores
-                e quanto você pode pagar para ter lucro.
-              </p>
+
+          {!visible.configured && (
+            <p className="home-note">
+              Seu imposto ainda não foi informado, então o lucro considera 0% de imposto.{" "}
+              <Link href="/configuracoes">Informar agora</Link>
+            </p>
+          )}
+
+          <section className="home-today" aria-label="O que fazer hoje">
+            <div className="home-grid">
+              <PilotBriefing key={refreshVersion} />
+              <div className="home-side">
+                <LiveFeed />
+                <SetupChecklist key={refreshVersion} />
+              </div>
             </div>
-            <form action="/onde-comprar" method="GET">
-              <label className="sr-only" htmlFor="dashboard-product-search">
-                Produto para pesquisar
-              </label>
-              <input
-                id="dashboard-product-search"
-                type="search"
-                name="q"
-                minLength={2}
-                maxLength={300}
-                required
-                placeholder="Link do anúncio ou nome do produto"
-              />
-              <button className="clean-primary" type="submit">
-                Começar →
-              </button>
-            </form>
-            <Link href="/analisar">Só quero calcular o lucro de um anúncio →</Link>
           </section>
+
+          <HomeSignals key={"signals-" + refreshVersion} />
+
+          <RadarAssistant />
+
           <footer className="radar-data-note">
             <span>
               {visible.lastSyncedAt
                 ? `Vendas atualizadas em ${new Date(visible.lastSyncedAt).toLocaleString("pt-BR")}`
                 : "Vendas ainda não sincronizadas"}
             </span>
-            <span>
-              Decisões orientam sua revisão. Preços e compras dependem da sua
-              aprovação.
-            </span>
           </footer>
         </>
       )}
     </section>
+  );
+}
+
+function Delta({ d, days }: { d: { text: string; tone: string } | null; days: number }) {
+  if (!d) return null;
+  return (
+    <span className={"home-delta is-" + d.tone} title={`Comparado com os ${days} dias anteriores`}>
+      {d.text} <i>vs. {days} dias antes</i>
+    </span>
   );
 }

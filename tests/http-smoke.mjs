@@ -294,6 +294,26 @@ try {
     `INSERT INTO "MercadoLivreOrderItem" (id,"externalKey","orderId","mlItemId",title,quantity,"unitPrice","unitCost",profit,"updatedAt") SELECT id||'item',id||'key',id,'MLB999000001','Kit ilhós nº54 dourado e prata',1,100,40,36,NOW() FROM "MercadoLivreOrder" WHERE "sellerUserId"=$1`,
     [prefix + "100"],
   );
+  await check("Ads portfolio isolates workspaces, protects the session and caches incomplete evidence", async () => {
+    const a = await req("/api/ml/ads/recommendations", cookieA);
+    const b = await req("/api/ml/ads/recommendations", cookieB);
+    assert.equal(a.status, 200, a.text);
+    assert.equal(b.status, 200, b.text);
+    assert.deepEqual(a.json.items.map(i => i.id), ["MLB999000001"]);
+    assert.deepEqual(b.json.items.map(i => i.id), ["MLB999000002"]);
+    assert.equal(a.json.items[0].daily, 0);
+    assert.equal(a.json.items[0].action, "Aguardar dados");
+    assert.deepEqual((await req("/api/ml/ads/recommendations", cookieA)).json, a.json);
+    assert.equal((await req("/api/ml/ads/recommendations")).status, 401);
+  });
+  await check("market observations match the query and stay within the workspace when catalog offers are missing", async () => {
+    for (const user of [userA, userB]) await insert("MarketItem", {
+      workspaceId:user.workspaceId, id:prefix+user.id, title:"Microfone condensador QA", lastPrice:87.5, updatedAt:now,
+    });
+    const r = await req("/api/ml/opportunity-search", cookieA, "POST", {query:"Microfone condensador QA"});
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.json.observed.map(row => [row.id,row.price]), [[prefix+userA.id,87.5]]);
+  });
   for (const [suffix, status, refund] of [
     ["pending", "confirmed", false],
     ["cancel", "cancelled", false],
@@ -496,6 +516,9 @@ try {
       assert.equal(quote.json.nextAction.title, "Completar custos de venda");
       assert.equal(quote.json.nextAction.tab, "mercado");
       assert.ok(quote.json.best.missing.includes("frete do vendedor"));
+      const history = await req(`/api/sourcing/opportunities/${id}/search`, cookieA, "POST");
+      assert.equal(history.json.search.previousQuotes[0].name, "Distribuidor Teste");
+      assert.equal(history.json.search.previousQuotes[0].unitPrice, 0.018);
       const quotePath = `/api/sourcing/quotes/${quote.json.quotes[0].id}`;
       const updatedQuote = { unitPrice: 0.01799, freightCost: null, source: "COTACAO_RECEBIDA" };
       assert.equal((await req(quotePath, cookieB, "PATCH", updatedQuote)).status, 404);
@@ -769,6 +792,11 @@ try {
         'UPDATE "MarketItem" SET "lastSeenAt"=$1,"lastPrice"=42,"lastSoldLower"=100 WHERE "workspaceId"=$2 AND id=$3',
         [at, userA.workspaceId, "MLB999000100"],
       );
+      // Monitoring uses the dated observation, including when the item summary is newer.
+      await insert("MarketItemSnapshot", {
+        id: prefix + "datedObservation", workspaceId: userA.workspaceId,
+        itemId: "MLB999000100", observedAt: at, price: 42, soldLower: 100, source: "PAGE",
+      });
       const r = await req(
         "/api/intelligence/competitors/watch",
         cookieA,
@@ -1550,6 +1578,7 @@ try {
       assert.equal(response.json.shippingKnown, false);
       assert.equal(response.json.shippingEstimated, true);
       assert.equal(response.json.result.profit, 31.15);
+      assert.equal(response.json.availability, "ASSUMED");
       const automatic = await req(
         "/api/extension/profitability",
         "",
@@ -1580,13 +1609,13 @@ try {
         },
         extensionHeaders(),
       );
-      // Sem cotação de frete: calcula mesmo assim, com a suposição à vista.
+      // Sem cotação de frete, o custo fica desconhecido e bloqueia resultado final.
       assert.equal(missing.json.shippingSource, "UNAVAILABLE");
-      assert.equal(missing.json.fees.shippingCost, 0);
+      assert.equal(missing.json.fees.shippingCost, null);
       assert.equal(missing.json.shippingPending, true);
-      assert.equal(missing.json.availability, "ASSUMED");
+      assert.equal(missing.json.availability, "PARTIAL");
       assert.ok(missing.json.assumptions.some((a) => a.field === "shippingCost" && a.material));
-      assert.notEqual(missing.json.result, null);
+      assert.equal(missing.json.result, null);
       const invalid = await req(
         "/api/extension/profitability",
         "",
@@ -1669,7 +1698,7 @@ try {
     },
   );
   await check(
-    "missing tax, freight and cost become visible assumptions and a reverse answer, never a silent profit",
+    "missing tax or freight stays unknown and blocks reverse profitability until confirmed",
     async () => {
       const r = await req(
         "/api/extension/profitability",
@@ -1680,24 +1709,31 @@ try {
       );
       assert.equal(r.status, 200, r.text);
       assert.equal(r.json.result, null);
-      assert.deepEqual(r.json.needs, []);
+      assert.ok(r.json.needs.includes("shippingCost"));
       assert.equal(r.json.feeSource, "MERCADO_LIVRE_API");
       const fields = r.json.assumptions.map((a) => a.field).sort();
       assert.deepEqual(fields, ["shippingCost", "taxPercent"]);
-      assert.match(r.json.assumptions.find((a) => a.field === "shippingCost").text, /comprador/);
+      assert.match(r.json.assumptions.find((a) => a.field === "shippingCost").text, /não confirmam frete zero/);
       const { supplierPrice, ...withoutCost } = simulation;
       assert.ok(supplierPrice > 0);
-      const reverse = await req("/api/extension/profitability", "", "POST", withoutCost, extensionHeaders());
+      const incompleteReverse = await req("/api/extension/profitability", "", "POST", withoutCost, extensionHeaders());
+      assert.equal(incompleteReverse.json.availability, "PARTIAL");
+      assert.equal(incompleteReverse.json.reverse, null);
+      const completeReversePayload = { ...withoutCost, shippingCost: 0, taxPercent: 4 };
+      const reverse = await req("/api/extension/profitability", "", "POST", completeReversePayload, extensionHeaders());
       assert.equal(reverse.status, 200, reverse.text);
       assert.equal(reverse.json.availability, "REVERSE");
       assert.equal(reverse.json.result, null);
       assert.ok(reverse.json.reverse.breakEven >= reverse.json.reverse.forTargetMargin);
       assert.equal(reverse.json.reverse.targetMarginPercent, 20);
-      const saveReverse = await req("/api/extension/profitability", "", "POST", { ...withoutCost, save: true }, extensionHeaders());
+      assert.equal(reverse.json.reverse.targetRoiPercent, 30);
+      assert.ok(reverse.json.reverse.maximumSupplierCost <= reverse.json.reverse.forTargetMargin);
+      assert.ok(reverse.json.reverse.maximumSupplierCost <= reverse.json.reverse.forTargetRoi);
+      const saveReverse = await req("/api/extension/profitability", "", "POST", { ...completeReversePayload, save: true }, extensionHeaders());
       assert.equal(saveReverse.status, 422);
       // A calculadora do site usa a mesma regra da extensão.
       assert.equal((await req("/api/calculator", "", "POST", withoutCost)).status, 401);
-      const web = await req("/api/calculator", cookieA, "POST", withoutCost);
+      const web = await req("/api/calculator", cookieA, "POST", completeReversePayload);
       assert.equal(web.status, 200, web.text);
       assert.equal(web.json.availability, "REVERSE");
       assert.deepEqual(web.json.reverse, reverse.json.reverse);

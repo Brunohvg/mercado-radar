@@ -239,12 +239,8 @@ export function MonitoringDashboard() {
     <section className="monitoring-page">
       <header className="page-header clean-page-header">
         <div>
-          <p className="page-kicker">Mercado</p>
           <h1>Monitoramento</h1>
-          <p>
-            Preço e leituras dos anúncios que você salvou. Dados privados
-            dependem da conta autorizada.
-          </p>
+          <p>Acompanhe mudanças nos anúncios salvos.</p>
         </div>
         <div className="page-header-actions">
           <button
@@ -266,6 +262,7 @@ export function MonitoringDashboard() {
       {!loading && (
         <>
           {summary.total > 0 && (
+          <details className="work-details"><summary>Resumo do monitoramento</summary>
           <section className="clean-kpi-grid">
             <article className="clean-kpi-card">
               <span>Monitorados</span>
@@ -288,6 +285,7 @@ export function MonitoringDashboard() {
               <small>de {summary.momentumReady} com histórico suficiente</small>
             </article>
           </section>
+          </details>
           )}
 
           {alerts.length > 0 && (

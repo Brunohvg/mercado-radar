@@ -27,6 +27,19 @@ export async function GET(request: Request) {
     getUnansweredQuestions({ accessToken: s.ml.accessToken, sellerId: s.sellerId, limit: 50 }).catch(() => null),
   ]);
   const questionText = new Map((unanswered ?? []).map((q) => [q.id, q.text]));
+  // As perguntas mais antigas primeiro: são as que mais custam venda.
+  const oldest = (unanswered ?? []).slice(0, 5);
+  const titles = oldest.length
+    ? new Map(
+        (
+          await prisma.mercadoLivreProduct.findMany({
+            where: { sellerUserId: s.sellerId, mlItemId: { in: [...new Set(oldest.map((q) => q.itemId))] } },
+            select: { mlItemId: true, title: true },
+          })
+        ).map((p) => [p.mlItemId, p.title]),
+      )
+    : new Map<string, string>();
+  const questions = oldest.map((q) => ({ id: q.id, itemId: q.itemId, title: titles.get(q.itemId) ?? q.itemId, text: q.text, at: q.dateCreated }));
   const feed = buildFeed(rows).map((e) => ({
     ...e,
     detail: e.kind === "question" && e.ref ? questionText.get(e.ref) ?? null : null,
@@ -37,6 +50,7 @@ export async function GET(request: Request) {
       receiving: Boolean(ever),
       lastAt: ever?.createdAt ?? null,
       unansweredQuestions: unanswered?.length ?? null,
+      questions,
       callbackUrl: new URL("/api/webhooks/mercadolivre", getPublicOrigin(request)).toString(),
       feed,
     },

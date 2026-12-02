@@ -1157,3 +1157,19 @@ main .content h1 { font-size: clamp(26px, 2.4vw, 34px); }
 .live-feed-setup p { margin: 0; }
 .live-feed-setup code { padding: 8px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line); font-size: 12px; word-break: break-all; }
 .live-feed-muted { margin: 0; color: var(--ink-500); font-size: 12px; }
+
+/* Perguntas para responder no Início */
+.qa-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.qa-row { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-left: 3px solid var(--warn-strong); border-radius: 10px; background: var(--surface); }
+.qa-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.qa-head > div { display: grid; gap: 3px; min-width: 0; }
+.qa-head strong { font-size: 13.5px; color: var(--ink-900); overflow-wrap: anywhere; }
+.qa-head small { color: var(--ink-400); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qa-box { display: grid; gap: 8px; }
+.qa-box textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-size: 13.5px; resize: vertical; background: var(--surface-2); }
+.qa-box textarea:focus { outline: 2px solid var(--brand); outline-offset: 1px; background: var(--surface); }
+.qa-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.qa-cancel { margin-left: auto; color: var(--ink-500); font-size: 12.5px; font-weight: 700; }
+.qa-error { margin: 0; color: var(--risk); font-size: 12.5px; }
+.qa-note { color: var(--ink-400); font-size: 11.5px; }
+.live-feed .qa-list > li.qa-row { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 10px; }

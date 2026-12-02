@@ -57,6 +57,17 @@ const percent = (n: number | null) =>
     ? "—"
     : `${n.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 
+// Saudação pela hora do vendedor (Brasil). Calculada só no navegador: o servidor roda em UTC
+// e, à noite no Brasil, dizia "Bom dia" e ainda gerava erro de hidratação.
+function useGreeting() {
+  const [greeting, setGreeting] = useState("Olá");
+  useEffect(() => {
+    const h = Number(new Intl.DateTimeFormat("pt-BR", { hour: "numeric", hourCycle: "h23", timeZone: "America/Sao_Paulo" }).format(new Date()));
+    setGreeting(h >= 5 && h < 12 ? "Bom dia" : h >= 12 && h < 18 ? "Boa tarde" : "Boa noite");
+  }, []);
+  return greeting;
+}
+
 export function ExecutiveDashboard() {
   const [days, setDays] = useState(30);
   const [data, setData] = useState<Payload | null>(null);
@@ -131,10 +142,7 @@ export function ExecutiveDashboard() {
   );
   const summary = visible?.summary;
   const coverage = summary?.profitCoveragePercent;
-  const greeting = (() => {
-    const h = new Date().getHours();
-    return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
-  })();
+  const greeting = useGreeting();
   const storeName = visible?.workspaceName || visible?.nickname || "sua loja";
   return (
     <section className="overview-dashboard home-v2" aria-busy={loading || refreshing}>
@@ -243,6 +251,8 @@ export function ExecutiveDashboard() {
             </p>
           )}
 
+          <SetupChecklist key={refreshVersion} />
+
           <AccountHealth key={"health-" + refreshVersion} />
 
           <div className="home-grid">
@@ -271,7 +281,6 @@ export function ExecutiveDashboard() {
               </section>
             </div>
           </div>
-          <SetupChecklist key={refreshVersion} />
           <footer className="radar-data-note">
             <span>
               {visible.lastSyncedAt

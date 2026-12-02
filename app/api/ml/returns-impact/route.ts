@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getMlSession } from "@/lib/mercado-livre";
-import { returnsImpact, type ReturnOrderRow } from "@/lib/returns-impact";
+import { returnCause, returnsImpact, type ReturnOrderRow } from "@/lib/returns-impact";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +29,7 @@ export async function GET(request: Request) {
   const rows: ReturnOrderRow[] = [];
   for (const o of orders) {
     const claimed = hasClaim(o.raw);
+    const cause = o.refundDetected ? returnCause(o.raw) : undefined;
     const total = o.items.reduce((s, i) => s + Number(i.unitPrice) * i.quantity, 0);
     const shipping = num(o.shippingCost);
     for (const i of o.items) {
@@ -41,6 +42,7 @@ export async function GET(request: Request) {
         profit: num(i.profit),
         refunded: o.refundDetected,
         claimed,
+        cause,
         shippingCost: shipping == null ? null : Math.round(shipping * share * 100) / 100,
       });
     }

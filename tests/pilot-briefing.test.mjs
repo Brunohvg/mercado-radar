@@ -44,7 +44,7 @@ test("sem custo não afirma lucro; pede o custo com o valor vendido em jogo", ()
 
 test("prejuízo, estoque parado e perguntas entram ordenados por dinheiro em jogo", () => {
   const b = buildBriefing({
-    products: [product({ mlItemId: "MLB9", cost: 40, stock: 50 }), product({ mlItemId: "MLB3", cost: 10, stock: 100 })],
+    products: [product({ mlItemId: "MLB9", cost: 40, stock: 50 }), product({ mlItemId: "MLB3", cost: 10, stock: 100, listingCreatedAt: new Date("2026-08-01T00:00:00Z") })],
     sales: sales("MLB9", 10),
     questions: [{ id: "q1", itemId: "MLB9", text: "Vende no atacado?", dateCreated: "2026-11-25T10:00:00Z" }],
     settings, historyComplete: true, days: 30, now: new Date("2026-11-25T15:00:00Z"),
@@ -53,6 +53,14 @@ test("prejuízo, estoque parado e perguntas entram ordenados por dinheiro em jog
   assert.deepEqual(kinds, ["IDLE_STOCK", "LOSS", "QUESTION"]);
   assert.match(b.actions[2].headline, /há 5 h/);
   assert.ok(b.actions[1].formula.includes("por venda"));
+});
+
+test("anúncio publicado há poucos dias não aparece como estoque parado", () => {
+  const b = buildBriefing({
+    products: [product({ mlItemId: "MLB3", cost: 10, stock: 100, listingCreatedAt: new Date("2026-11-22T00:00:00Z") })],
+    sales: [], questions: [], settings, historyComplete: true, days: 30, now: new Date("2026-11-25T15:00:00Z"),
+  });
+  assert.equal(b.actions.some((a) => a.kind === "IDLE_STOCK"), false);
 });
 
 const { answerProblems, buildAnswerPrompt, priceGuard } = await loadTs("../lib/pilot/guards.ts");

@@ -25,3 +25,19 @@ test("lucro desconhecido fica nulo em vez de virar zero", () => {
   assert.equal(r.apparentProfitPerUnit, null);
   assert.equal(r.realProfitPerUnit, null);
 });
+
+const { returnCause } = await loadTs("../lib/returns-impact.ts");
+test("motivo vem do cancel_detail: comprador, transportadora, vendedor ou devolução", () => {
+  assert.equal(returnCause({ cancel_detail: { group: "buyer", requested_by: "buyer" } }), "buyer");
+  assert.equal(returnCause({ cancel_detail: { group: "shipping", requested_by: "buyer" } }), "shipping");
+  assert.equal(returnCause({ cancel_detail: { group: "seller", requested_by: "seller" } }), "seller");
+  assert.equal(returnCause({ mediations: [{ id: 1 }] }), "return");
+  assert.equal(returnCause({}), "other");
+});
+
+test("cancelamento antes do envio não conta frete perdido e fica separado por motivo", () => {
+  const rows = [row({}), row({}), row({ refunded: true, cause: "buyer" }), row({ refunded: true, cause: "shipping" }), row({ refunded: true, cause: "return", claimed: true })];
+  const [r] = returnsImpact(rows);
+  assert.equal(r.shippingLost, 20);
+  assert.deepEqual(r.causes, { buyer: 1, shipping: 1, seller: 0, return: 1, other: 0 });
+});

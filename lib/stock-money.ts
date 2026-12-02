@@ -73,7 +73,8 @@ export function stockMoney(products: StockProduct[], sales: StockSales[], now: D
     const capital = p.netCost != null && p.stock > 0 ? r2(p.netCost * p.stock) : p.stock > 0 ? null : 0;
     const lastSale = s?.lastSaleAt ?? null;
     const daysSinceSale = lastSale ? Math.floor((now.getTime() - lastSale.getTime()) / DAY) : null;
-    const ageDays = p.listingCreatedAt ? (now.getTime() - p.listingCreatedAt.getTime()) / DAY : Infinity;
+    // Sem data de publicação não dá para saber se é novo: não marca como parado.
+    const ageDays = p.listingCreatedAt ? (now.getTime() - p.listingCreatedAt.getTime()) / DAY : 0;
     const coverDays = p.stock > 0 && daily > 0 ? Math.round(p.stock / daily) : null;
     let flag: StockFlag = null;
     // Anúncio novo (menos de 30 dias) ainda não teve tempo de vender: não marca.

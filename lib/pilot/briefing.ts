@@ -294,7 +294,10 @@ export function buildBriefing(input: {
       econ.units === 0 &&
       product.stock > 0 &&
       product.cost != null &&
-      product.status === "active"
+      product.status === "active" &&
+      // Anúncio publicado há menos tempo que o período ainda não teve chance de vender.
+      product.listingCreatedAt != null &&
+      now.getTime() - product.listingCreatedAt.getTime() >= input.days * 86_400_000
     ) {
       const capital = product.cost * product.stock;
       actions.push({

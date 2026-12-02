@@ -54,13 +54,16 @@ export function HomeSignals() {
     });
     void get("/api/ml/returns-impact?days=90").then((b) => {
       if (!b || !Array.isArray(b.products)) return;
-      const high = (b.products as Array<{ returnRatePercent: number }>).filter((p) => p.returnRatePercent >= 10).length;
+      const list = b.products as Array<{ causes?: Record<string, number> }>;
+      const sum = (k: string) => list.reduce((s, p) => s + (p.causes?.[k] ?? 0), 0);
+      const seller = sum("seller");
+      const total = ["buyer", "shipping", "seller", "return", "other"].reduce((s, k) => s + sum(k), 0);
       set({
         key: "ret",
         label: "Devoluções",
-        value: b.products.length ? `${b.products.length} produto(s)` : "Nenhuma",
-        sub: high ? `${high} com devolução acima de 10%` : b.products.length ? "abaixo de 10% cada" : "nos últimos 90 dias",
-        tone: high ? "risk" : b.products.length ? "warn" : "good",
+        value: total ? `${total} pedido${total === 1 ? "" : "s"}` : list.length ? "Só reclamações" : "Nenhuma",
+        sub: seller ? `${seller} por sua causa: podem pesar na reputação` : total ? "nenhuma por sua causa · 90 dias" : "nos últimos 90 dias",
+        tone: seller ? "risk" : total ? "muted" : "good",
         href: "/vendas#returns-title",
       });
     });

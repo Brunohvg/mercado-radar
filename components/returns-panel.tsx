@@ -1,12 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { ReturnImpact } from "@/lib/returns-impact";
+import type { ReturnCause, ReturnImpact } from "@/lib/returns-impact";
 
 type Payload = { days: number; ordersRead: number; products: ReturnImpact[] };
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const pct = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%";
+const CAUSE: Record<ReturnCause, string> = {
+  buyer: "comprador desistiu",
+  shipping: "transportadora",
+  return: "devolvido após entrega",
+  seller: "cancelado por você",
+  other: "motivo não informado",
+};
 const tone = (rate: number) => (rate >= 10 ? "is-risk" : rate >= 5 ? "is-warn" : "is-ok");
 
 /** Produtos com devolução ou reclamação e quanto isso tira do lucro de cada venda. */
@@ -30,25 +37,27 @@ export function ReturnsPanel() {
   if (failed || !data) return null;
   const lost = data.products.reduce((s, p) => s + p.shippingLost, 0);
   const high = data.products.filter((p) => p.returnRatePercent >= 10).length;
+  const bySeller = data.products.reduce((s, p) => s + (p.causes?.seller ?? 0), 0);
   return (
     <section className="clean-panel rc-panel" aria-labelledby="returns-title">
       <header className="rc-head">
         <div>
           <p className="rc-kicker">Últimos {data.days} dias · {data.ordersRead} pedidos</p>
-          <h3 id="returns-title">Devoluções e reclamações</h3>
-          <p className="rc-sub">Lucro de verdade por venda, já descontando o frete que você pagou nas vendas devolvidas.</p>
+          <h3 id="returns-title">Devoluções e cancelamentos</h3>
+          <p className="rc-sub">Quanto isso tira do lucro de cada venda. Cancelamento do comprador ou da transportadora não pesa na sua reputação: o Mercado Livre só conta o que foi causado pelo vendedor.</p>
         </div>
         {data.products.length ? (
           <div className="rc-chips">
-            <span className="rc-pill">{data.products.length} produtos</span>
-            {high ? <span className="rc-pill is-risk">{high} com devolução alta</span> : null}
+            <span className="rc-pill">{data.products.length} {data.products.length === 1 ? "produto" : "produtos"}</span>
+            <span className={"rc-pill " + (bySeller ? "is-risk" : "is-good")}>{bySeller ? `${bySeller} por sua causa` : "nenhum por sua causa"}</span>
+            {high ? <span className="rc-pill is-warn">{high} com taxa acima de 10%</span> : null}
             {lost > 0 ? <span className="rc-pill is-warn">{money.format(lost)} de frete perdido</span> : null}
           </div>
         ) : null}
       </header>
 
       {data.products.length === 0 ? (
-        <p className="rc-empty">Nenhum produto com devolução ou reclamação nos pedidos importados. Ótimo sinal.</p>
+        <p className="rc-empty">Nenhum produto com devolução, cancelamento ou reclamação nos pedidos importados. Ótimo sinal.</p>
       ) : (
         <>
           <div className="rc-table-wrap">
@@ -57,6 +66,7 @@ export function ReturnsPanel() {
                 <tr>
                   <th scope="col">Produto</th>
                   <th scope="col">Devolução</th>
+                  <th scope="col">Motivo</th>
                   <th scope="col" className="num">Reclamações</th>
                   <th scope="col" className="num">Lucro por venda</th>
                   <th scope="col" className="num">Frete perdido</th>
@@ -74,6 +84,18 @@ export function ReturnsPanel() {
                       <div>
                         <span className={"rc-pill " + tone(p.returnRatePercent)}>{pct(p.returnRatePercent)}</span>
                         <small className="rc-of">{p.returnedUnits} de {p.units} vendas</small>
+                      </div>
+                    </td>
+                    <td data-label="Motivo">
+                      <div className="rc-causes">
+                        {(Object.keys(CAUSE) as ReturnCause[])
+                          .filter((k) => p.causes?.[k])
+                          .map((k) => (
+                            <small key={k} className={k === "seller" ? "is-risk" : ""}>
+                              {p.causes[k]} {CAUSE[k]}
+                            </small>
+                          ))}
+                        {!p.returnedUnits && <small>só reclamação</small>}
                       </div>
                     </td>
                     <td className="num" data-label="Reclamações">{p.claims || "—"}</td>
@@ -97,7 +119,7 @@ export function ReturnsPanel() {
             </table>
           </div>
           <p className="rc-note">
-            Acima de 10% de devolução, veja em Melhorar anúncio o que os compradores reclamam e confira se a foto e a descrição prometem o que chega.
+            O frete perdido só conta devoluções depois do envio; cancelamento antes do envio não cobra frete. Se um produto passa de 10% de devolução após a entrega, veja em Melhorar anúncio o que os compradores reclamam e confira se a foto e a descrição prometem o que chega.
           </p>
         </>
       )}

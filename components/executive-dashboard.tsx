@@ -1,10 +1,9 @@
 "use client";
 
 import { SetupChecklist } from "@/components/setup-checklist";
-import { AccountHealth } from "@/components/account-health";
+import { HomeSignals } from "@/components/home-signals";
 import { PilotBriefing } from "@/components/pilot-briefing";
 import { RadarAssistant } from "@/components/radar-assistant";
-import { RadarImpact } from "@/components/radar-impact";
 import { LiveFeed } from "@/components/live-feed";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -48,6 +47,17 @@ type Payload = {
   };
   decisions: Decision[];
 };
+type PulseSum = { revenue: number; orders: number; profit: number | null; profitOrders: number };
+type Pulse = { days: number; current: PulseSum; previous: PulseSum; yesterday: PulseSum; today: PulseSum };
+
+/** Variação contra o período anterior, em texto curto ("↑ 12%"). */
+function delta(cur: number | null, prev: number | null) {
+  if (cur == null || prev == null || prev <= 0) return null;
+  const d = ((cur - prev) / prev) * 100;
+  if (Math.abs(d) < 1) return { text: "igual", tone: "flat" };
+  return { text: `${d > 0 ? "↑" : "↓"} ${Math.abs(d).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%`, tone: d > 0 ? "up" : "down" };
+}
+
 const money = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
@@ -76,6 +86,17 @@ export function ExecutiveDashboard() {
   const [error, setError] = useState("");
   const run = useRef(0);
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [pulse, setPulse] = useState<Pulse | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/home/pulse?days=${days}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b) => alive && b?.current && setPulse(b as Pulse))
+      .catch(() => null);
+    return () => {
+      alive = false;
+    };
+  }, [days, refreshVersion]);
   const load = useCallback(async () => {
     const current = ++run.current;
     setLoading(true);
@@ -151,11 +172,13 @@ export function ExecutiveDashboard() {
           <p className="vr-eyebrow">Vidalys Radar <span>•</span> {visible?.nickname || storeName}</p>
           <h1>{greeting}, {storeName}.</h1>
           <p>
-            {summary && visible?.connected
-              ? "Nos últimos " + days + " dias você vendeu " + money.format(summary.grossRevenue) +
-                (summary.profitReadyCount ? " e lucrou " + money.format(summary.realizedProfit) + " nos pedidos com custo." : ".") +
-                " Abaixo está o que mais vale a pena fazer agora."
-              : "O Radar lê suas vendas, estoque e anúncios e diz o que fazer, em linguagem simples."}
+            {visible?.connected && pulse
+              ? `Ontem você vendeu ${money.format(pulse.yesterday.revenue)} em ${pulse.yesterday.orders} pedido${pulse.yesterday.orders === 1 ? "" : "s"}` +
+                (pulse.today.orders ? `; hoje já são ${pulse.today.orders}.` : ".") +
+                " Logo abaixo está o que fazer primeiro."
+              : visible?.connected
+                ? "Lendo suas vendas…"
+                : "O Radar lê suas vendas, estoque e anúncios e diz o que fazer, em linguagem simples."}
           </p>
         </div>
         <div className="home-hero-actions">
@@ -210,6 +233,7 @@ export function ExecutiveDashboard() {
               <i className="vr-chip vr-chip--blue" aria-hidden="true">R$</i>
               <span>Vendas</span>
               <strong>{money.format(summary?.grossRevenue ?? 0)}</strong>
+              <Delta d={pulse?.days === days ? delta(pulse.current.revenue, pulse.previous.revenue) : null} days={days} />
               <small>
                 {summary?.orders ?? 0} pedidos · {summary?.units ?? 0} unidades
               </small>
@@ -220,6 +244,7 @@ export function ExecutiveDashboard() {
               <strong>
                 {summary?.profitReadyCount ? money.format(summary.realizedProfit) : "A apurar"}
               </strong>
+              <Delta d={pulse?.days === days ? delta(pulse.current.profit, pulse.previous.profit) : null} days={days} />
               <small>
                 antes de anúncios · {summary?.profitReadyCount ?? 0} pedidos com custo
               </small>
@@ -251,36 +276,20 @@ export function ExecutiveDashboard() {
             </p>
           )}
 
-          <SetupChecklist key={refreshVersion} />
-
-          <AccountHealth key={"health-" + refreshVersion} />
-
-          <div className="home-grid">
-            <PilotBriefing key={refreshVersion} />
-            <div className="home-side">
-              <LiveFeed />
-              <RadarAssistant />
-              <RadarImpact />
-              <section className="radar-discover clean-panel" aria-label="Pesquisar um produto novo">
-                <p className="vr-eyebrow">Próximo produto</p>
-                <h2>Quer vender algo novo?</h2>
-                <p>Cole o link de um anúncio ou escreva o nome. O Radar mostra fornecedores e quanto você pode pagar para ter lucro.</p>
-                <form action="/onde-comprar" method="GET">
-                  <label className="sr-only" htmlFor="dashboard-product-search">Produto para pesquisar</label>
-                  <input
-                    id="dashboard-product-search"
-                    type="search"
-                    name="q"
-                    minLength={2}
-                    maxLength={300}
-                    required
-                    placeholder="Link ou nome do produto"
-                  />
-                  <button className="clean-primary" type="submit">Pesquisar</button>
-                </form>
-              </section>
+          <section className="home-today" aria-label="O que fazer hoje">
+            <div className="home-grid">
+              <PilotBriefing key={refreshVersion} />
+              <div className="home-side">
+                <LiveFeed />
+                <SetupChecklist key={refreshVersion} />
+              </div>
             </div>
-          </div>
+          </section>
+
+          <HomeSignals key={"signals-" + refreshVersion} />
+
+          <RadarAssistant />
+
           <footer className="radar-data-note">
             <span>
               {visible.lastSyncedAt
@@ -291,5 +300,14 @@ export function ExecutiveDashboard() {
         </>
       )}
     </section>
+  );
+}
+
+function Delta({ d, days }: { d: { text: string; tone: string } | null; days: number }) {
+  if (!d) return null;
+  return (
+    <span className={"home-delta is-" + d.tone} title={`Comparado com os ${days} dias anteriores`}>
+      {d.text} <i>vs. {days} dias antes</i>
+    </span>
   );
 }

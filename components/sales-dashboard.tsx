@@ -5,6 +5,7 @@ import { ReturnsPanel } from "@/components/returns-panel";
 import { BillingCheckPanel } from "@/components/billing-check-panel";
 import { MeiPanel } from "@/components/mei-panel";
 import { TaxGuide } from "@/components/tax-guide";
+import { RadarImpact } from "@/components/radar-impact";
 
 type SalesPayload = {
   days: number;
@@ -271,6 +272,7 @@ export function SalesDashboard() {
           )}
           <BillingCheckPanel />
           <ReturnsPanel />
+          <RadarImpact />
           <TaxGuide />
 
           <details className="clean-panel sales-order-list sales-orders-details">

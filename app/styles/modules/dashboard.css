@@ -648,3 +648,47 @@
   .account-health-metrics { grid-template-columns: minmax(0, 1fr); }
   .account-health-head { flex-direction: column; }
 }
+
+/* Início reorganizado: números com comparação, Hoje, sinais da loja */
+.home-delta { display: inline-flex; align-items: center; gap: 6px; width: fit-content; margin-top: 2px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 800; background: var(--surface-3); color: var(--ink-700); }
+.home-delta i { font-style: normal; font-weight: 600; color: var(--ink-400); }
+.home-delta.is-up { background: var(--ok-tint); color: var(--ok); }
+.home-delta.is-down { background: var(--risk-tint); color: var(--risk); }
+.clean-kpi-card.accent .home-delta { background: rgba(255,255,255,.12); color: #e6ebf3; }
+.clean-kpi-card.accent .home-delta.is-up { background: rgba(94, 230, 160, .18); color: #8ff0bf; }
+.clean-kpi-card.accent .home-delta.is-down { background: rgba(255, 120, 110, .2); color: #ffb3ab; }
+.clean-kpi-card.accent .home-delta i { color: #9fb0cc; }
+
+.home-today .home-grid { grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr); }
+.home-section-head { display: grid; gap: 2px; margin-bottom: 12px; }
+.home-section-head h2 { margin: 0; font-size: 18px; color: var(--ink-900); letter-spacing: -0.01em; }
+
+.home-signals { display: grid; gap: 0; }
+.home-signal-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.home-signal { position: relative; display: grid; gap: 4px; align-content: start; min-height: 112px; padding: 16px 18px; border-radius: var(--r-lg, 16px); border: 1px solid var(--line); background: var(--surface); color: inherit; text-align: left; text-decoration: none; box-shadow: var(--shadow-card); transition: transform .12s, box-shadow .12s, border-color .12s; font: inherit; cursor: pointer; }
+.home-signal:hover { transform: translateY(-1px); border-color: var(--brand); }
+.home-signal:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.home-signal.is-loading { background: linear-gradient(90deg, var(--surface) 0%, var(--surface-2) 50%, var(--surface) 100%); background-size: 200% 100%; animation: home-shimmer 1.4s infinite linear; cursor: default; box-shadow: none; }
+@keyframes home-shimmer { to { background-position: -200% 0; } }
+.home-signal-label { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-500); font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.home-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-300); }
+.home-dot.tone-good { background: #12a150; }
+.home-dot.tone-warn { background: var(--warn-strong); }
+.home-dot.tone-risk { background: var(--risk); }
+.home-signal strong { font-family: var(--font-num); font-size: 22px; font-weight: 800; color: var(--ink-900); letter-spacing: -0.02em; }
+.home-signal small { color: var(--ink-500); font-size: 12.5px; line-height: 1.4; padding-right: 16px; }
+.home-signal em { position: absolute; right: 16px; bottom: 14px; font-style: normal; color: var(--ink-300); font-weight: 800; }
+.home-signal:hover em { color: var(--brand); }
+.home-signal.tone-risk { border-color: var(--risk-line); background: linear-gradient(180deg, var(--risk-tint), var(--surface) 70%); }
+.home-signal.tone-warn { background: linear-gradient(180deg, var(--warn-tint), var(--surface) 70%); }
+.home-signals .account-health, .home-signals > section.clean-panel { margin-top: 12px; }
+
+.home-v2 > .radar-ask { padding: 24px 28px; }
+@media (min-width: 981px) {
+  .home-v2 > .radar-ask { display: grid; grid-template-columns: minmax(260px, .8fr) minmax(0, 1.2fr); column-gap: 28px; align-items: center; }
+  .home-v2 > .radar-ask > * { grid-column: 2; }
+  .home-v2 > .radar-ask > .radar-ask-head { grid-column: 1; grid-row: 1 / span 4; align-self: center; }
+}
+@media (max-width: 1100px) { .home-signal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 980px) { .home-today .home-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .home-signal-grid { grid-template-columns: 1fr 1fr; gap: 8px; } .home-signal { min-height: 104px; padding: 12px; } .home-signal strong { font-size: 18px; } }

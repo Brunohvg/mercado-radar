@@ -100,6 +100,11 @@ model AppSettings {
   targetMarginPercent   Decimal  @default(20) @db.Decimal(5, 2)
   targetRoiPercent      Decimal  @default(30) @db.Decimal(5, 2)
   operatingCostDefault  Decimal  @default(1) @db.Decimal(10, 2)
+  /** Resumo diário por e-mail às 8h (horário de Brasília). */
+  digestEnabled         Boolean  @default(false)
+  digestEmail           String?
+  /** Dia (AAAA-MM-DD, Brasília) do último resumo enviado: evita mandar duas vezes. */
+  digestLastSentOn      String?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 }

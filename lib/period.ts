@@ -86,6 +86,10 @@ export function previousPeriod(p: Period): { from: Date; to: Date } {
     const from = startOf(prevFirst);
     return { from, to: new Date(Math.min(from.getTime() + span, p.from.getTime())) };
   }
+  if (p.key === "hoje") {
+    // Hoje até agora contra ontem até o mesmo horário (não contra o fim da noite de ontem).
+    return { from: new Date(p.from.getTime() - DAY), to: new Date(p.to.getTime() - DAY) };
+  }
   const span = p.to.getTime() - p.from.getTime();
   return { from: new Date(p.from.getTime() - span), to: p.from };
 }

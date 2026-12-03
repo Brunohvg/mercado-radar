@@ -51,3 +51,12 @@ test("losses list products with negative profit", () => {
 test("finds a product by MLB code", () => {
   assert.equal(findProduct("e o MLB3?", facts.products).product.id, "MLB3");
 });
+test("hoje, ontem and este mês answer with calendar totals, not the last 30 days", () => {
+  const cal = { ...facts, calendar: { hoje: { revenue: 120, orders: 2, units: 2, profit: 20, profitCoverage: 100 }, ontem: { revenue: 300, orders: 5, units: 6, profit: null, profitCoverage: 0 }, mes: { revenue: 900, orders: 12, units: 14, profit: 150, profitCoverage: 100 } } };
+  const ontem = answerQuestion("quanto vendi ontem?", cal);
+  assert.match(ontem.lines[0], /^Ontem você vendeu R\$\s?300,00 em 5 pedido/);
+  const mes = answerQuestion("qual meu lucro esse mês?", cal);
+  assert.equal(mes.title, "Lucro");
+  assert.match(mes.lines[0], /^Neste mês/);
+  assert.match(answerQuestion("quanto vendi hoje", cal).lines[0], /^Hoje/);
+});

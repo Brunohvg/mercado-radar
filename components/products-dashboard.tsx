@@ -86,7 +86,7 @@ function healthLabel(value: ProductRow["health"]["action"]) {
   if (value === "STOP_BUYING") return "Parar compra";
   if (value === "ADD_COST") return "Cadastrar custo";
   if (value === "VALIDATE_PROFIT") return "Validar lucro";
-  return "Observar";
+  return "Sem venda em 30 dias";
 }
 
 function healthTone(value: ProductRow["health"]["action"]) {
@@ -720,7 +720,15 @@ export function ProductsDashboard() {
                                 <td className="is-num num">{range(items.map((i) => i.currentPrice), (v) => money.format(v)) ?? "—"}</td>
                                 <td className={"is-num num" + (margins.length && Math.min(...margins) < 15 ? " danger-value" : "")}>{range(margins, pct) ?? "—"}</td>
                                 <td>
-                                  <button type="button" className="inline-link-button" onClick={toggle}>{open ? "Recolher" : "Ver " + items.length + " anúncios"}</button>
+                                  {(() => {
+                                    // O que pede ação dentro do grupo aparece já na linha do grupo.
+                                    const urgent = (["RESTOCK", "STOP_BUYING", "ADD_COST"] as const).map((a) => [a, items.filter((i) => i.health.action === a).length] as const).find(([, n]) => n > 0);
+                                    return urgent && !open ? (
+                                      <button type="button" className={"table-status " + healthTone(urgent[0])} onClick={toggle}>{healthLabel(urgent[0])} · {urgent[1]} de {items.length}</button>
+                                    ) : (
+                                      <button type="button" className="inline-link-button" onClick={toggle}>{open ? "Recolher" : "Ver " + items.length + " anúncios"}</button>
+                                    );
+                                  })()}
                                 </td>
                               </tr>
                               {open && g.members.map((m) => renderRow(m.item, m.variant, true, m.repeated))}

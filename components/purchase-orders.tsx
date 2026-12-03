@@ -58,7 +58,7 @@ export function PurchaseOrders() {
             </div>
           ) : (
             <div className="po-list">
-              {data.orders.map((order) => <OrderCard key={order.name} order={order} focusedItem={focusedItem} />)}
+              {data.orders.map((order) => <OrderCard key={order.name} order={order} focusedItem={focusedItem} startOpen={data.orders.length <= 2} />)}
             </div>
           )}
         </>
@@ -67,7 +67,7 @@ export function PurchaseOrders() {
   );
 }
 
-function OrderCard({ order, focusedItem }: { order: PurchaseOrder; focusedItem: string }) {
+function OrderCard({ order, focusedItem, startOpen }: { order: PurchaseOrder; focusedItem: string; startOpen?: boolean }) {
   const [qty, setQty] = useState<Record<string, string>>(Object.fromEntries(order.lines.map((l) => [l.mlItemId, String(l.quantity)])));
   const [copyError, setCopyError] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -101,7 +101,7 @@ function OrderCard({ order, focusedItem }: { order: PurchaseOrder; focusedItem: 
   }
 
   return (
-    <details open={order.lines.some(line => line.mlItemId === focusedItem) || undefined} className={`clean-panel po-card${order.urgent ? " po-card--urgent" : ""}`}>
+    <details open={startOpen || order.lines.some(line => line.mlItemId === focusedItem) || undefined} className={`clean-panel po-card${order.urgent ? " po-card--urgent" : ""}`}>
       <summary className="po-card-head">
         <div>
           <strong className="po-supplier-name">{order.name}</strong>

@@ -323,6 +323,9 @@ export async function GET(request: Request) {
 
         if (unitCost == null) {
           healthAction = "ADD_COST";
+        } else if (decisionMargin == null && recent.units === 0) {
+          // Com custo e sem nenhuma venda em 30 dias não há lucro para validar: é estoque sem giro.
+          healthAction = "OBSERVE";
         } else if (decisionMargin != null && decisionMargin < 10) {
           healthAction = "STOP_BUYING";
         } else if (decisionMargin == null || (!estimatedEconomics && recentItems.some((row) => row.mlItemId === item.mlItemId && row.unitCost != null && Math.abs(Number(row.unitCost) - unitCost) >= 0.01))) {

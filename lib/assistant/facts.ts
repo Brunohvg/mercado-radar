@@ -6,6 +6,7 @@ import { ordersHistoryCoverage } from "@/lib/order-sync-coverage";
 import { getPublicUser, type getMlSession } from "@/lib/mercado-livre";
 import { evaluateAccountHealth } from "@/lib/account-health";
 import type { StoreFacts } from "@/lib/assistant/answer";
+import { resolvePeriod } from "@/lib/period";
 
 type Session = Awaited<ReturnType<typeof getMlSession>>;
 
@@ -13,6 +14,13 @@ type Session = Awaited<ReturnType<typeof getMlSession>>;
 export async function loadStoreFacts(session: Session): Promise<StoreFacts> {
   const seller = session.account.mercadoLivreUserId;
   const workspaceId = session.account.workspaceId;
+  const calendarKeys = ["hoje", "ontem", "mes", "mes-passado"] as const;
+  const calendarReports = Promise.all(
+    calendarKeys.map((key) => {
+      const p = resolvePeriod(new URLSearchParams({ periodo: key }));
+      return getSalesReport(seller, { from: p.from, to: p.to });
+    }),
+  );
   const [products, r7, r30, r90, settings, coverage, ads, reputation] = await Promise.all([
     prisma.mercadoLivreProduct.findMany({
       where: { sellerUserId: seller, status: { in: ["active", "paused"] } },
@@ -45,6 +53,7 @@ export async function loadStoreFacts(session: Session): Promise<StoreFacts> {
     historyComplete: coverage.complete,
     reputation,
     totals: { 7: totals(r7), 30: totals(r30), 90: totals(r90) },
+    calendar: Object.fromEntries((await calendarReports).map((r, i) => [calendarKeys[i], totals(r)])),
     products: products.map((p) => {
       const row = rows.get(p.mlItemId);
       const ad = adsById.get(p.mlItemId);

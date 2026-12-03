@@ -724,7 +724,7 @@ export function ProductsDashboard() {
                                     // O que pede ação dentro do grupo aparece já na linha do grupo.
                                     const urgent = (["RESTOCK", "STOP_BUYING", "ADD_COST"] as const).map((a) => [a, items.filter((i) => i.health.action === a).length] as const).find(([, n]) => n > 0);
                                     return urgent && !open ? (
-                                      <button type="button" className={"table-status " + healthTone(urgent[0])} onClick={toggle}>{healthLabel(urgent[0])} · {urgent[1]} de {items.length}</button>
+                                      <button type="button" className={"table-status " + healthTone(urgent[0])} onClick={toggle}>{healthLabel(urgent[0])} ({urgent[1]})</button>
                                     ) : (
                                       <button type="button" className="inline-link-button" onClick={toggle}>{open ? "Recolher" : "Ver " + items.length + " anúncios"}</button>
                                     );

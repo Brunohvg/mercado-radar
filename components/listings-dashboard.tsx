@@ -56,6 +56,7 @@ type ProductPayload = {
     soldUnits: number;
   };
   products: Listing[];
+  periodComplete?: boolean;
 };
 
 type SalesPayload = {
@@ -417,7 +418,7 @@ export function ListingsDashboard() {
 
                           <td>
                             {item.health.decisionMarginPercent == null ? (
-                              <span className="table-muted">{item.health.unitCost == null ? "Sem custo" : "Sem venda em 30 dias"}</span>
+                              <span className="table-muted">{item.health.unitCost == null ? "Sem custo" : sold(item) > 0 ? "Margem pendente" : "Sem venda em 30 dias"}</span>
                             ) : (
                               <span
                                 className={
@@ -684,7 +685,9 @@ export function ListingsDashboard() {
                     <th>Status</th>
                     <th>Preço</th>
                     <th>Estoque</th>
-                    <th>Vendas {days}d</th>
+                    <th title={data.periodComplete === false ? "Histórico deste período ainda não está todo importado: o número pode estar menor. Atualize as vendas." : undefined}>
+                      Vendas {days}d{data.periodComplete === false ? " *" : ""}
+                    </th>
                     <th>Margem</th>
                     <th aria-label="Ações" />
                   </tr>
@@ -756,7 +759,7 @@ export function ListingsDashboard() {
                               <td className="num">{items.reduce((s, i) => s + sold(i), 0)}</td>
                               <td>
                                 {margins.length === 0 ? (
-                                  <span className="table-muted">{items.some((i) => i.health.unitCost != null) ? "Sem venda em 30 dias" : "Sem custo"}</span>
+                                  <span className="table-muted">{!items.some((i) => i.health.unitCost != null) ? "Sem custo" : items.some((i) => sold(i) > 0) ? "Margem pendente" : "Sem venda em 30 dias"}</span>
                                 ) : (
                                   <span className={Math.min(...margins) >= 15 ? "margin-good" : "margin-bad"}>
                                     {Math.min(...margins) === Math.max(...margins) ? pct(margins[0]) : pct(Math.min(...margins)) + " a " + pct(Math.max(...margins))}

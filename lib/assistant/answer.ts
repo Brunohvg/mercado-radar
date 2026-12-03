@@ -95,6 +95,7 @@ export function findProduct(question: string, products: ProductFact[]) {
 
 export type CalendarKey = "hoje" | "ontem" | "mes" | "mes-passado";
 const CALENDAR_LABEL: Record<CalendarKey, string> = { hoje: "Hoje", ontem: "Ontem", mes: "Neste mês", "mes-passado": "No mês passado" };
+const CALENDAR_NAME: Record<CalendarKey, string> = { hoje: "hoje", ontem: "ontem", mes: "este mês", "mes-passado": "o mês passado" };
 
 /** "hoje", "ontem", "este mês", "mês passado": períodos de calendário, não os últimos N dias. */
 export function detectCalendar(question: string): CalendarKey | null {
@@ -247,6 +248,12 @@ export function answerQuestion(question: string, facts: StoreFacts): AssistantAn
       if (product.profitPerUnit != null)
         lines.push("Lucro antes de anúncios: cerca de " + brl(product.profitPerUnit * product.units30) + " (" + brl(product.profitPerUnit) + " por venda).");
       else lines.push("Cadastre o custo deste produto para eu calcular o lucro.");
+      // Por produto só tenho os últimos 30 dias: não respondo "ontem" com o número do mês.
+      const askedCal = detectCalendar(question);
+      if (askedCal) {
+        lines.unshift("Por produto eu só tenho os últimos 30 dias. Para " + CALENDAR_NAME[askedCal] + ", abra Vendas e lucro nesse período.");
+        return { intent, title: product.title, product: { id: product.id, title: product.title }, lines, link: { href: "/vendas?periodo=" + askedCal, label: "Ver vendas de " + CALENDAR_NAME[askedCal].replace(/^o /, "") } };
+      }
       return { intent, title: product.title, product: { id: product.id, title: product.title }, lines, link: { href: "/vendas", label: "Ver vendas" } };
     }
     const cal = detectCalendar(question);

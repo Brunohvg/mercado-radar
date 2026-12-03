@@ -53,8 +53,8 @@ export function resolvePeriod(params: URLSearchParams, now = new Date(), fallbac
       if (a > b) [a, b] = [b, a];
       if (b > today) b = today;
       if (a > today) a = today;
-      // Limite de 365 dias, igual ao histórico que o Radar importa.
-      if ((startOf(b).getTime() - startOf(a).getTime()) / DAY > 365) a = addDays(b, -365);
+      // Limite de 365 dias (contando o primeiro e o último), igual ao histórico que o Radar importa.
+      if ((startOf(b).getTime() - startOf(a).getTime()) / DAY > 364) a = addDays(b, -364);
       const to = b === today ? end : startOf(addDays(b, 1));
       return build("personalizado", startOf(a), to, a === b ? fmt(a) : `${fmt(a)} a ${fmt(b)}`);
     }
@@ -78,7 +78,12 @@ export function resolvePeriod(params: URLSearchParams, now = new Date(), fallbac
 
 /** O período de mesmo tamanho imediatamente anterior (para comparar). */
 export function previousPeriod(p: Period): { from: Date; to: Date } {
-  if (p.key === "mes" || p.key === "mes-passado") {
+  if (p.key === "mes-passado") {
+    // Mês fechado contra o mês fechado anterior, inteiro.
+    const prevFirst = addDays(brDate(p.from), -1).slice(0, 8) + "01";
+    return { from: startOf(prevFirst), to: p.from };
+  }
+  if (p.key === "mes") {
     const first = brDate(p.from);
     const prevFirst = addDays(first, -1).slice(0, 8) + "01";
     // Mês anterior até o mesmo dia/hora relativo, para "este mês" não comparar parcial com cheio.

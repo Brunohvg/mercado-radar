@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-export type DailyPoint = { date: string; revenue: number; orders: number; profit: number | null };
+export type DailyPoint = { date: string; revenue: number; orders: number; profit: number | null; partial?: boolean };
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const short = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
@@ -16,8 +16,11 @@ export function DailySalesChart({ points }: { points: DailyPoint[] }) {
   const [table, setTable] = useState(false);
   if (points.length < 2) return null;
   const max = Math.max(...points.map((p) => p.revenue), 1);
-  const best = points.reduce((b, p, i) => (p.revenue > points[b].revenue ? i : b), 0);
-  const avg = points.reduce((s, p) => s + p.revenue, 0) / points.length;
+  // Hoje ainda não acabou: fica de fora da média e do "melhor dia".
+  const full = points.filter((p) => !p.partial);
+  const base = full.length ? full : points;
+  const best = points.reduce((b, p, i) => (!p.partial && p.revenue > points[b].revenue ? i : b), points[0].partial && points.length > 1 ? 1 : 0);
+  const avg = base.reduce((s, p) => s + p.revenue, 0) / base.length;
   const W = 1000;
   const H = 180;
   const gap = points.length > 60 ? 1 : 2;
@@ -32,7 +35,7 @@ export function DailySalesChart({ points }: { points: DailyPoint[] }) {
           <p className="daily-chart-kicker">Vendas por dia</p>
           <h3 id="daily-chart-title">
             {active == null ? "Melhor dia: " : ""}
-            {label(p.date)} ({weekday(p.date)}) · {money.format(p.revenue)}
+            {label(p.date)} ({weekday(p.date)}){p.partial ? " até agora" : ""} · {money.format(p.revenue)}
           </h3>
           <p className="daily-chart-sub">
             {p.orders} pedido(s){p.profit != null ? " · lucro " + money.format(p.profit) : ""} · média do período {money.format(avg)} por dia
@@ -51,7 +54,7 @@ export function DailySalesChart({ points }: { points: DailyPoint[] }) {
             <tbody>
               {[...points].reverse().map((d) => (
                 <tr key={d.date}>
-                  <td>{label(d.date)} · {weekday(d.date)}</td>
+                  <td>{label(d.date)} · {weekday(d.date)}{d.partial ? " (parcial)" : ""}</td>
                   <td className="num">{d.orders}</td>
                   <td className="num">{money.format(d.revenue)}</td>
                   <td className="num">{d.profit == null ? "—" : money.format(d.profit)}</td>
@@ -76,7 +79,7 @@ export function DailySalesChart({ points }: { points: DailyPoint[] }) {
                     width={Math.max(1, bw - gap)}
                     height={h}
                     rx={Math.min(4, (bw - gap) / 2)}
-                    className={"daily-chart-bar" + (i === shown ? " is-active" : "")}
+                    className={"daily-chart-bar" + (i === shown ? " is-active" : "") + (d.partial ? " is-partial" : "")}
                   />
                 </g>
               );

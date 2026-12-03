@@ -50,6 +50,8 @@ export function PeriodPicker({ value, onChange, disabled }: { value: PeriodValue
   const [de, setDe] = useState(value.de ?? "");
   const [ate, setAte] = useState(value.ate ?? "");
   useEffect(() => {
+    // Mudança de período vinda de fora (URL, voltar do navegador) também abre ou fecha as datas.
+    setCustom(value.key === "personalizado");
     if (value.key === "personalizado") {
       setDe(value.de ?? "");
       setAte(value.ate ?? "");

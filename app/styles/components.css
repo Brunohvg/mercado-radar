@@ -1202,6 +1202,8 @@ main .content h1 { font-size: clamp(26px, 2.4vw, 34px); }
 .daily-chart-max { position: absolute; left: 0; top: 0; font-size: 11px; color: var(--ink-500); }
 .daily-chart-bar { fill: var(--brand); opacity: .55; transition: opacity .12s; cursor: pointer; }
 .daily-chart-bar.is-active { opacity: 1; }
+.daily-chart-bar.is-partial { opacity: .3; }
+.daily-chart-bar.is-partial.is-active { opacity: .7; }
 .daily-chart-avg { stroke: var(--ink-500); stroke-width: 1; stroke-dasharray: 4 4; opacity: .6; }
 .daily-chart-axis { position: relative; height: 18px; margin-top: 6px; }
 .daily-chart-axis span { position: absolute; transform: translateX(-50%); font-size: 11px; color: var(--ink-500); white-space: nowrap; }

@@ -60,3 +60,8 @@ test("hoje, ontem and este mês answer with calendar totals, not the last 30 day
   assert.match(mes.lines[0], /^Neste mês/);
   assert.match(answerQuestion("quanto vendi hoje", cal).lines[0], /^Hoje/);
 });
+test("a product asked for yesterday says it only has 30 days per product and links to that period", () => {
+  const a = answerQuestion("quanto vendi de cola quente ontem?", facts);
+  assert.match(a.lines[0], /só tenho os últimos 30 dias\. Para ontem/);
+  assert.equal(a.link.href, "/vendas?periodo=ontem");
+});

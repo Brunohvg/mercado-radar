@@ -143,6 +143,10 @@ export async function GET(request: Request) {
       });
       for (const r of rows) periodUnitsByItem.set(r.mlItemId, { units: Number(r._sum.quantity ?? 0), revenue: 0 });
     }
+    // Avisa a tela quando o período escolhido ainda não está todo importado (a coluna pode vir menor).
+    const periodComplete = periodDays === 30
+      ? historyComplete
+      : (await ordersHistoryCoverage({ workspaceId: session.account.workspaceId, sellerUserId, days: periodDays, maxAgeMs: 36 * 60 * 60 * 1000 })).complete;
     const recentItems = await prisma.mercadoLivreOrderItem.findMany({
       where: {
         order: {
@@ -430,6 +434,7 @@ export async function GET(request: Request) {
       sellerUserId,
       nickname: session.account.nickname,
       sync,
+      periodComplete,
       summary: {
         total: products.length,
         active: active.length,

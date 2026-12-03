@@ -38,3 +38,12 @@ test("legacy days keep the rolling window and hoje compares with yesterday until
   assert.equal(prev.from.toISOString(), "2026-12-01T03:00:00.000Z");
   assert.equal(prev.to.getTime(), hoje.to.getTime() - 86_400_000);
 });
+test("mês passado compares with the whole month before it and custom ranges stop at 365 days", () => {
+  const passado = resolvePeriod(q({ periodo: "mes-passado" }), now);
+  const prev = previousPeriod(passado);
+  assert.equal(prev.from.toISOString(), "2026-10-01T03:00:00.000Z");
+  assert.equal(prev.to.toISOString(), "2026-11-01T03:00:00.000Z");
+  const year = resolvePeriod(q({ periodo: "personalizado", de: "2024-01-01", ate: "2026-11-30" }), now);
+  assert.equal(year.fromDate, "2025-12-01");
+  assert.equal(year.toDate, "2026-11-30");
+});

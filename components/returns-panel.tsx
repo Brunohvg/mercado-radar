@@ -22,6 +22,7 @@ export function ReturnsPanel({ query = "days=90" }: { query?: string } = {}) {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let alive = true;
+    setFailed(false);
     fetch("/api/ml/returns-impact?" + query, { cache: "no-store" })
       .then(async (r) => {
         const b = await r.json().catch(() => null);

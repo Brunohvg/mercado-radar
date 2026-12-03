@@ -47,7 +47,7 @@ export async function GET(request: Request) {
     rows.push([
       order.mlOrderId,
       brDateTime(order.dateCreated),
-      order.refundDetected ? "Devolvido" : ({ paid: "Pago", cancelled: "Cancelado", confirmed: "Confirmado", payment_required: "Aguardando pagamento", payment_in_process: "Pagamento em análise", partially_paid: "Pago em parte" } as Record<string, string>)[order.status] ?? order.status,
+      order.refundDetected ? "Devolvido" : ({ paid: "Pago", cancelled: "Cancelado", confirmed: "Confirmado", payment_required: "Aguardando pagamento", payment_in_process: "Pagamento em análise", partially_paid: "Pago em parte", invalid: "Inválido" } as Record<string, string>)[order.status] ?? order.status,
       order.currencyId,
       decimal(order.totalAmount),
       decimal(order.marketplaceFeeTotal),

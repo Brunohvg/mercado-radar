@@ -81,3 +81,10 @@ test("tiny spend without sales is noise, not a pause", () => {
   assert.equal(assess({ ...base, orders: 0, units: 0, visits: 50, sponsorship: { spent: 2.6, directUnits: 0 } }).action, "Aguardar dados");
   assert.equal(assess({ ...base, sponsorship: { spent: 12, directUnits: 0 } }).action, "Pausar e revisar");
 });
+test("does not suggest an ads test that only pays off below 5% ACOS", () => {
+  // R$ 24,90 deixando R$ 0,77 por venda: o teste exigiria ACOS de 1,5%.
+  const r = assess({ ...base, price: 24.9, averagePrice: 24.9, units: 136, orders: 120, profit: 104.72, visits: 3600, stock: 140 });
+  assert.equal(r.action, "Sem aporte");
+  assert.equal(r.daily, 0);
+  assert.match(r.reason, /ACOS/);
+});

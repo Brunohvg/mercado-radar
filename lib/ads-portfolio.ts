@@ -26,6 +26,8 @@ const brl = (value: number) =>
   value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 /** Gasto abaixo disso, sem venda, ainda é ruído: não manda pausar. */
 export const ADS_NOISE_SPEND = 10;
+/** ACOS máximo abaixo disso não sustenta um teste real de Mercado Ads. */
+export const MIN_TEST_ACOS = 5;
 export function assessSponsorship(e: AdsEvidence) {
   const result = (
     action:
@@ -175,6 +177,13 @@ export function assessSponsorship(e: AdsEvidence) {
       "O lucro por venda não sustenta um teste de sete dias.",
     );
   const acos = Math.floor((perSale / e.price) * 1000) / 10;
+  // Um teste que só se paga com ACOS abaixo de 5% não acontece na prática: o Mercado Ads
+  // raramente entrega venda tão barata, e o orçamento vira centavos por dia.
+  if (acos < MIN_TEST_ACOS)
+    return result(
+      "Sem aporte",
+      "Cada venda deixa só " + brl(net) + ". Para o anúncio se pagar, ele teria que custar menos de " + acos.toLocaleString("pt-BR") + "% da venda (ACOS), abaixo do que o Mercado Ads costuma entregar. Melhore preço ou custo antes de patrocinar.",
+    );
   return result(
     "Testar Ads",
     "Teste de 7 dias mirando " + weeklyExtra + " venda(s) extra(s). Configure ACOS máximo de " + acos.toLocaleString("pt-BR") + "%: cada venda pelo anúncio pode custar até " + brl(perSale) + " e ainda sobra metade do lucro.",

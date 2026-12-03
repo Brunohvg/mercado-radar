@@ -79,12 +79,12 @@ export function StockMoneyDashboard() {
             </div>
             <div className={"rc-kpi " + (data.capital.stuck > 0 ? "is-risk" : "")}>
               <span>Parado</span>
-              <strong>{money.format(data.capital.stuck)}</strong>
+              <strong>{counts.PARADO && !data.capital.stuck && data.rows.every((r) => r.flag !== "PARADO" || r.capital == null) ? "Sem custo" : money.format(data.capital.stuck)}</strong>
               <small>{counts.PARADO} produto(s) sem venda há 60+ dias</small>
             </div>
             <div className={"rc-kpi " + (data.capital.slow > 0 ? "is-warn" : "")}>
               <span>Girando devagar</span>
-              <strong>{money.format(data.capital.slow)}</strong>
+              <strong>{counts.LENTO && !data.capital.slow && data.rows.every((r) => r.flag !== "LENTO" || r.capital == null) ? "Sem custo" : money.format(data.capital.slow)}</strong>
               <small>{counts.LENTO} produto(s) com estoque para 4+ meses</small>
             </div>
             <div className="rc-kpi">

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getMlSession } from "@/lib/mercado-livre";
+import { resolvePeriod } from "@/lib/period";
 import { returnCause, returnsImpact, type ReturnOrderRow } from "@/lib/returns-impact";
 
 export const dynamic = "force-dynamic";
@@ -14,16 +15,16 @@ function hasClaim(raw: unknown) {
 
 // Só leitura: devoluções e reclamações por produto, a partir dos pedidos já importados.
 export async function GET(request: Request) {
-  const days = Math.min(Math.max(Number(new URL(request.url).searchParams.get("days") ?? 90) || 90, 7), 365);
+  const period = resolvePeriod(new URL(request.url).searchParams, new Date(), 90);
+  const days = period.syncDays;
   let session;
   try {
     session = await getMlSession();
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Conecte o Mercado Livre." }, { status: 401 });
   }
-  const from = new Date(Date.now() - days * 86400000);
   const orders = await prisma.mercadoLivreOrder.findMany({
-    where: { sellerUserId: session.account.mercadoLivreUserId, dateCreated: { gte: from }, OR: [{ status: "paid" }, { refundDetected: true }] },
+    where: { sellerUserId: session.account.mercadoLivreUserId, dateCreated: { gte: period.from, lt: period.to }, OR: [{ status: "paid" }, { refundDetected: true }] },
     select: { refundDetected: true, shippingCost: true, raw: true, items: { select: { mlItemId: true, title: true, quantity: true, unitPrice: true, profit: true } } },
   });
   const rows: ReturnOrderRow[] = [];
@@ -48,7 +49,7 @@ export async function GET(request: Request) {
     }
   }
   return NextResponse.json(
-    { days, ordersRead: orders.length, products: returnsImpact(rows).slice(0, 12) },
+    { days, period: { key: period.key, label: period.label }, ordersRead: orders.length, products: returnsImpact(rows).slice(0, 12) },
     { headers: { "cache-control": "private, max-age=300" } },
   );
 }

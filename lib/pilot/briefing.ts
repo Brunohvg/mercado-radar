@@ -217,7 +217,7 @@ export function buildBriefing(input: {
       if (stockDays <= window) {
         const qty = Math.max(1, Math.ceil(econ.dailyUnits * Math.max(s.coverageDays, window)) - product.stock);
         const monthly = econ.dailyUnits * 30 * (price ?? 0);
-        const coverage = stockDays < 1 ? "menos de 1 dia" : `${Math.floor(stockDays)} dias`;
+        const coverage = stockDays < 1 ? "menos de 1 dia" : Math.floor(stockDays) === 1 ? "1 dia" : `${Math.floor(stockDays)} dias`;
         actions.push({
           id: `restock:${product.mlItemId}`,
           kind: "RESTOCK",

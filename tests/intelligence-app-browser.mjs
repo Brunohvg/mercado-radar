@@ -125,7 +125,9 @@ export async function runBrowserChecks({ base, cookie }) {
     await criteria.click();
     await page.getByRole("link", { name: "Ajustar prazos" }).waitFor();
     const order = page.locator("details.po-card").first();
-    await order.locator("summary").first().click();
+    // Com poucos pedidos o card já abre sozinho; só clica se estiver fechado.
+    await order.waitFor();
+    if (!(await order.evaluate((el) => el.open))) await order.locator("summary").first().click();
     const quantity = order.getByRole("textbox", { name: /^Quantidade de/ }).first();
     await quantity.waitFor();
     await order.getByText("Vincule um fornecedor ao produto", { exact: false }).first().waitFor();

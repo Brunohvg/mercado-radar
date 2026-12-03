@@ -207,6 +207,8 @@ export async function syncMercadoLivreProducts(accountId?: string) {
   }
 }
 
+const MAX_ORDERS_PER_SYNC = 5000;
+
 export async function syncMercadoLivreOrders(days = 30, accountId?: string) {
   const session = accountId ? await getMlSessionForAccount(accountId) : await getMlSession();
   const sellerUserId = session.account.mercadoLivreUserId;
@@ -238,8 +240,17 @@ export async function syncMercadoLivreOrders(days = 30, accountId?: string) {
       total = Number(page.paging?.total ?? orders.length);
       offset += results.length;
 
-      if (results.length === 0 || orders.length >= 2000) break;
+      if (results.length === 0 || orders.length >= MAX_ORDERS_PER_SYNC) break;
     } while (offset < total);
+
+    // Pedido que não mudou desde a última leitura e já tem frete apurado não precisa
+    // de mais 3 consultas (envio, custo e itens do envio): reaproveita o que já foi lido.
+    const known = new Map(
+      (await prisma.mercadoLivreOrder.findMany({
+        where: { sellerUserId, mlOrderId: { in: orders.map((o) => String(o.id ?? "")) } },
+        select: { mlOrderId: true, shippingId: true, shippingCost: true, raw: true },
+      })).map((o) => [o.mlOrderId, o]),
+    );
 
     let saved = 0;
     const shipmentQuotes = new Map<string, Promise<{ cost: number | null; orderIds: string[] | null }>>();
@@ -279,10 +290,21 @@ export async function syncMercadoLivreOrders(days = 30, accountId?: string) {
       let resolvedShipmentId =
         raw.shipping?.id == null ? null : String(raw.shipping.id);
 
-      const orderShipment = await getOrderShipment({
-        accessToken: session.accessToken,
-        orderId: mlOrderId,
-      }).catch(() => null);
+      const previous = known.get(mlOrderId);
+      const previousUpdated = (previous?.raw as { last_updated?: unknown } | null)?.last_updated;
+      const unchanged =
+        previous != null &&
+        previous.shippingCost != null &&
+        raw.last_updated != null &&
+        previousUpdated === raw.last_updated;
+
+      const orderShipment = unchanged
+        ? null
+        : await getOrderShipment({
+            accessToken: session.accessToken,
+            orderId: mlOrderId,
+          }).catch(() => null);
+      if (unchanged) resolvedShipmentId = resolvedShipmentId ?? previous.shippingId;
 
       if (orderShipment) {
         resolvedShipmentId =
@@ -438,8 +460,8 @@ export async function syncMercadoLivreOrders(days = 30, accountId?: string) {
         (item) => item.unitCost == null,
       );
 
-      let realizedShippingCost: number | null = null;
-      if (order.shippingId) {
+      let realizedShippingCost: number | null = unchanged ? Number(previous.shippingCost) : null;
+      if (order.shippingId && !unchanged) {
         let quote = shipmentQuotes.get(order.shippingId);
         if (!quote) {
           quote = Promise.all([
@@ -479,6 +501,12 @@ export async function syncMercadoLivreOrders(days = 30, accountId?: string) {
       saved += 1;
     }
 
+    // Lidos do mais novo para o mais antigo: se o limite cortou a leitura, a janela
+    // completa vai de agora até o pedido mais antigo lido (dias inteiros).
+    const truncated = orders.length < total;
+    const oldest = orders.reduce((min, o) => Math.min(min, toDate(o.date_created)?.getTime() ?? min), Date.now());
+    const coveredDays = truncated ? Math.max(0, Math.floor((Date.now() - oldest) / 86_400_000)) : days;
+
     for (const [shipmentId, shipping] of sharedShipments) {
       const siblings = await prisma.mercadoLivreOrder.findMany({ where: { sellerUserId, shippingId: shipmentId, mlOrderId: { in: shipping.orderIds } }, orderBy: { mlOrderId: "asc" } });
       if (siblings.length !== shipping.orderIds.length || siblings.some((o) => o.status !== "paid" || o.refundDetected)) continue;
@@ -499,11 +527,11 @@ export async function syncMercadoLivreOrders(days = 30, accountId?: string) {
         itemsSaved: saved,
         // o Radar só trata vendas por anúncio como "oficiais" se a janela
         // tiver 30+ dias e nenhum pedido tiver ficado de fora
-        metadata: { sellerUserId, days, total, truncated: orders.length < total },
+        metadata: { sellerUserId, days: coveredDays, requestedDays: days, total, truncated: false, partial: truncated },
       },
     });
 
-    return { itemsRead: orders.length, itemsSaved: saved, total, truncated: orders.length < total };
+    return { itemsRead: orders.length, itemsSaved: saved, total, truncated: truncated && coveredDays < days, coveredDays };
   } catch (error) {
     await prisma.syncRun.update({
       where: { id: syncRun.id },

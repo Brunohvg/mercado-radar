@@ -6,9 +6,15 @@ import { BillingCheckPanel } from "@/components/billing-check-panel";
 import { MeiPanel } from "@/components/mei-panel";
 import { TaxGuide } from "@/components/tax-guide";
 import { RadarImpact } from "@/components/radar-impact";
+import { DailySalesChart, type DailyPoint } from "@/components/daily-sales-chart";
+import { PeriodPicker, periodFromUrl, periodParams, samePeriod, writePeriodToUrl, type PeriodValue } from "@/components/period-picker";
 
 type SalesPayload = {
   days: number;
+  period?: { key: string; label: string; fromDate: string; toDate: string; lengthDays: number };
+  previous?: { grossRevenue: number; orders: number; realizedProfit: number | null } | null;
+  requested?: string;
+  daily?: DailyPoint[];
   pagination: { page: number; pages: number; total: number };
   dataQuality: { reportComplete: boolean; syncedAt: string | null };
   summary: {
@@ -86,23 +92,41 @@ function profitStatus(status: string) {
   return "Em processamento";
 }
 
+/** "· +12% vs. período anterior" quando há base para comparar. */
+function compare(current: number, previous: number | null | undefined) {
+  if (previous == null || previous <= 0) return "";
+  const d = ((current - previous) / previous) * 100;
+  if (Math.abs(d) < 0.5) return " · igual ao período anterior";
+  return ` · ${d > 0 ? "+" : "−"}${Math.abs(d).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}% vs. período anterior`;
+}
+
 export function SalesDashboard() {
   const [data, setData] = useState<SalesPayload | null>(null);
   const [page, setPage] = useState(1);
   const run = useRef(0);
-  const [days, setDays] = useState(30);
+  const [period, setPeriodState] = useState<PeriodValue>({ key: "30" });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [showAllOrders, setShowAllOrders] = useState(false);
+  const query = periodParams(period);
+  useEffect(() => {
+    setPeriodState(periodFromUrl("30"));
+  }, []);
+  const setPeriod = (v: PeriodValue) => {
+    setPage(1);
+    setPeriodState(v);
+    writePeriodToUrl(v);
+  };
 
-  const load = useCallback(async (refresh = false, period = days) => {
+  const load = useCallback(async (refresh = false) => {
     const current = ++run.current;
     refresh ? setRefreshing(true) : setLoading(true);
     setError("");
 
     try {
-      const params = new URLSearchParams({ days: String(period), page: String(page) });
+      const params = new URLSearchParams(query);
+      params.set("page", String(page));
       if (refresh) params.set("refresh", "1");
 
       const response = await fetch(`/api/ml/sales?${params.toString()}`, {
@@ -114,7 +138,7 @@ export function SalesDashboard() {
         throw new Error(payload.error ?? "Falha ao carregar vendas.");
       }
 
-      if (current === run.current) setData(payload);
+      if (current === run.current) setData({ ...payload, requested: query });
     } catch (caught) {
       if (current === run.current) setError(
         caught instanceof Error ? caught.message : "Falha ao carregar vendas.",
@@ -122,11 +146,11 @@ export function SalesDashboard() {
     } finally {
       if (current === run.current) { setLoading(false); setRefreshing(false); }
     }
-  }, [days, page]);
+  }, [query, page]);
 
   useEffect(() => {
-    void load(false, days);
-  }, [days, load]);
+    void load(false);
+  }, [load]);
 
   const productRows = data?.productRows ?? [];
   const noCostCount = productRows.filter((row) => row.unitCost == null && row.profit == null).length;
@@ -161,24 +185,12 @@ export function SalesDashboard() {
 
         </div>
         <div className="sales-controls">
-          <div className="period-switch" role="group" aria-label="Período">
-            {[7, 30, 90].map((period) => (
-              <button
-                key={period}
-                type="button"
-                className={days === period ? "active" : ""}
-                aria-pressed={days === period}
-                onClick={() => { setPage(1); setDays(period); }}
-              >
-                {period} dias
-              </button>
-            ))}
-          </div>
+          <PeriodPicker value={period} onChange={setPeriod} disabled={refreshing} />
           <button
             type="button"
             className="vr-btn vr-btn--ghost sales-sync-button"
             disabled={refreshing}
-            onClick={() => void load(true, days)}
+            onClick={() => void load(true)}
           >
             {refreshing ? "Sincronizando..." : "Atualizar dados"}
           </button>
@@ -188,7 +200,7 @@ export function SalesDashboard() {
       {loading && <div className="module-loading">Carregando vendas...</div>}
       {error && <div className="error">{error}</div>}
 
-      {data && data.days === days && data.pagination.page === page && (
+      {data && data.requested === query && data.pagination.page === page && (
         <>
           {!data.dataQuality.reportComplete && (
             <div className="sales-data-notice" role="status">
@@ -197,7 +209,7 @@ export function SalesDashboard() {
                 <strong>Os dados deste período ainda não estão completos</strong>
                 <p>Atualize as vendas para carregar o histórico mais recente antes de tomar decisões.</p>
               </div>
-              <button type="button" className="sales-notice-action" disabled={refreshing} onClick={() => void load(true, days)}>
+              <button type="button" className="sales-notice-action" disabled={refreshing} onClick={() => void load(true)}>
                 {refreshing ? "Atualizando…" : "Atualizar agora"}
               </button>
             </div>
@@ -227,10 +239,10 @@ export function SalesDashboard() {
             <div className="sales-result-breakdown">
               <div className="sales-breakdown-heading">
                 <span>VISÃO DO PERÍODO</span>
-                <span>{days} dias</span>
+                <span>{data.period?.label ?? data.days + " dias"}</span>
               </div>
               <div className="sales-breakdown-row">
-                <div><span>Vendas</span><small>{data.summary.orders} pedidos pagos</small></div>
+                <div><span>Vendas</span><small>{data.summary.orders} pedidos pagos{compare(data.summary.grossRevenue, data.previous?.grossRevenue)}</small></div>
                 <strong>{money.format(data.summary.grossRevenue)}</strong>
               </div>
               <div className="sales-breakdown-row">
@@ -243,6 +255,8 @@ export function SalesDashboard() {
               </div>
             </div>
           </section>
+
+          {data.daily && data.daily.length > 1 && <DailySalesChart points={data.daily} />}
 
           {productRows.length > 0 && (
             <section className="sales-attention-strip" aria-label="Resumo de atenção por produto">
@@ -268,10 +282,10 @@ export function SalesDashboard() {
           <MeiPanel />
 
           {data.productRows && (
-            <ProductTable rows={data.productRows} targetMargin={data.targetMarginPercent ?? 20} onSaved={() => void load(false, days)} />
+            <ProductTable rows={data.productRows} targetMargin={data.targetMarginPercent ?? 20} onSaved={() => void load(false)} />
           )}
           <BillingCheckPanel />
-          <ReturnsPanel />
+          <ReturnsPanel query={query} />
           <RadarImpact />
           <TaxGuide />
 
@@ -375,7 +389,7 @@ export function SalesDashboard() {
               <span>Página <strong>{page}</strong> de {Math.max(1, data.pagination.pages)} <i>·</i> {data.pagination.total} pedidos importados</span>
               <button className="vr-btn vr-btn--ghost vr-btn--small" disabled={loading || page >= data.pagination.pages} onClick={() => { setShowAllOrders(false); setPage((p) => p + 1); }}>Próxima</button>
             </div>
-            <a className="sales-export-link" href={`/api/ml/sales/export?days=${days}`}><span aria-hidden="true">↓</span> Exportar CSV do período</a>
+            <a className="sales-export-link" href={`/api/ml/sales/export?${query}`}><span aria-hidden="true">↓</span> Exportar CSV do período</a>
           </div>
         </>
       )}

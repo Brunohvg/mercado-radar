@@ -29,6 +29,8 @@ export type StoreFacts = {
   products: ProductFact[];
   /** Totais por período (dias) dos pedidos pagos. */
   totals: Record<7 | 30 | 90, { revenue: number; orders: number; units: number; profit: number | null; profitCoverage: number }>;
+  /** Totais de calendário (horário de Brasília): hoje, ontem, este mês e mês passado. */
+  calendar?: Partial<Record<CalendarKey, { revenue: number; orders: number; units: number; profit: number | null; profitCoverage: number }>>;
   leadTimeDays: number;
   historyComplete: boolean;
   /** Reputação oficial da conta, quando o ML respondeu. */
@@ -89,6 +91,20 @@ export function findProduct(question: string, products: ProductFact[]) {
   if (close.length > 1 && top.score < 1.2)
     return { product: null, candidates: close.slice(0, 5).map((s) => s.p) };
   return { product: top.p, candidates: close.slice(1, 4).map((s) => s.p) };
+}
+
+export type CalendarKey = "hoje" | "ontem" | "mes" | "mes-passado";
+const CALENDAR_LABEL: Record<CalendarKey, string> = { hoje: "Hoje", ontem: "Ontem", mes: "Neste mês", "mes-passado": "No mês passado" };
+const CALENDAR_NAME: Record<CalendarKey, string> = { hoje: "hoje", ontem: "ontem", mes: "este mês", "mes-passado": "o mês passado" };
+
+/** "hoje", "ontem", "este mês", "mês passado": períodos de calendário, não os últimos N dias. */
+export function detectCalendar(question: string): CalendarKey | null {
+  const q = norm(question);
+  if (/\b(mes passado|ultimo mes|mes anterior)\b/.test(q)) return "mes-passado";
+  if (/\b(esse|este|neste|nesse|desse|deste) mes\b|\bno mes\b|\bdo mes\b/.test(q)) return "mes";
+  if (/\bontem\b/.test(q)) return "ontem";
+  if (/\bhoje\b/.test(q)) return "hoje";
+  return null;
 }
 
 export function detectDays(question: string, fallback: number) {
@@ -232,19 +248,28 @@ export function answerQuestion(question: string, facts: StoreFacts): AssistantAn
       if (product.profitPerUnit != null)
         lines.push("Lucro antes de anúncios: cerca de " + brl(product.profitPerUnit * product.units30) + " (" + brl(product.profitPerUnit) + " por venda).");
       else lines.push("Cadastre o custo deste produto para eu calcular o lucro.");
+      // Por produto só tenho os últimos 30 dias: não respondo "ontem" com o número do mês.
+      const askedCal = detectCalendar(question);
+      if (askedCal) {
+        lines.unshift("Por produto eu só tenho os últimos 30 dias. Para " + CALENDAR_NAME[askedCal] + ", abra Vendas e lucro nesse período.");
+        return { intent, title: product.title, product: { id: product.id, title: product.title }, lines, link: { href: "/vendas?periodo=" + askedCal, label: "Ver vendas de " + CALENDAR_NAME[askedCal].replace(/^o /, "") } };
+      }
       return { intent, title: product.title, product: { id: product.id, title: product.title }, lines, link: { href: "/vendas", label: "Ver vendas" } };
     }
-    const t = facts.totals[period as 7 | 30 | 90];
+    const cal = detectCalendar(question);
+    const calTotals = cal ? facts.calendar?.[cal] : undefined;
+    const t = calTotals ?? facts.totals[period as 7 | 30 | 90];
     const lines = [
-      "Nos últimos " + period + " dias você vendeu " + brl(t.revenue) + " em " + num(t.orders) + " pedido(s) (" + num(t.units) + " unidades).",
+      (calTotals && cal ? CALENDAR_LABEL[cal] : "Nos últimos " + period + " dias") + " você vendeu " + brl(t.revenue) + " em " + num(t.orders) + " pedido(s) (" + num(t.units) + " unidades).",
     ];
     if (t.profit != null)
       lines.push(
         "Lucro conhecido: " + brl(t.profit) + (t.profitCoverage < 100 ? " (só dos pedidos com custo, " + num(t.profitCoverage) + "% das vendas)." : "."),
       );
-    if (period !== days) lines.push("Mostrei o período de " + period + " dias, o mais próximo do que você pediu.");
+    if (!calTotals && period !== days) lines.push("Mostrei o período de " + period + " dias, o mais próximo do que você pediu.");
+    if (intent === "PROFIT" && t.profit == null) lines.push("Ainda não há pedidos com custo neste período para calcular o lucro.");
     if (!facts.historyComplete) lines.push("O histórico de pedidos não está completo. Clique em Atualizar dados no Início.");
-    return { intent, title: "Faturamento", lines, link: { href: "/vendas", label: "Ver vendas e lucro" } };
+    return { intent, title: intent === "PROFIT" ? "Lucro" : "Faturamento", lines, link: { href: calTotals && cal ? "/vendas?periodo=" + cal : "/vendas", label: "Ver vendas e lucro" } };
   }
 
   if (intent === "BEST") {

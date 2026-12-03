@@ -93,8 +93,15 @@ export async function reviewAdsPortfolio(
     where: { accountId },
   });
   const previous = cached?.payload as unknown as Portfolio | undefined;
-  if (cached && previous && now.getTime() - cached.checkedAt.getTime() < ttlMs)
-    return previous;
+  if (cached && previous && now.getTime() - cached.checkedAt.getTime() < ttlMs) {
+    // Vendas ou anúncios importados depois da última análise mudam a decisão:
+    // não segura por 6 horas um "atualize as vendas" que já foi resolvido em outra tela.
+    const newer = await prisma.syncRun.findFirst({
+      where: { workspaceId, kind: { in: ["ML_ORDERS", "ML_PRODUCTS"] }, status: "SUCCESS", finishedAt: { gt: cached.checkedAt } },
+      select: { id: true },
+    });
+    if (!newer) return previous;
+  }
   const start = new Date(now.getTime() - 30 * DAY);
   const [settings, products, sales, coverage, advertisers, market] =
     await Promise.all([

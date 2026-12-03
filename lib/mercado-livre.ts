@@ -1084,6 +1084,9 @@ export async function getSellerOrders(input: {
     limit: String(Math.min(Math.max(input.limit ?? 50, 1), 50)),
     offset: String(Math.max(input.offset ?? 0, 0)),
     "order.date_created.from": from.toISOString(),
+    // Mais novos primeiro: se a conta tiver mais pedidos que o limite lido, o que fica
+    // de fora são os mais antigos, nunca as vendas de hoje e de ontem.
+    sort: "date_desc",
   });
 
   return jsonFetch<SellerOrderSearchResult>(

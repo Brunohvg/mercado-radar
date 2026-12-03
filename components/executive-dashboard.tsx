@@ -143,9 +143,10 @@ export function ExecutiveDashboard() {
       );
       await load();
       setRefreshVersion(v => v + 1);
-      if (results.some((r) => r.sync?.truncated))
+      const cut = results.find((r) => r.sync?.truncated);
+      if (cut)
         setError(
-          "Importação parcial. Há mais dados no Mercado Livre; os indicadores mostram apenas o histórico importado.",
+          `Sua loja tem mais pedidos do que o Radar lê de uma vez: importei os últimos ${cut.sync.coveredDays ?? "poucos"} dias. Os números de períodos maiores ficam incompletos.`,
         );
     } catch (caught) {
       setError(

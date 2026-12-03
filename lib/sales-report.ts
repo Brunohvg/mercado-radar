@@ -1,11 +1,14 @@
 import { prisma } from "@/lib/prisma";
 import { ECONOMICS_VERSION } from "@/lib/sales-economics";
 
-export async function getSalesReport(sellerUserId: string, days: number) {
-  const from = new Date(Date.now() - days * 86_400_000);
+/** `range` aceita os dias móveis de antes ou um intervalo { from, to } (fim exclusivo). */
+export async function getSalesReport(sellerUserId: string, range: number | { from: Date; to: Date }) {
+  const from = typeof range === "number" ? new Date(Date.now() - range * 86_400_000) : range.from;
+  const to = typeof range === "number" ? new Date(Date.now() + 60_000) : range.to;
+  const dateCreated = { gte: from, lt: to };
   const where = {
     sellerUserId,
-    dateCreated: { gte: from },
+    dateCreated,
     status: "paid",
     refundDetected: false,
     currencyId: "BRL",
@@ -45,17 +48,17 @@ export async function getSalesReport(sellerUserId: string, days: number) {
   });
   const [cancelled, pending, refunded] = await Promise.all([
     prisma.mercadoLivreOrder.count({
-      where: { sellerUserId, dateCreated: { gte: from }, status: "cancelled" },
+      where: { sellerUserId, dateCreated, status: "cancelled" },
     }),
     prisma.mercadoLivreOrder.count({
       where: {
         sellerUserId,
-        dateCreated: { gte: from },
+        dateCreated,
         status: { notIn: ["paid", "cancelled"] },
       },
     }),
     prisma.mercadoLivreOrder.count({
-      where: { sellerUserId, dateCreated: { gte: from }, refundDetected: true },
+      where: { sellerUserId, dateCreated, refundDetected: true },
     }),
   ]);
   const ready = orders.filter(

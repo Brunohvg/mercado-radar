@@ -6,45 +6,42 @@ import { getMlSession } from "@/lib/mercado-livre";
 import { syncMercadoLivreOrders } from "@/lib/ml-sync";
 import { getWorkspaceSettings } from "@/lib/workspace-settings";
 import { suggestCosts } from "@/lib/cost-family";
+import { previousPeriod, resolvePeriod } from "@/lib/period";
 
 export const dynamic = "force-dynamic";
-
-function startOfPeriod(days: number) {
-  return new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-}
 
 export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
     const refresh = url.searchParams.get("refresh") === "1";
-    const days = Math.min(
-      Math.max(Number(url.searchParams.get("days") ?? 30) || 30, 1),
-      365,
-    );
+    const period = resolvePeriod(url.searchParams);
+    const days = period.syncDays;
 
     const session = await getMlSession();
     const sellerUserId = session.account.mercadoLivreUserId;
-    const from = startOfPeriod(days);
+    const range = { gte: period.from, lt: period.to };
 
     const page = Math.max(1, Math.min(100000, Math.floor(Number(url.searchParams.get("page")) || 1)));
     const limit = 100;
     let count = await prisma.mercadoLivreOrder.count({
       where: {
         sellerUserId,
-        dateCreated: { gte: from },
+        dateCreated: range,
       },
     });
+    // Sem nenhum pedido importado ainda (conta nova): importa antes de responder.
+    const anyOrder = count > 0 || (await prisma.mercadoLivreOrder.count({ where: { sellerUserId } })) > 0;
 
     let sync = null;
-    if (refresh || count === 0) {
+    if (refresh || !anyOrder) {
       sync = await syncMercadoLivreOrders(days);
-      count = await prisma.mercadoLivreOrder.count({ where: { sellerUserId, dateCreated: { gte: from } } });
+      count = await prisma.mercadoLivreOrder.count({ where: { sellerUserId, dateCreated: range } });
     }
 
     const orders = await prisma.mercadoLivreOrder.findMany({
       where: {
         sellerUserId,
-        dateCreated: { gte: from },
+        dateCreated: range,
       },
       include: {
         items: {
@@ -56,7 +53,20 @@ export async function GET(request: Request) {
       take: limit,
     });
 
-    const [report, settings] = await Promise.all([getSalesReport(sellerUserId, days), getWorkspaceSettings(session.account.workspaceId)]);
+    const before = previousPeriod(period);
+    const paidBefore = { sellerUserId, status: "paid", refundDetected: false, currencyId: "BRL", dateCreated: { gte: before.from, lt: before.to } };
+    const [report, settings, prevAll, prevProfit] = await Promise.all([
+      getSalesReport(sellerUserId, { from: period.from, to: period.to }),
+      getWorkspaceSettings(session.account.workspaceId),
+      prisma.mercadoLivreOrder.aggregate({ where: paidBefore, _sum: { totalAmount: true }, _count: true }),
+      prisma.mercadoLivreOrder.aggregate({ where: { ...paidBefore, profit: { not: null }, profitabilityStatus: "REALIZED" }, _sum: { profit: true }, _count: true }),
+    ]);
+    // Só compara se o período anterior também estiver importado.
+    const beforeDays = Math.ceil((Date.now() - before.from.getTime()) / 86_400_000);
+    const beforeCovered = (await ordersHistoryCoverage({ workspaceId: session.account.workspaceId, days: beforeDays, maxAgeMs: 36 * 60 * 60 * 1000 })).complete;
+    const previous = beforeCovered
+      ? { grossRevenue: Number(prevAll._sum.totalAmount ?? 0), orders: prevAll._count, realizedProfit: prevProfit._count ? Number(prevProfit._sum.profit ?? 0) : null }
+      : null;
     // Produto sem custo que é kit/pacote/cor de outro com custo: sugere o custo e mostra a origem.
     const catalog = await prisma.mercadoLivreProduct.findMany({
       where: { sellerUserId },
@@ -72,6 +82,8 @@ export async function GET(request: Request) {
     const coverage = await ordersHistoryCoverage({ workspaceId: session.account.workspaceId, days, maxAgeMs: 36 * 60 * 60 * 1000 });
     return NextResponse.json({
       sellerUserId, nickname: session.account.nickname, days, sync,
+      previous,
+      period: { key: period.key, label: period.label, fromDate: period.fromDate, toDate: period.toDate, lengthDays: period.lengthDays },
       summary: report.summary, topProducts: report.topProducts, missingCosts: report.missingCosts, productRows, targetMarginPercent: Number(settings.targetMarginPercent),
       pagination: { page, limit, total: count, pages: Math.ceil(count / limit) },
       dataQuality: { syncedAt: lastSync?.finishedAt ?? null, reportComplete: coverage.complete },

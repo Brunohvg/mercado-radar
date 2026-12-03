@@ -128,7 +128,7 @@ export function LiveOrders() {
       )}
 
       {data && (
-        <section className="clean-panel live-feed" aria-labelledby="live-feed-title">
+        <section className="clean-panel live-orders-feed" aria-labelledby="live-feed-title">
           <h2 id="live-feed-title">Últimos pedidos</h2>
           {!data.orders.length && <p className="pub-empty">Nenhum pedido nos últimos 7 dias.</p>}
           <ol>

@@ -130,7 +130,19 @@ export async function GET(request: Request) {
       netCost: p.supplierPrice == null ? null : Number(p.supplierPrice) * (1 - Number(p.discountPercent) / 100),
     })));
 
+    // Decisões de estoque usam 30 dias; a coluna de vendas segue o período escolhido na tela.
+    const periodParam = Number(url.searchParams.get("days") ?? 30);
+    const periodDays = [7, 30, 90].includes(periodParam) ? periodParam : 30;
     const recentFrom = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const periodUnitsByItem = new Map<string, { units: number; revenue: number }>();
+    if (periodDays !== 30) {
+      const rows = await prisma.mercadoLivreOrderItem.groupBy({
+        by: ["mlItemId"],
+        where: { order: { sellerUserId, status: "paid", refundDetected: false, dateCreated: { gte: new Date(Date.now() - periodDays * 24 * 60 * 60 * 1000) } } },
+        _sum: { quantity: true },
+      });
+      for (const r of rows) periodUnitsByItem.set(r.mlItemId, { units: Number(r._sum.quantity ?? 0), revenue: 0 });
+    }
     const recentItems = await prisma.mercadoLivreOrderItem.findMany({
       where: {
         order: {
@@ -393,6 +405,8 @@ export async function GET(request: Request) {
           health: {
             periodDays: 30,
             unitsSold: recent.units,
+            periodSalesDays: periodDays,
+            periodUnitsSold: periodDays === 30 ? recent.units : periodUnitsByItem.get(item.mlItemId)?.units ?? 0,
             revenue: recent.revenue,
             dailyVelocity,
             coverageDays,

@@ -670,6 +670,8 @@
   .sales-page .sales-controls { flex-wrap: wrap; }
   .sales-page .period-switch { width: auto; flex: 1; }
   .sales-page .period-switch button { flex: 1; padding-inline: 8px; }
+  .sales-page .period-picker .period-switch { flex-wrap: wrap; overflow: visible; width: 100%; }
+  .sales-page .sales-controls > .period-picker { flex: 1 1 100%; }
   .sales-page .sales-sync-button { flex: 1; }
   .sales-data-notice { grid-template-columns: auto minmax(0, 1fr); }
   .sales-data-notice .sales-notice-action { grid-column: 2; justify-self: start; padding: 4px 0; }

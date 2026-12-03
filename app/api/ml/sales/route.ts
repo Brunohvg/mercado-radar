@@ -61,6 +61,29 @@ export async function GET(request: Request) {
       prisma.mercadoLivreOrder.aggregate({ where: paidBefore, _sum: { totalAmount: true }, _count: true }),
       prisma.mercadoLivreOrder.aggregate({ where: { ...paidBefore, profit: { not: null }, profitabilityStatus: "REALIZED" }, _sum: { profit: true }, _count: true }),
     ]);
+    // Vendas por dia do período (horário de Brasília), para o gráfico.
+    const dailyRows = await prisma.$queryRaw<Array<{ day: string; revenue: number; orders: number; profit: number | null; profitOrders: number }>>`
+      SELECT to_char(("dateCreated" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS day,
+             COALESCE(SUM("totalAmount"), 0)::float AS revenue,
+             COUNT(*)::int AS orders,
+             SUM(CASE WHEN "profitabilityStatus" = 'REALIZED' THEN profit END)::float AS profit,
+             COUNT(*) FILTER (WHERE "profitabilityStatus" = 'REALIZED' AND profit IS NOT NULL)::int AS "profitOrders"
+      FROM "MercadoLivreOrder"
+      WHERE "sellerUserId" = ${sellerUserId} AND status = 'paid' AND "refundDetected" = false AND "currencyId" = 'BRL'
+        AND "dateCreated" >= ${period.from} AND "dateCreated" < ${period.to}
+      GROUP BY 1 ORDER BY 1`;
+    const byDay = new Map(dailyRows.map((r) => [r.day, r]));
+    const daily: Array<{ date: string; revenue: number; orders: number; profit: number | null }> = [];
+    // Janela móvel começa no meio de um dia: esse pedaço de dia some do gráfico para não parecer queda.
+    const rolling = ["7", "30", "90"].includes(period.key);
+    const firstDay = rolling ? new Date(new Date(period.fromDate + "T12:00:00Z").getTime() + 86_400_000).toISOString().slice(0, 10) : period.fromDate;
+    for (let d = firstDay; d <= period.toDate && daily.length < 370; ) {
+      const r = byDay.get(d);
+      daily.push({ date: d, revenue: Math.round((r?.revenue ?? 0) * 100) / 100, orders: r?.orders ?? 0, profit: r && r.profitOrders ? Math.round((r.profit ?? 0) * 100) / 100 : null });
+      const next = new Date(d + "T12:00:00Z");
+      next.setUTCDate(next.getUTCDate() + 1);
+      d = next.toISOString().slice(0, 10);
+    }
     // Só compara se o período anterior também estiver importado.
     const beforeDays = Math.ceil((Date.now() - before.from.getTime()) / 86_400_000);
     const beforeCovered = (await ordersHistoryCoverage({ workspaceId: session.account.workspaceId, days: beforeDays, maxAgeMs: 36 * 60 * 60 * 1000 })).complete;
@@ -83,6 +106,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       sellerUserId, nickname: session.account.nickname, days, sync,
       previous,
+      daily,
       period: { key: period.key, label: period.label, fromDate: period.fromDate, toDate: period.toDate, lengthDays: period.lengthDays },
       summary: report.summary, topProducts: report.topProducts, missingCosts: report.missingCosts, productRows, targetMarginPercent: Number(settings.targetMarginPercent),
       pagination: { page, limit, total: count, pages: Math.ceil(count / limit) },

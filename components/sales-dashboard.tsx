@@ -6,6 +6,7 @@ import { BillingCheckPanel } from "@/components/billing-check-panel";
 import { MeiPanel } from "@/components/mei-panel";
 import { TaxGuide } from "@/components/tax-guide";
 import { RadarImpact } from "@/components/radar-impact";
+import { DailySalesChart, type DailyPoint } from "@/components/daily-sales-chart";
 import { PeriodPicker, periodFromUrl, periodParams, samePeriod, writePeriodToUrl, type PeriodValue } from "@/components/period-picker";
 
 type SalesPayload = {
@@ -13,6 +14,7 @@ type SalesPayload = {
   period?: { key: string; label: string; fromDate: string; toDate: string; lengthDays: number };
   previous?: { grossRevenue: number; orders: number; realizedProfit: number | null } | null;
   requested?: string;
+  daily?: DailyPoint[];
   pagination: { page: number; pages: number; total: number };
   dataQuality: { reportComplete: boolean; syncedAt: string | null };
   summary: {
@@ -253,6 +255,8 @@ export function SalesDashboard() {
               </div>
             </div>
           </section>
+
+          {data.daily && data.daily.length > 1 && <DailySalesChart points={data.daily} />}
 
           {productRows.length > 0 && (
             <section className="sales-attention-strip" aria-label="Resumo de atenção por produto">

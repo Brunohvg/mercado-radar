@@ -78,11 +78,38 @@ export async function runBrowserChecks({ base, cookie }) {
         console.log(`PASS app-browser ${path} at ${width}`);
       }
     }
-    await page.goto(base + "/publicidade");
-    await page.getByRole("button", {name:"Sincronizar 30 dias e avaliar"}).waitFor();
-    assert.equal(await page.locator(".ads-review-budget:visible").count(), 0);
-    await page.getByText("Como o Radar decide?").waitFor();
-    checks++;
+    const adsRecommendations = "**/api/ml/ads/recommendations";
+    let needsAdsHistory = false;
+    // A conta de teste já tem cobertura. Exercitar os dois estados explicitamente,
+    // sem depender dos metadados do banco ou ressincronizar os pedidos da fixture.
+    await page.route(adsRecommendations, async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      assert.ok(response.ok() && body.items?.length, "fixture de publicidade sem anúncios");
+      await route.fulfill({ response, json: {
+        ...body,
+        items: body.items.map(item => ({
+          ...item,
+          action: needsAdsHistory ? "Aguardar dados" : "Testar Ads",
+          reason: needsAdsHistory ? "Sincronize os pedidos para avaliar." : "Há dados para revisar o teste.",
+        })),
+      } });
+    });
+    try {
+      await page.goto(base + "/publicidade");
+      await page.getByRole("heading", { name: /Candidatos para revisar/ }).waitFor();
+      const syncButton = page.getByRole("button", { name: "Sincronizar 30 dias e avaliar" });
+      assert.equal(await syncButton.count(), 0);
+      assert.equal(await page.getByRole("button", { name: /Começar teste|Subir orçamento/ }).count(), 0);
+      await page.getByText(/não ativa anúncios pagos nem aumenta a verba/).waitFor();
+      await page.getByText("Como o Radar decide?").waitFor();
+      needsAdsHistory = true;
+      await page.reload();
+      await syncButton.waitFor();
+      checks++;
+    } finally {
+      await page.unroute(adsRecommendations);
+    }
     await page.goto(base + "/analisar");
     await page.getByRole("button", {name:/Produto novo ou kit/}).click();
     await page.getByPlaceholder("Comece a digitar o produto ou informe o código de barras").waitFor();

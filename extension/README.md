@@ -1,8 +1,14 @@
-# Mercado Radar — extensão 0.12.4
+# Mercado Radar — extensão 0.16.0
 
-Chrome 116+. Manifest V3. Branch de homologação `feature/ai-listing-assistant-v1`, protocolo 2 para funções privadas.
+Chrome 116+. Manifest V3. Branch de implementação `feature/radar-decisao-comercial-v1`, protocolo 2 para funções privadas.
 
-## Novidade 0.12.4 — modo público sem login obrigatório
+## Novidade 0.16.0 — decida a partir do anúncio
+
+- No Resumo de um item, **Simular quanto sobra** e **Comparar ofertas** abrem as ferramentas no painel. **Onde comprar** abre o mesmo produto no Radar: retoma o estudo salvo ou preenche apenas o contexto público para começar.
+- O preço exibido no anúncio não é uma proposta do fornecedor. Sem preço, frete ou dados confirmados, a ficha não recomenda uma compra.
+- Nenhuma permissão nova no navegador. Não publica nem altera anúncios.
+
+## Modo público sem login obrigatório
 
 - Ao abrir a busca ou um anúncio do Mercado Livre, a leitura da página, demanda pública e receita de referência funcionam imediatamente, sem sessão Radar. A tela **Conta e conexão** permanece recolhida.
 - A calculadora do painel lateral pode operar **localmente**, sem login, após informar o custo, imposto, comissão, tarifa fixa e frete manualmente. **Zero de frete também precisa ser informado**: ausência de valor nunca vira frete grátis. O cenário é marcado como **manual**, nunca como cotação oficial.
@@ -10,7 +16,7 @@ Chrome 116+. Manifest V3. Branch de homologação `feature/ai-listing-assistant-
 - Em conta conectada, continuam os fluxos oficiais já existentes. A estimativa de **embalagem por IA** fica no assistente web, usando dados do produto e comparáveis disponíveis; o vendedor precisa confirmar as medidas reais para pré-validação/publicação. A IA não substitui uma cotação oficial do Mercado Livre.
 - O pacote Chrome precisa ser recarregado manualmente após implantar o backend no Coolify: deploy da aplicação **não atualiza automaticamente** a extensão instalada.
 
-**Teste rápido:** instale a 0.12.4, recarregue as abas do Mercado Livre, abra um produto sem login e verifique a análise pública. Entre em **Lucro**, informe seus custos e abra **Kit, operação, metas e tarifas manuais** para comissão e tarifa fixa; informe o frete (inclusive zero, se confirmado), e confira o cálculo. Faça a conexão somente para comparar com a cotação na sua conta real.
+**Teste rápido:** instale a 0.16.0, recarregue as abas do Mercado Livre, abra um produto sem login e verifique a análise pública. Entre em **Lucro**, informe seus custos e abra **Kit, operação, metas e tarifas manuais** para comissão e tarifa fixa; informe o frete (inclusive zero, se confirmado), e confira o cálculo. Faça a conexão somente para comparar com a cotação na sua conta real.
 
 ## Integração com o assistente de anúncios
 
@@ -18,7 +24,7 @@ Na versão de desenvolvimento desta branch, o painel lateral inclui **Preparar a
 
 O botão flutuante **R** pode ser movido entre a direita e a esquerda através de **Mover botão do Radar** no menu. A preferência é salva no Chrome. **Ocultar análise na página** mantém o modo pouco intrusivo.
 
-O manifest marca esta versão beta de homologação como `0.12.0`. Teste o layout real antes de distribuir. A extensão não se atualiza sozinha após deploy do Coolify.
+O manifesto marca esta versão candidata como `0.16.0`. Teste o layout real antes de distribuir. A extensão não se atualiza sozinha após deploy do Coolify.
 
 ## Instalar ou atualizar
 
@@ -26,7 +32,7 @@ O manifest marca esta versão beta de homologação como `0.12.0`. Teste o layou
 2. Baixar os arquivos desta mesma branch. O instalador em `/extensao` só entrega a versão do backend que estiver implantada.
 3. Em `chrome://extensions`, carregar a pasta `extension` sem compactação. Para atualizar, substituir os arquivos da pasta que o Chrome usa e clicar em **Recarregar**.
 4. **Recarregar também todas as abas abertas do Mercado Livre** para retirar scripts e interfaces da versão anterior.
-5. Confirmar **0.12.0** na tela de extensões e no cabeçalho do painel lateral.
+5. Confirmar **0.16.0** na tela de extensões e no cabeçalho do painel lateral.
 6. Entrar na sua conta Radar. Cada cliente autoriza seu próprio vendedor ML. Não usa chave global de API.
 
 A aplicação web e a extensão são atualizadas separadamente: apenas fazer deploy no Coolify não substitui os arquivos carregados no Chrome. O painel avisa se o backend ainda usa o protocolo anterior.

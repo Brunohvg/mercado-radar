@@ -201,3 +201,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.extension-value-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-block: 16px; }
+.extension-value-grid article { padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.extension-value-grid span { color: var(--brand-700); font-size: .78rem; font-weight: 700; }
+.extension-value-grid h2 { margin: 6px 0 4px; font-size: 1.04rem; }
+.extension-value-grid p { margin: 0; color: var(--ink-500); line-height: 1.42; }
+@media (max-width: 760px) { .extension-value-grid { grid-template-columns: 1fr; } }

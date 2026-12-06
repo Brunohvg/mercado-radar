@@ -27,7 +27,7 @@ type CapitalMatch = {
   };
 };
 
-export function SourcingHome({ reference, focusCapital = false }: { reference: { id: string; title: string; price: number | null; observed: string; permalink: string | null } | null; focusCapital?: boolean }) {
+export function SourcingHome({ reference, focusCapital = false }: { reference: { id: string; title: string; price: number | null; observed: string | null; permalink: string | null } | null; focusCapital?: boolean }) {
   const router = useRouter();
   const [rows, setRows] = useState<OpportunityRow[] | null>(null);
   const [error, setError] = useState("");
@@ -93,7 +93,7 @@ export function SourcingHome({ reference, focusCapital = false }: { reference: {
       const body = await api<{ opportunity: { id: string } }>("/api/sourcing/opportunities", {
         method: "POST",
         body: JSON.stringify({
-          title: reference?.title.slice(0, 200) ?? (code ? `Anúncio ${code}` : query),
+          title: reference?.observed ? reference.title : reference ? query.slice(0, 180) : (code ? `Anúncio ${code}` : query),
           mlItemId: reference?.id ?? code ?? null,
           permalink: reference?.permalink ?? link?.href ?? null,
           budget,
@@ -118,9 +118,11 @@ export function SourcingHome({ reference, focusCapital = false }: { reference: {
 
       <form className="vr-start" onSubmit={create}>
         <h2>Encontre fornecedores para um produto</h2>
-        {reference && <p>{reference.id} · Leitura em {dateBr(reference.observed)} · Preço observado {brl(reference.price)}</p>}
+        {reference && <p>{reference.id}{reference.observed
+          ? ` · Leitura em ${dateBr(reference.observed)} · Preço observado ${brl(reference.price)}`
+          : " · Referência lida pela extensão. Confira o nome e informe um preço para a simulação."}</p>}
         <div className="vr-start-row">
-          <input ref={queryRef} readOnly={Boolean(reference)} defaultValue={reference?.title} name="query" required maxLength={500} aria-label="Link do anúncio ou nome do produto" placeholder="Cole o link do anúncio no Mercado Livre ou escreva o nome" />
+          <input ref={queryRef} readOnly={Boolean(reference?.observed)} defaultValue={reference?.title} name="query" required maxLength={500} aria-label="Link do anúncio ou nome do produto" placeholder="Cole o link do anúncio no Mercado Livre ou escreva o nome" />
           <button className="vr-btn" disabled={creating}>{creating ? "Preparando a busca…" : "Buscar fornecedores"}</button>
         </div>
         <details className="vr-home-options" open={reference ? true : undefined}>

@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Portfolio, PortfolioItem } from "@/lib/ads-portfolio";
 import type { AdsMarginResult } from "@/lib/ads-margin";
-import { budgetWithTest } from "@/lib/ads-actions-rules";
 import { groupListings, type ListingGroup } from "@/lib/listing-groups";
 
 type AdGroup = {
@@ -55,8 +54,8 @@ const ADS_MANAGER = "https://ads.mercadolivre.com.br/";
 
 /** Cada decisão do Radar vira uma frase de ação simples. */
 const ACTIONS: Record<PortfolioItem["action"], { lane: Lane; verb: string; tone: string }> = {
-  "Testar Ads": { lane: "invest", verb: "Comece a anunciar", tone: "good" },
-  "Aumentar orçamento": { lane: "invest", verb: "Aumente o orçamento", tone: "good" },
+  "Testar Ads": { lane: "invest", verb: "Candidato a teste", tone: "good" },
+  "Aumentar orçamento": { lane: "invest", verb: "Revisar oportunidade", tone: "good" },
   "Pausar e revisar": { lane: "fix", verb: "Pause o anúncio pago", tone: "risk" },
   "Revisar oferta": { lane: "fix", verb: "Ajuste o anúncio antes de pagar por visitas", tone: "warn" },
   Manter: { lane: "keep", verb: "Deixe como está", tone: "brand" },
@@ -65,7 +64,7 @@ const ACTIONS: Record<PortfolioItem["action"], { lane: Lane; verb: string; tone:
 };
 
 const LANES: { key: Lane; title: string; empty: string }[] = [
-  { key: "invest", title: "Vale investir", empty: "Nenhum produto pede mais investimento agora." },
+  { key: "invest", title: "Candidatos para revisar", empty: "Nenhum produto pede mais investimento agora." },
   { key: "fix", title: "Pausar ou corrigir", empty: "Nenhum anúncio pago está dando prejuízo." },
   { key: "keep", title: "Está funcionando", empty: "Nenhum anúncio pago ativo com resultado medido." },
 ];
@@ -163,7 +162,7 @@ export function AdvertisingDashboard() {
     ? "Lendo seus anúncios e vendas dos últimos 30 dias…"
     : invest.length || fix.length
       ? [
-          invest.length ? invest.length + " produto(s) dão lucro suficiente para anunciar" : "",
+          invest.length ? invest.length + " produto(s) são candidatos à revisão de investimento" : "",
           fix.length ? fix.length + " anúncio(s) precisam de pausa ou ajuste" : "",
         ].filter(Boolean).join(" e ") + "."
       : "Nenhuma mudança urgente nos seus anúncios pagos.";
@@ -208,10 +207,13 @@ export function AdvertisingDashboard() {
           <i className="vr-chip vr-chip--amber" aria-hidden="true">◎</i>
           <span>Sugestão para testar</span>
           <strong>{testBudget > 0 ? money.format(testBudget) : "—"}</strong>
-          <small>{testBudget > 0 ? "por dia, somando os testes sugeridos" : "nenhum teste sugerido agora"}</small>
+          <small>{testBudget > 0 ? "média estimada dos testes; não é limite" : "nenhum teste sugerido agora"}</small>
         </article>
       </section>
 
+      <p className="ads-note" role="note">
+        O Radar recomenda; não ativa anúncios pagos nem aumenta a verba. No Mercado Ads, o orçamento é uma <strong>média diária</strong> e pode ser ultrapassado em um dia.
+      </p>
       <details className="pub-explain">
         <summary>Como o Radar decide?</summary>
         <p>
@@ -262,7 +264,6 @@ export function AdvertisingDashboard() {
             if (needle && !list.length) return null;
             // Variações do mesmo produto (cores, kits, anúncios repetidos) viram um cartão só.
             const families = groupListings(list.map((item) => ({ mlItemId: item.id, title: item.title, item })));
-            const campaignList = (ads?.campaigns ?? []).filter((c) => c.id);
             return (
               <section key={lane.key} className={"pub-lane lane-" + lane.key} aria-labelledby={"lane-" + lane.key}>
                 <h2 id={"lane-" + lane.key}>
@@ -273,9 +274,9 @@ export function AdvertisingDashboard() {
                 <ul>
                   {families.map((f) =>
                     f.members.length === 1 ? (
-                      <ProductCard key={f.key} item={f.members[0].item.item} groups={groupsById.get(f.key) ?? []} campaigns={campaignList} onDone={() => load(true)} />
+                      <ProductCard key={f.key} item={f.members[0].item.item} groups={groupsById.get(f.key) ?? []} onDone={() => load(true)} />
                     ) : (
-                      <FamilyCard key={f.key} family={f} groupsById={groupsById} campaigns={campaignList} onDone={() => load(true)} />
+                      <FamilyCard key={f.key} family={f} groupsById={groupsById} onDone={() => load(true)} />
                     ),
                   )}
                 </ul>
@@ -342,18 +343,14 @@ export function AdvertisingDashboard() {
       {ads?.dataStatus === "PARTIAL" && <p role="status" className="ads-note">O Mercado Livre devolveu dados parciais das campanhas. Reavalie antes de mudar orçamento.</p>}
       <p className="pilot-foot">
         Análise dos últimos 30 dias{review ? ", feita em " + new Date(review.checkedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : ""}.
-        Pausar, colocar em campanha e mudar orçamento acontecem só quando você confirma, e ficam registrados. Criar campanha nova
-        e ajustes finos continuam no{" "}
+        Se precisar reduzir gasto, o Radar permite pausa manual com confirmação. Ativação e orçamento ficam no{" "}
         <a href={ADS_MANAGER} target="_blank" rel="noreferrer">Mercado Ads</a>.
       </p>
     </section>
   );
 }
 
-type Act =
-  | { action: "PAUSE" | "ACTIVATE"; mlItemId: string }
-  | { action: "ADD_TO_CAMPAIGN"; mlItemId: string; campaignId: string }
-  | { action: "SET_BUDGET"; campaignId: string; budget: number; expectedBudget: number | null };
+type Act = { action: "PAUSE"; mlItemId: string };
 
 async function sendAct(body: Act) {
   const res = await fetch("/api/ml/ads/actions", {
@@ -367,40 +364,19 @@ async function sendAct(body: Act) {
 }
 
 /** Plano de ação de um produto: o que muda no Mercado Ads se o vendedor confirmar. */
-function planFor(item: PortfolioItem, groups: AdGroup[], campaigns: Campaign[], chosen: string) {
-  const sponsored = groups.length === 1 ? groups[0] : null;
-  if (item.action === "Pausar e revisar" && sponsored)
-    return { label: "Pausar anúncio pago", text: "O anúncio pago deste produto para de gastar agora. As vendas normais continuam e você pode reativar depois.", steps: [{ action: "PAUSE", mlItemId: item.id } as Act] };
-  if (item.action === "Testar Ads") {
-    const campaign = campaigns.find((c) => c.id === chosen);
-    if (!campaign) return null;
-    const budget = budgetWithTest(campaign.budget, item.daily);
-    return {
-      label: "Começar teste",
-      text: "Coloca o produto na campanha “" + campaign.name + "” e sobe o orçamento dela de " + (campaign.budget == null ? "—" : money.format(campaign.budget)) + " para " + money.format(budget) + " por dia (" + money.format(item.daily) + " a mais). Depois, o Radar mostra aqui se as vendas pelo anúncio deram lucro.",
-      steps: [
-        { action: "ADD_TO_CAMPAIGN", mlItemId: item.id, campaignId: campaign.id! } as Act,
-        { action: "SET_BUDGET", campaignId: campaign.id!, budget, expectedBudget: campaign.budget } as Act,
-      ],
-    };
-  }
-  if (item.action === "Aumentar orçamento" && sponsored?.campaignId) {
-    const campaign = campaigns.find((c) => c.id === sponsored.campaignId);
-    if (!campaign || campaign.budget == null) return null;
-    const budget = Math.ceil(campaign.budget * 1.3 * 100) / 100;
-    return {
-      label: "Subir orçamento 30%",
-      text: "Sobe o orçamento da campanha “" + campaign.name + "” de " + money.format(campaign.budget) + " para " + money.format(budget) + " por dia. Os outros produtos da campanha também recebem mais verba.",
-      steps: [{ action: "SET_BUDGET", campaignId: campaign.id!, budget, expectedBudget: campaign.budget } as Act],
-    };
-  }
-  return null;
+function planFor(item: PortfolioItem, groups: AdGroup[]) {
+  if (item.action !== "Pausar e revisar" || groups.length !== 1) return null;
+  return {
+    label: "Pausar anúncio pago",
+    text: "O Radar solicitará a pausa deste anúncio pago. Isso não pausa as vendas orgânicas; cliques já realizados podem ser cobrados.",
+    action: { action: "PAUSE", mlItemId: item.id } as Act,
+  };
 }
 
 type FamilyEntry = { mlItemId: string; title: string; item: PortfolioItem };
 
 /** Um produto com vários anúncios: mostra o resumo e abre cada anúncio com a ação dele. */
-function FamilyCard({ family, groupsById, campaigns, onDone }: { family: ListingGroup<FamilyEntry>; groupsById: Map<string, AdGroup[]>; campaigns: Campaign[]; onDone: () => void }) {
+function FamilyCard({ family, groupsById, onDone }: { family: ListingGroup<FamilyEntry>; groupsById: Map<string, AdGroup[]>; onDone: () => void }) {
   const items = family.members.map((m) => m.item.item);
   const meta = ACTIONS[items[0].action];
   const groups = items.flatMap((i) => groupsById.get(i.id) ?? []);
@@ -439,7 +415,7 @@ function FamilyCard({ family, groupsById, campaigns, onDone }: { family: Listing
         <summary>Ver os {items.length} anúncios</summary>
         <ul>
           {family.members.map((m) => (
-            <ProductCard key={m.item.mlItemId} item={m.item.item} label={m.variant || undefined} groups={groupsById.get(m.item.mlItemId) ?? []} campaigns={campaigns} onDone={onDone} />
+            <ProductCard key={m.item.mlItemId} item={m.item.item} label={m.variant || undefined} groups={groupsById.get(m.item.mlItemId) ?? []} onDone={onDone} />
           ))}
         </ul>
       </details>
@@ -447,29 +423,23 @@ function FamilyCard({ family, groupsById, campaigns, onDone }: { family: Listing
   );
 }
 
-function ProductCard({ item, groups, campaigns, onDone, label }: { item: PortfolioItem; groups: AdGroup[]; campaigns: Campaign[]; onDone: () => void; label?: string }) {
-  const active = campaigns.filter((c) => c.status.toLowerCase() === "active");
-  const [chosen, setChosen] = useState((active[0] ?? campaigns[0])?.id ?? "");
+function ProductCard({ item, groups, onDone, label }: { item: PortfolioItem; groups: AdGroup[]; onDone: () => void; label?: string }) {
   const [confirming, setConfirming] = useState(false);
   const [working, setWorking] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
-  const plan = planFor(item, groups, campaigns, chosen);
+  const plan = planFor(item, groups);
   async function apply() {
     if (!plan) return;
     setWorking(true);
     setResult(null);
-    let done = 0;
     try {
-      for (const step of plan.steps) {
-        await sendAct(step);
-        done++;
-      }
+      await sendAct(plan.action);
       setResult({ ok: true, text: "Feito no Mercado Ads. A mudança aparece nos números em algumas horas." });
       setConfirming(false);
       onDone();
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Não foi possível aplicar.";
-      setResult({ ok: false, text: done ? "A primeira parte foi aplicada, a segunda não: " + msg : msg });
+      setResult({ ok: false, text: msg });
     } finally {
       setWorking(false);
     }
@@ -512,14 +482,6 @@ function ProductCard({ item, groups, campaigns, onDone, label }: { item: Portfol
         )}
       </dl>
       <div className="pub-card-actions">
-        {item.action === "Testar Ads" && campaigns.length > 1 && (
-          <label className="pub-campaign">
-            <span>Campanha</span>
-            <select className="clean-select" value={chosen} onChange={(e) => { setChosen(e.target.value); setConfirming(false); }}>
-              {campaigns.map((c) => <option key={c.id} value={c.id!}>{c.name}{c.budget != null ? " · " + money.format(c.budget) + "/dia" : ""}</option>)}
-            </select>
-          </label>
-        )}
         {plan && !confirming && (
           <button type="button" className={item.action === "Pausar e revisar" ? "clean-secondary" : "clean-primary"} onClick={() => { setConfirming(true); setResult(null); }}>
             {plan.label}

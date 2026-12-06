@@ -178,6 +178,28 @@ try {
       assert.equal(r.json.configured, false);
     },
   );
+  await check("extension handoff keeps only public context and Ads spending is blocked", async () => {
+    const ref = "MLB987654321876";
+    const path = "/onde-comprar?origem=extensao&referencia=" + ref + "&produto=Ilhos+QA";
+    const guest = await req(path);
+    assert.equal(guest.status, 307);
+    assert.match(guest.headers.get("location"), /next=/);
+    const view = await req(path, cookieA);
+    assert.equal(view.status, 200, view.text.slice(0, 500));
+    assert.match(view.text, /Ilhos QA/);
+    assert.match(view.text, /Referência lida pela extensão/);
+    assert.equal((await req("/api/sourcing/opportunities", cookieA)).json.opportunities.length, 0);
+    const actions = [
+      { action: "SET_BUDGET", campaignId: "1", budget: 10, expectedBudget: 8 },
+      { action: "ACTIVATE", mlItemId: ref },
+      { action: "ADD_TO_CAMPAIGN", mlItemId: ref, campaignId: "1" },
+    ];
+    for (const action of actions) {
+      const r = await req("/api/ml/ads/actions", cookieA, "POST", { ...action, confirm: true });
+      assert.equal(r.status, 422);
+      assert.match(r.json.error, /média diária/);
+    }
+  });
   await check("clients cannot manage clients", async () =>
     assert.equal((await req("/api/workspace/clients", cookieA)).status, 403),
   );
@@ -281,7 +303,7 @@ try {
       kind: "ML_ORDERS",
       status: "SUCCESS",
       finishedAt: now,
-      metadata: { days: 90, truncated: false },
+      metadata: { days: 90, truncated: false, sellerUserId: seller },
     });
   }
   // 205 paid orders prove totals cover all pages; other statuses never become revenue/profit.
@@ -540,7 +562,8 @@ try {
       assert.equal(filled.json.best.status, "CALCULADO");
       assert.equal(filled.json.best.landedUnitCost < 0.03, true);
       assert.notEqual(filled.json.best.landedUnitCost, 0.02);
-      assert.equal(filled.json.best.order.limitedBy, "ORCAMENTO");
+      assert.equal(filled.json.best.order.limitedBy, "PEDIDO_MINIMO");
+      assert.equal(filled.json.best.order.units, filled.json.best.order.minimumUnits);
       assert.ok(filled.json.best.order.capital <= 500);
       assert.ok(filled.json.best.perSale.profit > 0);
       const capital = await req("/api/sourcing/capital", cookieA, "POST", {

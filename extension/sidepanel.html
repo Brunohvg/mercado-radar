@@ -14,7 +14,7 @@
           <img src="icons/icon48.png" alt="" />
           <div>
             <strong>Vidalys Radar</strong
-            ><small>Inteligência para revender · 0.15.0</small>
+            ><small>Decisões para revender · 0.16.0</small>
           </div>
         </div>
         <div class="brand-actions">
@@ -81,9 +81,6 @@
           <div id="pageFacts" class="grid"></div>
           <p id="pageNote" class="muted"></p>
         </details>
-        <button id="prepareDraft" type="button" class="text-action prepare-link">
-          Preparar anúncio com este produto no Radar →
-        </button>
       </section>
       <nav class="tabs" aria-label="Ferramentas do Radar">
         <button data-tab="summary" aria-current="page">Resumo</button
@@ -92,6 +89,18 @@
         ><button data-tab="suppliers">Fornecedor</button>
       </nav>
       <section id="summary" class="tab-page">
+        <section id="decisionActions" class="card product-next" aria-labelledby="decisionHeading" hidden>
+          <p class="eyebrow">Próximo passo</p>
+          <h2 id="decisionHeading">Esse produto vale um teste?</h2>
+          <div class="product-next-actions">
+            <button type="button" data-tool="calculator">Simular quanto sobra <span aria-hidden="true">→</span></button>
+            <button type="button" data-tool="market" class="secondary">Comparar ofertas</button>
+            <a id="openSourcingDecision" class="secondary" href="https://radar.optarys.com.br/onde-comprar" target="_blank" rel="noopener noreferrer">Onde comprar <span aria-hidden="true">↗</span></a>
+          </div>
+          <button id="prepareDraft" type="button" class="text-action prepare-link">
+            Preparar anúncio no Radar →
+          </button>
+        </section>
         <div id="searchActions" class="card quick-actions" hidden>
           <h2>Escolha seu próximo produto</h2>
           <p class="muted">
@@ -129,9 +138,6 @@
             </button>
           </div>
           <p id="autoNote" class="muted"></p>
-          <button data-tool="calculator">
-            Ajustar custos e simular lucro →
-          </button>
           <button data-tool="market" class="text-action">
             Conferir candidatos e preços →
           </button>

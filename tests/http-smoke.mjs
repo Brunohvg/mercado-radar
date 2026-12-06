@@ -413,6 +413,17 @@ try {
       assert.deepEqual([editedRow.status, editedRow.availableQuantity], ["paused", 12]);
       assert.equal((await db.query(`SELECT count(*)::int AS n FROM "PilotActionLog" WHERE kind='EDIT_LISTING' AND status='DONE'`)).rows[0].n, 1);
       await db.query('UPDATE "MercadoLivreProduct" SET status = $2, "availableQuantity" = 5 WHERE "mlItemId" = $1', ["MLB999000001", "active"]);
+      // Um anúncio criado pelo Radar não pode ser ativado sem descrição verificada, mesmo via editor geral.
+      const activationId = "MLB999000091";
+      await insert("ListingDraft", { id: prefix + "activation-guard", workspaceId: userA.workspaceId, ownerId: userA.id,
+        status: "PUBLISHED", mlItemId: activationId, name: "Anúncio Radar pausado", content: {},
+        validation: { publicationResult: { paused: true, descriptionAdded: false } }, updatedAt: now });
+      const missingDescription = await req("/api/ml/products/edit", cookieA, "POST", {
+        mlItemId: activationId, expected: { price: 100, availableQuantity: 1, status: "paused" },
+        status: "active", confirm: true,
+      });
+      assert.equal(missingDescription.status, 409, missingDescription.text);
+      assert.match(missingDescription.json.error, /confirmar a descrição/);
       const po = await req("/api/purchase-order", cookieA);
       assert.equal(po.status, 200, po.text);
       assert.ok(Array.isArray(po.json.orders));

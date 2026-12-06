@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ListingBase } from "@/lib/listing-base";
+import { canOfferListingActivation } from "@/lib/listing-activation";
 
 type Own = { mlItemId: string; title: string; thumbnail: string | null; currentPrice: number | null; status: string };
 type Attr = { id: string; name: string; required: boolean; values: Array<{ id: string; name: string }> };
@@ -20,6 +21,7 @@ type Quote = {
   targetMarginPercent: number;
 };
 type Cause = { code: string; message: string };
+type PublicationResult = { mlItemId: string; permalink: string | null; message: string; paused: boolean; descriptionAdded: boolean };
 
 const money = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const num = (v: string) => {
@@ -32,9 +34,11 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, { cache: "no-store", ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
   const body = await r.json().catch(() => null);
   if (!r.ok) {
-    const err = new Error(body?.error || "Não foi possível concluir agora.") as Error & { causes?: Cause[]; needsTax?: boolean };
+    const err = new Error(body?.error || "Não foi possível concluir agora.") as Error & { causes?: Cause[]; needsTax?: boolean; status?: number; publicationUncertain?: boolean };
     err.causes = body?.causes;
     err.needsTax = body?.needsTax;
+    err.status = r.status;
+    err.publicationUncertain = body?.publicationUncertain;
     throw err;
   }
   return body as T;
@@ -73,7 +77,8 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   const [aiReady, setAiReady] = useState(false);
   const [draftId, setDraftId] = useState<string | null>(null);
   const [validated, setValidated] = useState(false);
-  const [published, setPublished] = useState<{ mlItemId: string; permalink: string | null; message: string; paused: boolean } | null>(null);
+  const [published, setPublished] = useState<PublicationResult | null>(null);
+  const [publicationUncertain, setPublicationUncertain] = useState(false);
   const [activated, setActivated] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const baseLoaded = useRef(false);
@@ -316,25 +321,51 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   }
 
   async function publish() {
-    if (!draftId) return;
+    if (!draftId || publicationUncertain) return;
     setBusy("publish");
     setError("");
     try {
-      const r = await call<{ mlItemId: string; permalink: string | null; message: string; paused: boolean }>("/api/listing-drafts/publication", {
+      const r = await call<PublicationResult>("/api/listing-drafts/publication", {
         method: "POST",
         body: JSON.stringify({ id: draftId, action: "publish", confirmed: true }),
       });
       setPublished(r);
     } catch (e) {
+      const failure = e as { status?: number; publicationUncertain?: boolean; causes?: Cause[] } | null;
+      if (failure?.publicationUncertain || !failure?.status || failure.status >= 500 || failure.status === 409) setPublicationUncertain(true);
+      else setValidated(false);
       setError(e instanceof Error ? e.message : "Não consegui publicar.");
-      setCauses((e as { causes?: Cause[] }).causes ?? []);
+      setCauses(failure?.causes ?? []);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function checkPublication() {
+    if (!draftId) return;
+    setBusy("check");
+    setError("");
+    try {
+      const { draft } = await call<{ draft: { status: string; mlItemId: string | null; publicationResult: Partial<PublicationResult> | null } }>(`/api/listing-drafts?id=${encodeURIComponent(draftId)}`);
+      if (draft.mlItemId) {
+        const result = draft.publicationResult;
+        setPublished({ mlItemId: draft.mlItemId, permalink: result?.permalink ?? null,
+          paused: result?.paused === true, descriptionAdded: result?.descriptionAdded === true,
+          message: result?.message || "Envio registrado. Confira o status e a descrição no Mercado Livre." });
+        setPublicationUncertain(false);
+      } else if (["DRAFT", "REVIEW", "VALIDATED"].includes(draft.status)) {
+        setValidated(false);
+        setPublicationUncertain(false);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível consultar o envio.");
     } finally {
       setBusy("");
     }
   }
 
   async function activate() {
-    if (!published || !quote) return;
+    if (!published || !quote || !canOfferListingActivation(published)) return;
     setBusy("activate");
     setError("");
     try {
@@ -370,8 +401,9 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
           <p>
             Código <strong>{published.mlItemId}</strong>. {activated ? "Já está ativo e aparecendo para os compradores." : published.message}
           </p>
+          {!activated && !canOfferListingActivation(published) && <p className="wiz-note">Antes de ativar, confira se o anúncio está pausado e tem descrição no Mercado Livre.</p>}
           <div className="wiz-actions">
-            {!activated && published.paused && (
+            {!activated && canOfferListingActivation(published) && (
               <button type="button" className="vr-btn" disabled={busy !== ""} onClick={() => void activate()}>
                 {busy === "activate" ? "Ativando…" : "Ativar agora"}
               </button>
@@ -586,7 +618,9 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
       {started && (
         <section className="clean-panel wiz-step wiz-publish">
           <h2><span>4</span> Publicar</h2>
-          {missing.length > 0 ? (
+          {publicationUncertain ? (
+            <p role="status">Envio aguardando confirmação. Consulte o rascunho ou seus anúncios no Mercado Livre antes de tentar publicar de novo.</p>
+          ) : missing.length > 0 ? (
             <div className="wiz-missing">
               <p>Falta pouco:</p>
               <ul>{missing.map((m) => <li key={m}>{m}</li>)}</ul>
@@ -594,18 +628,19 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
           ) : !validated ? (
             <p>Tudo preenchido. O Radar confere com o Mercado Livre antes de publicar; nada vai ao ar nesta etapa.</p>
           ) : (
-            <p className="wiz-ok">O Mercado Livre aceitou o anúncio. {publishingEnabled ? "Ao publicar, ele é criado pausado e você ativa com um clique." : ""}</p>
+            <p className="wiz-ok">O Mercado Livre aceitou o anúncio. {publishingEnabled ? "Ao publicar, o Radar pede a pausa e só oferece ativação depois de confirmar a pausa e a descrição." : ""}</p>
           )}
           {causes.length > 0 && (
             <ul className="wiz-causes">{causes.map((c, i) => <li key={i}>{c.message || c.code}</li>)}</ul>
           )}
           <div className="wiz-actions">
-            {!validated && (
+            {publicationUncertain && <button type="button" className="vr-btn" disabled={busy !== ""} onClick={() => void checkPublication()}>Consultar resultado</button>}
+            {!publicationUncertain && !validated && (
               <button type="button" className="vr-btn" disabled={missing.length > 0 || busy !== ""} onClick={() => void verify()}>
                 {busy === "validate" ? "Conferindo no Mercado Livre…" : "Conferir com o Mercado Livre"}
               </button>
             )}
-            {validated && publishingEnabled && (
+            {!publicationUncertain && validated && publishingEnabled && (
               <button type="button" className="vr-btn" disabled={busy !== ""} onClick={() => void publish()}>
                 {busy === "publish" ? "Publicando…" : "Publicar anúncio a " + money(quote!.price)}
               </button>

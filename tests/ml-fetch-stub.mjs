@@ -154,10 +154,18 @@ globalThis.fetch = async (input, init) => {
     return json({ plain_text: "Ilhós dourado." });
   if (url.pathname === `/items/${item}` && init?.method === "PUT")
     return json({ id: item, ...JSON.parse(String(init.body)) });
+  const activationFixture = "MLB999000091";
+  if (url.pathname === `/items/${activationFixture}/description`)
+    return new Response(null, { status: 404 });
+  // A write here would mean the activation guard did not run.
+  if (url.pathname === `/items/${activationFixture}` && init?.method === "PUT")
+    return json({ id: activationFixture, status: "active" });
   if (url.pathname === "/items" || url.pathname === "/items/bulk")
     return json(
       (url.searchParams.get("ids") || "").split(",").map((id) =>
-        /^MLB777000\d{3}$/.test(id)
+        id === activationFixture
+          ? { code: 200, body: { id, title: "Anúncio Radar pausado", status: "paused", price: 100, category_id: "MLB1234", seller_id: seller, available_quantity: 1 } }
+          : /^MLB777000\d{3}$/.test(id)
           ? { id, status_code: 200, body: researchItem(id) }
           : [item, "MLB999000002"].includes(id)
             ? {

@@ -203,6 +203,36 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.unroute("**/api/ml/listing-insights?*");
     console.log("PASS app-browser listing editor tolerates unavailable insights, distinguishes blank from zero and handles partial edits");
     checks++;
+    await page.route("**/api/ml/category-predict", (route) => route.fulfill({ json: {
+      suggestions: [
+        { categoryId: "MLB999001", categoryName: "Linhas (teste)" },
+        { categoryId: "MLB999002", categoryName: "Outra categoria (teste)" },
+      ],
+    } }));
+    await page.route("**/api/ml/category-attributes?*", (route) => {
+      const required = new URL(route.request().url()).searchParams.get("categoryId") === "MLB999002";
+      const attribute = { id: "GTIN", name: "Código universal", required, values: [] };
+      return route.fulfill({ json: {
+        required: required ? [attribute] : [], additional: required ? [] : [attribute],
+        identifierRequirement: required ? "required" : "conditional",
+      } });
+    });
+    await page.goto(base + "/assistente-anuncios?produto=Kit%202%20rolos%20Cifa");
+    await page.getByRole("button", { name: "Achar categoria" }).click();
+    const universal = page.getByLabel(/Código universal \(EAN\/GTIN\)/);
+    await universal.waitFor();
+    await page.getByText(/pode exigir esse código/).waitFor();
+    assert.equal(await universal.getAttribute("aria-required"), "false");
+    assert.ok(await page.evaluate(() =>
+      document.querySelector("#wiz-gtin").compareDocumentPosition(document.querySelector(".wiz-photos")) & Node.DOCUMENT_POSITION_FOLLOWING
+    ));
+    await page.getByLabel("Categoria", { exact: true }).selectOption("MLB999002");
+    await page.getByText(/Esta categoria exige o código/).waitFor();
+    assert.equal(await universal.getAttribute("aria-required"), "true");
+    await page.unroute("**/api/ml/category-predict");
+    await page.unroute("**/api/ml/category-attributes?*");
+    console.log("PASS app-browser surfaces the EAN/GTIN rule before photos");
+    checks++;
     await page.goto(base + "/assistente-anuncios?modo=completo");
     for (const width of [390, 1366]) {
       await page.setViewportSize({ width, height: 960 });

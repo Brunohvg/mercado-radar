@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ListingBase } from "@/lib/listing-base";
+import type { IdentifierRequirement } from "@/lib/listing-identifier";
 import { canOfferListingActivation } from "@/lib/listing-activation";
 
 type Own = { mlItemId: string; title: string; thumbnail: string | null; currentPrice: number | null; status: string };
@@ -55,6 +56,8 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   const [categoryId, setCategoryId] = useState("");
   const [categoryName, setCategoryName] = useState("");
   const [attrs, setAttrs] = useState<Attr[]>([]);
+  const [identifier, setIdentifier] = useState<{ categoryId: string; requirement?: IdentifierRequirement; failed?: boolean } | null>(null);
+  const attributeRequest = useRef(0);
   const [attributes, setAttributes] = useState<Record<string, string>>({});
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -107,10 +110,17 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
 
   const loadAttributes = useCallback(async (id: string) => {
     if (!id) return;
+    const request = ++attributeRequest.current;
+    setIdentifier(null);
+    setAttrs([]);
     try {
-      const r = await call<{ required: Attr[]; additional: Attr[] }>(`/api/ml/category-attributes?categoryId=${id}`);
-      setAttrs([...r.required, ...r.additional.filter((a) => ["BRAND", "MODEL", "COLOR"].includes(a.id))]);
+      const r = await call<{ required: Attr[]; additional: Attr[]; identifierRequirement: IdentifierRequirement }>(`/api/ml/category-attributes?categoryId=${id}`);
+      if (request !== attributeRequest.current) return;
+      setIdentifier({ categoryId: id, requirement: r.identifierRequirement });
+      setAttrs([...r.required, ...r.additional.filter((a) => ["BRAND", "MODEL", "COLOR", "GTIN"].includes(a.id))]);
     } catch (e) {
+      if (request !== attributeRequest.current) return;
+      setIdentifier({ categoryId: id, failed: true });
       setError(e instanceof Error ? e.message : "Não consegui ler a ficha técnica desta categoria.");
     }
   }, []);
@@ -257,13 +267,15 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
     }
   }
 
+  const categoryIdentifier = identifier?.categoryId === categoryId ? identifier : null;
   const required = attrs.filter((a) => a.required);
   const missing = useMemo(() => {
     const m: string[] = [];
     if (!categoryId) m.push("Categoria");
+    if (categoryIdentifier?.requirement === "required" && !attributes.GTIN?.trim()) m.push("Código universal (EAN/GTIN)");
     if (title.trim().length < 5) m.push("Título");
     if (!pictures.length) m.push("Pelo menos 1 foto");
-    const emptyAttrs = required.filter((a) => !attributes[a.id]?.trim());
+    const emptyAttrs = required.filter((a) => a.id !== "GTIN" && !attributes[a.id]?.trim());
     if (emptyAttrs.length) m.push("Ficha técnica: " + emptyAttrs.slice(0, 4).map((a) => a.name).join(", ") + (emptyAttrs.length > 4 ? "…" : ""));
     if (description.trim().length < 60) m.push("Descrição com pelo menos 60 letras");
     if (!(costN > 0)) m.push("Custo do produto");
@@ -272,7 +284,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
     if (!quote) m.push("Calcular o lucro do preço");
     else if (quote.profit <= 0) m.push("Preço que dê lucro");
     return m;
-  }, [categoryId, title, pictures, required, attributes, description, costN, stock, pkgOk, measured, quote]);
+  }, [categoryId, categoryIdentifier, title, pictures, required, attributes, description, costN, stock, pkgOk, measured, quote]);
 
   function draftData() {
     return {
@@ -488,6 +500,18 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
             )}
           </div>
 
+          {categoryIdentifier?.failed ? (
+            <p className="wiz-hint">Não conseguimos conferir a regra de código universal desta categoria.</p>
+          ) : categoryIdentifier?.requirement === "required" || categoryIdentifier?.requirement === "conditional" ? (
+            <div className="wiz-field" aria-live="polite">
+              <label htmlFor="wiz-gtin">Código universal (EAN/GTIN){categoryIdentifier.requirement === "required" ? " *" : ""}</label>
+              <input id="wiz-gtin" aria-required={categoryIdentifier.requirement === "required"} inputMode="numeric" value={attributes.GTIN ?? ""} onChange={(e) => setAttributes((cur) => ({ ...cur, GTIN: e.target.value }))} />
+              <small className="wiz-hint">{categoryIdentifier.requirement === "required"
+                ? "Esta categoria exige o código do produto vendido. Para kits, não use o código de um rolo avulso."
+                : "O Mercado Livre pode exigir esse código. Se o kit não tem código próprio, não use o do rolo: a possibilidade de informar um motivo depende da categoria e da marca."}</small>
+            </div>
+          ) : null}
+
           <div className="wiz-field">
             <label htmlFor="wiz-title">Título <small>{title.length}/60 recomendados</small></label>
             <input id="wiz-title" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} placeholder="Produto + marca + modelo + característica principal" />
@@ -517,7 +541,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
             <legend>Ficha técnica <small>o que o Mercado Livre exige nesta categoria</small></legend>
             {!attrs.length && <p className="wiz-muted">Carregando a ficha da categoria…</p>}
             <div className="wiz-grid">
-              {attrs.map((a) => (
+              {attrs.filter((a) => a.id !== "GTIN" || (categoryIdentifier?.requirement !== "required" && categoryIdentifier?.requirement !== "conditional")).map((a) => (
                 <label key={a.id} className={a.required && !attributes[a.id]?.trim() ? "is-missing" : ""}>
                   <span>{a.name}{a.required ? " *" : ""}</span>
                   <input

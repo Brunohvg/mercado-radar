@@ -78,11 +78,38 @@ export async function runBrowserChecks({ base, cookie }) {
         console.log(`PASS app-browser ${path} at ${width}`);
       }
     }
-    await page.goto(base + "/publicidade");
-    await page.getByRole("button", {name:"Sincronizar 30 dias e avaliar"}).waitFor();
-    assert.equal(await page.locator(".ads-review-budget:visible").count(), 0);
-    await page.getByText("Como o Radar decide?").waitFor();
-    checks++;
+    const adsRecommendations = "**/api/ml/ads/recommendations";
+    let needsAdsHistory = false;
+    // A conta de teste já tem cobertura. Exercitar os dois estados explicitamente,
+    // sem depender dos metadados do banco ou ressincronizar os pedidos da fixture.
+    await page.route(adsRecommendations, async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      assert.ok(response.ok() && body.items?.length, "fixture de publicidade sem anúncios");
+      await route.fulfill({ response, json: {
+        ...body,
+        items: body.items.map(item => ({
+          ...item,
+          action: needsAdsHistory ? "Aguardar dados" : "Testar Ads",
+          reason: needsAdsHistory ? "Sincronize os pedidos para avaliar." : "Há dados para revisar o teste.",
+        })),
+      } });
+    });
+    try {
+      await page.goto(base + "/publicidade");
+      await page.getByRole("heading", { name: /Candidatos para revisar/ }).waitFor();
+      const syncButton = page.getByRole("button", { name: "Sincronizar 30 dias e avaliar" });
+      assert.equal(await syncButton.count(), 0);
+      assert.equal(await page.getByRole("button", { name: /Começar teste|Subir orçamento/ }).count(), 0);
+      await page.getByText(/não ativa anúncios pagos nem aumenta a verba/).waitFor();
+      await page.getByText("Como o Radar decide?").waitFor();
+      needsAdsHistory = true;
+      await page.reload();
+      await syncButton.waitFor();
+      checks++;
+    } finally {
+      await page.unroute(adsRecommendations);
+    }
     await page.goto(base + "/analisar");
     await page.getByRole("button", {name:/Produto novo ou kit/}).click();
     await page.getByPlaceholder("Comece a digitar o produto ou informe o código de barras").waitFor();
@@ -175,6 +202,36 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.unroute("**/api/ml/products/edit");
     await page.unroute("**/api/ml/listing-insights?*");
     console.log("PASS app-browser listing editor tolerates unavailable insights, distinguishes blank from zero and handles partial edits");
+    checks++;
+    await page.route("**/api/ml/category-predict", (route) => route.fulfill({ json: {
+      suggestions: [
+        { categoryId: "MLB999001", categoryName: "Linhas (teste)" },
+        { categoryId: "MLB999002", categoryName: "Outra categoria (teste)" },
+      ],
+    } }));
+    await page.route("**/api/ml/category-attributes?*", (route) => {
+      const required = new URL(route.request().url()).searchParams.get("categoryId") === "MLB999002";
+      const attribute = { id: "GTIN", name: "Código universal", required, values: [] };
+      return route.fulfill({ json: {
+        required: required ? [attribute] : [], additional: required ? [] : [attribute],
+        identifierRequirement: required ? "required" : "conditional",
+      } });
+    });
+    await page.goto(base + "/assistente-anuncios?produto=Kit%202%20rolos%20Cifa");
+    await page.getByRole("button", { name: "Achar categoria" }).click();
+    const universal = page.getByLabel(/Código universal \(EAN\/GTIN\)/);
+    await universal.waitFor();
+    await page.getByText(/pode exigir esse código/).waitFor();
+    assert.equal(await universal.getAttribute("aria-required"), "false");
+    assert.ok(await page.evaluate(() =>
+      document.querySelector("#wiz-gtin").compareDocumentPosition(document.querySelector(".wiz-photos")) & Node.DOCUMENT_POSITION_FOLLOWING
+    ));
+    await page.getByLabel("Categoria", { exact: true }).selectOption("MLB999002");
+    await page.getByText(/Esta categoria exige o código/).waitFor();
+    assert.equal(await universal.getAttribute("aria-required"), "true");
+    await page.unroute("**/api/ml/category-predict");
+    await page.unroute("**/api/ml/category-attributes?*");
+    console.log("PASS app-browser surfaces the EAN/GTIN rule before photos");
     checks++;
     await page.goto(base + "/assistente-anuncios?modo=completo");
     for (const width of [390, 1366]) {

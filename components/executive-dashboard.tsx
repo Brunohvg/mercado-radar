@@ -200,6 +200,21 @@ export function ExecutiveDashboard() {
         </div>
       </header>
 
+      <section className="home-decision-links" aria-label="Atalhos para decidir">
+        <Link href="/onde-comprar">
+          <span>01 · Compra</span><strong>Descobrir onde comprar</strong>
+          <small>Compare fornecedor, lote e custo entregue.</small>
+        </Link>
+        <Link href="/analisar">
+          <span>02 · Margem</span><strong>Calcular quanto sobra</strong>
+          <small>Confira tarifas, frete e custo antes de vender.</small>
+        </Link>
+        <Link href="/melhorar-anuncio">
+          <span>03 · Venda</span><strong>Melhorar meus anúncios</strong>
+          <small>Veja o que corrigir antes de investir em Ads.</small>
+        </Link>
+      </section>
+
       {error && (
         <div className="error" role="alert">
           {error} <button onClick={() => void load()}>Tentar novamente</button>

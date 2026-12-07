@@ -51,6 +51,7 @@ type Viability = {
   missing: string[];
   purchasePending: string[];
   freightPending: boolean;
+  incompatible: boolean;
   order: { minimumUnits: number; units: number; sellableListings: number; goodsCost: number; extraCosts: number; capital: number; limitedBy: string };
   landedUnitCost: number;
   perSale: null | {
@@ -910,11 +911,19 @@ function MarginTab({ view, onMarket, onSuppliers }: { view: View; onMarket: () =
               {view.quotes.map((quote) => {
                 const v = quote.viability;
                 const supplier = view.suppliers.find((item) => item.id === quote.supplierId);
+                const decision = v.incompatible
+                  ? { label: "Incompatível", tone: "risk" }
+                  : v.status === "CAPITAL_INSUFICIENTE"
+                    ? { label: "Fora do orçamento", tone: "risk" }
+                    : v.purchasePending.length || v.missing.length
+                      ? { label: "A confirmar", tone: "warn" }
+                      : { label: VERDICT[v.perSale?.verdict ?? ""]?.[0] ?? "A confirmar", tone: VERDICT[v.perSale?.verdict ?? ""]?.[1] ?? "warn" };
                 return (
                   <tr key={quote.id}>
                     <td data-label="">
                       {v.supplierName}
-                      {v.status === "CALCULADO" && !v.purchasePending.length && <Link prefetch={false} className="vr-table-detail" href={"/assistente-anuncios?estudo=" + encodeURIComponent(view.opportunity.id) + "&cotacao=" + encodeURIComponent(quote.id)}>Criar rascunho com esta cotação</Link>}
+                      <small className={`vr-verdict vr-verdict--${decision.tone}`}>{decision.label}</small>
+                      {v.status === "CALCULADO" && !v.purchasePending.length && v.perSale?.verdict === "GOOD" && <Link prefetch={false} className="vr-table-detail" href={"/assistente-anuncios?estudo=" + encodeURIComponent(view.opportunity.id) + "&cotacao=" + encodeURIComponent(quote.id)}>Criar rascunho com esta cotação</Link>}
                       <small className="vr-table-detail">{SOURCE_LABEL[v.source]} · {dateBr(quote.quotedAt)}</small>
                       {v.purchasePending.length > 0 && <small className="vr-table-detail">Confirme: {v.purchasePending.join(", ")}.</small>}
                     </td>
@@ -933,8 +942,8 @@ function MarginTab({ view, onMarket, onSuppliers }: { view: View; onMarket: () =
                         <small className="vr-table-detail">{supplier?.issuesInvoice == null ? "NF a confirmar" : supplier.issuesInvoice ? "Emite NF" : "Sem NF"}</small>
                       </span>
                     </td>
-                    <td className="num" data-label="Custo entregue por peça">{v.freightPending ? "—" : brl(v.landedUnitCost)}
-                      {!v.freightPending && view.opportunity.packQuantity && <small className="vr-table-detail">{brl(v.landedUnitCost * view.opportunity.packQuantity)} por pacote de venda</small>}
+                    <td className="num" data-label="Custo entregue por peça">{v.freightPending || v.incompatible ? "—" : brl(v.landedUnitCost)}
+                      {!v.freightPending && !v.incompatible && view.opportunity.packQuantity && <small className="vr-table-detail">{brl(v.landedUnitCost * view.opportunity.packQuantity)} por pacote de venda</small>}
                     </td>
                     <td data-label="Lucro estimado por venda" className={`num ${v.perSale && !v.purchasePending.length ? (v.perSale.profit > 0 ? "vr-pos" : "vr-neg") : ""}`}>{v.perSale ? brl(v.perSale.profit) : "—"}</td>
                     <td className="num" data-label="Margem estimada">{v.perSale ? pct(v.perSale.marginPercent) : "—"}</td>

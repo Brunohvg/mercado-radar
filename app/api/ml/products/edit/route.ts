@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getItemsBulk, updateItem } from "@/lib/mercado-livre";
+import { getItemDescription, getItemsBulk, updateItem } from "@/lib/mercado-livre";
 import { floorFor } from "@/lib/pilot/briefing";
 import { loadPilotData, PILOT_DAYS } from "@/lib/pilot/load";
 import { logPilotAction, pilotSession } from "@/lib/pilot/actions";
 import { planListingEdit } from "@/lib/listing-edit";
+import { hasVerifiedListingDescription } from "@/lib/listing-activation";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,21 @@ export async function POST(request: Request) {
     if (!live || live.sellerId !== s.sellerId) return NextResponse.json({ error: "Anúncio não encontrado nesta conta." }, { status: 404 });
     if (Math.abs(live.currentPrice - expected.price) >= 0.005 || live.availableQuantity !== expected.availableQuantity || live.status !== expected.status)
       return NextResponse.json({ error: "O anúncio mudou no Mercado Livre desde que você abriu a tela. Atualize e tente de novo.", live: { price: live.currentPrice, availableQuantity: live.availableQuantity, status: live.status } }, { status: 409 });
+
+    // Activation of a Radar-created listing always verifies the current marketplace state.
+    // Do not rely on the result saved after the POST or change existing standalone edits.
+    if (parsed.data.status === "active" && live.status !== "active") {
+      const radarListing = await prisma.listingDraft.findFirst({
+        where: { workspaceId: s.workspaceId, mlItemId, status: "PUBLISHED" }, select: { id: true },
+      });
+      if (radarListing) {
+        if (live.status !== "paused")
+          return NextResponse.json({ error: "A ativação pelo Radar exige confirmação de que o anúncio está pausado no Mercado Livre." }, { status: 409 });
+        const description = await getItemDescription({ accessToken: s.ml.accessToken, itemId: mlItemId }).catch(() => null);
+        if (!hasVerifiedListingDescription(description))
+          return NextResponse.json({ error: "Não foi possível confirmar a descrição. Confira ou salve a descrição no Mercado Livre antes de ativar." }, { status: 409 });
+      }
+    }
 
     let floor: number | null = null;
     if (parsed.data.price != null) {

@@ -871,3 +871,18 @@ summary {
 .explain summary { cursor: pointer; font-size: 12px; font-weight: 600; color: #4d5462; }
 .explain p { margin: 6px 0 0; }
 .card { border-radius: 14px; }
+
+/* Three entry points reuse the existing tools, without duplicating calculations. */
+.product-next { border-inline-start: 3px solid var(--brand-600); }
+.product-next h2 { margin: 3px 0 10px; }
+.product-next-actions { display: grid; gap: 7px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.product-next-actions > :first-child { grid-column: 1 / -1; }
+.product-next-actions > a {
+  display: flex; gap: 5px; align-items: center; justify-content: center;
+  border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 6px;
+  color: var(--brand-700); text-decoration: none; font-weight: 650; text-align: center;
+}
+.product-next-actions > a:focus-visible { outline: 2px solid var(--brand-600); outline-offset: 2px; }
+.product-next-actions > button { margin-top: 0; }
+.product-next-actions > a { min-height: 42px; background: var(--surface); }
+.product-next-actions > a:hover { background: var(--brand-50); }

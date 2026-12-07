@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
+import { listingIdentifierRequirement } from "@/lib/listing-identifier";
 import { getMlSession } from "@/lib/mercado-livre";
 
 export const dynamic = "force-dynamic";
 
 export type RequiredCategoryAttribute = {
-  id: string; name: string; required: boolean; values: Array<{ id: string; name: string }>;
+  id: string; name: string; required: boolean; conditionalRequired: boolean; values: Array<{ id: string; name: string }>;
 };
 
 export async function GET(request: Request) {
@@ -28,6 +29,7 @@ export async function GET(request: Request) {
         id: String(a.id),
         name: String(a.name),
         required: Boolean(a.tags?.required || a.tags?.new_required),
+        conditionalRequired: a.tags?.conditional_required === true,
         values: (Array.isArray(a.values) ? a.values : [])
           .filter((v: unknown) => v && typeof v === "object")
           .slice(0, 40).map((v: { id?: string; name?: string }) => ({
@@ -36,6 +38,7 @@ export async function GET(request: Request) {
       }));
     return NextResponse.json({
       categoryId, required: attributes.filter(a => a.required).slice(0, 45),
+      identifierRequirement: listingIdentifierRequirement(attributes),
       additional: attributes.filter(a => !a.required).slice(0, 45),
       source: "MERCADO_LIVRE_CATEGORY_ATTRIBUTES",
     }, { headers: { "cache-control": "private, max-age=60" } });

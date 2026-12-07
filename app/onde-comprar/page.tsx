@@ -5,10 +5,10 @@ import { prisma } from "@/lib/prisma";
 import { sourcingUser } from "@/lib/sourcing/service";
 import { redirect } from "next/navigation";
 
-export default async function WhereToBuyPage({ searchParams }: { searchParams: Promise<{ referencia?: string; modo?: string }> }) {
+export default async function WhereToBuyPage({ searchParams }: { searchParams: Promise<{ referencia?: string; modo?: string; origem?: string; produto?: string }> }) {
   const params = await searchParams;
   const id = params.referencia;
-  let reference = null;
+  let reference: { id: string; title: string; price: number | null; observed: string | null; permalink: string | null } | null = null;
   if (typeof id === "string" && /^MLBU?\d{5,15}$/.test(id)) {
     const user = await sourcingUser();
     const existing = await prisma.sourcingOpportunity.findFirst({
@@ -21,6 +21,10 @@ export default async function WhereToBuyPage({ searchParams }: { searchParams: P
       select: { title: true, lastPrice: true, lastSeenAt: true, permalink: true },
     });
     if (row) reference = { id, title: row.title, price: row.lastPrice == null ? null : Number(row.lastPrice), observed: row.lastSeenAt.toISOString(), permalink: row.permalink };
+    else if (params.origem === "extensao") {
+      const title = typeof params.produto === "string" ? params.produto.trim().slice(0, 180) : "";
+      reference = { id, title: title || id, price: null, observed: null, permalink: null };
+    }
   }
   return (
     <main className="shell">

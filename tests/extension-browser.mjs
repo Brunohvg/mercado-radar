@@ -1265,6 +1265,23 @@ try {
     .locator("#productTitle")
     .filter({ hasText: "Fio cordone" })
     .waitFor();
+  await check("decision shortcuts preserve product identity and open existing tools", async () => {
+    const decision = page.locator("#decisionActions");
+    await decision.waitFor();
+    const handoff = new URL(await page.locator("#openSourcingDecision").getAttribute("href"));
+    assert.equal(handoff.origin, "https://radar.optarys.com.br");
+    assert.equal(handoff.pathname, "/onde-comprar");
+    assert.equal(handoff.searchParams.get("origem"), "extensao");
+    assert.match(handoff.searchParams.get("referencia"), /^MLBU?\d{5,15}$/);
+    assert.match(handoff.searchParams.get("produto"), /Fio cordone/i);
+    assert.equal(handoff.searchParams.has("preco"), false);
+    await decision.getByRole("button", { name: /Simular quanto sobra/ }).click();
+    await page.locator("#calculator").waitFor();
+    await page.locator('[data-tab="summary"]').click();
+    await decision.getByRole("button", { name: "Comparar ofertas" }).click();
+    await page.locator("#market").waitFor();
+    await page.locator('[data-tab="summary"]').click();
+  });
   await check(
     "sidepanel shows automatic quotes and measured intelligence before choosing tools",
     async () => {

@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ListingBase } from "@/lib/listing-base";
+import type { IdentifierRequirement } from "@/lib/listing-identifier";
+import { canOfferListingActivation } from "@/lib/listing-activation";
 
 type Own = { mlItemId: string; title: string; thumbnail: string | null; currentPrice: number | null; status: string };
 type Attr = { id: string; name: string; required: boolean; values: Array<{ id: string; name: string }> };
@@ -20,6 +22,7 @@ type Quote = {
   targetMarginPercent: number;
 };
 type Cause = { code: string; message: string };
+type PublicationResult = { mlItemId: string; permalink: string | null; message: string; paused: boolean; descriptionAdded: boolean };
 
 const money = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const num = (v: string) => {
@@ -32,9 +35,11 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, { cache: "no-store", ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
   const body = await r.json().catch(() => null);
   if (!r.ok) {
-    const err = new Error(body?.error || "Não foi possível concluir agora.") as Error & { causes?: Cause[]; needsTax?: boolean };
+    const err = new Error(body?.error || "Não foi possível concluir agora.") as Error & { causes?: Cause[]; needsTax?: boolean; status?: number; publicationUncertain?: boolean };
     err.causes = body?.causes;
     err.needsTax = body?.needsTax;
+    err.status = r.status;
+    err.publicationUncertain = body?.publicationUncertain;
     throw err;
   }
   return body as T;
@@ -51,6 +56,8 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   const [categoryId, setCategoryId] = useState("");
   const [categoryName, setCategoryName] = useState("");
   const [attrs, setAttrs] = useState<Attr[]>([]);
+  const [identifier, setIdentifier] = useState<{ categoryId: string; requirement?: IdentifierRequirement; failed?: boolean } | null>(null);
+  const attributeRequest = useRef(0);
   const [attributes, setAttributes] = useState<Record<string, string>>({});
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -73,7 +80,8 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   const [aiReady, setAiReady] = useState(false);
   const [draftId, setDraftId] = useState<string | null>(null);
   const [validated, setValidated] = useState(false);
-  const [published, setPublished] = useState<{ mlItemId: string; permalink: string | null; message: string; paused: boolean } | null>(null);
+  const [published, setPublished] = useState<PublicationResult | null>(null);
+  const [publicationUncertain, setPublicationUncertain] = useState(false);
   const [activated, setActivated] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const baseLoaded = useRef(false);
@@ -102,10 +110,17 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
 
   const loadAttributes = useCallback(async (id: string) => {
     if (!id) return;
+    const request = ++attributeRequest.current;
+    setIdentifier(null);
+    setAttrs([]);
     try {
-      const r = await call<{ required: Attr[]; additional: Attr[] }>(`/api/ml/category-attributes?categoryId=${id}`);
-      setAttrs([...r.required, ...r.additional.filter((a) => ["BRAND", "MODEL", "COLOR"].includes(a.id))]);
+      const r = await call<{ required: Attr[]; additional: Attr[]; identifierRequirement: IdentifierRequirement }>(`/api/ml/category-attributes?categoryId=${id}`);
+      if (request !== attributeRequest.current) return;
+      setIdentifier({ categoryId: id, requirement: r.identifierRequirement });
+      setAttrs([...r.required, ...r.additional.filter((a) => ["BRAND", "MODEL", "COLOR", "GTIN"].includes(a.id))]);
     } catch (e) {
+      if (request !== attributeRequest.current) return;
+      setIdentifier({ categoryId: id, failed: true });
       setError(e instanceof Error ? e.message : "Não consegui ler a ficha técnica desta categoria.");
     }
   }, []);
@@ -252,13 +267,15 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
     }
   }
 
+  const categoryIdentifier = identifier?.categoryId === categoryId ? identifier : null;
   const required = attrs.filter((a) => a.required);
   const missing = useMemo(() => {
     const m: string[] = [];
     if (!categoryId) m.push("Categoria");
+    if (categoryIdentifier?.requirement === "required" && !attributes.GTIN?.trim()) m.push("Código universal (EAN/GTIN)");
     if (title.trim().length < 5) m.push("Título");
     if (!pictures.length) m.push("Pelo menos 1 foto");
-    const emptyAttrs = required.filter((a) => !attributes[a.id]?.trim());
+    const emptyAttrs = required.filter((a) => a.id !== "GTIN" && !attributes[a.id]?.trim());
     if (emptyAttrs.length) m.push("Ficha técnica: " + emptyAttrs.slice(0, 4).map((a) => a.name).join(", ") + (emptyAttrs.length > 4 ? "…" : ""));
     if (description.trim().length < 60) m.push("Descrição com pelo menos 60 letras");
     if (!(costN > 0)) m.push("Custo do produto");
@@ -267,7 +284,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
     if (!quote) m.push("Calcular o lucro do preço");
     else if (quote.profit <= 0) m.push("Preço que dê lucro");
     return m;
-  }, [categoryId, title, pictures, required, attributes, description, costN, stock, pkgOk, measured, quote]);
+  }, [categoryId, categoryIdentifier, title, pictures, required, attributes, description, costN, stock, pkgOk, measured, quote]);
 
   function draftData() {
     return {
@@ -316,25 +333,51 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   }
 
   async function publish() {
-    if (!draftId) return;
+    if (!draftId || publicationUncertain) return;
     setBusy("publish");
     setError("");
     try {
-      const r = await call<{ mlItemId: string; permalink: string | null; message: string; paused: boolean }>("/api/listing-drafts/publication", {
+      const r = await call<PublicationResult>("/api/listing-drafts/publication", {
         method: "POST",
         body: JSON.stringify({ id: draftId, action: "publish", confirmed: true }),
       });
       setPublished(r);
     } catch (e) {
+      const failure = e as { status?: number; publicationUncertain?: boolean; causes?: Cause[] } | null;
+      if (failure?.publicationUncertain || !failure?.status || failure.status >= 500 || failure.status === 409) setPublicationUncertain(true);
+      else setValidated(false);
       setError(e instanceof Error ? e.message : "Não consegui publicar.");
-      setCauses((e as { causes?: Cause[] }).causes ?? []);
+      setCauses(failure?.causes ?? []);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function checkPublication() {
+    if (!draftId) return;
+    setBusy("check");
+    setError("");
+    try {
+      const { draft } = await call<{ draft: { status: string; mlItemId: string | null; publicationResult: Partial<PublicationResult> | null } }>(`/api/listing-drafts?id=${encodeURIComponent(draftId)}`);
+      if (draft.mlItemId) {
+        const result = draft.publicationResult;
+        setPublished({ mlItemId: draft.mlItemId, permalink: result?.permalink ?? null,
+          paused: result?.paused === true, descriptionAdded: result?.descriptionAdded === true,
+          message: result?.message || "Envio registrado. Confira o status e a descrição no Mercado Livre." });
+        setPublicationUncertain(false);
+      } else if (["DRAFT", "REVIEW", "VALIDATED"].includes(draft.status)) {
+        setValidated(false);
+        setPublicationUncertain(false);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível consultar o envio.");
     } finally {
       setBusy("");
     }
   }
 
   async function activate() {
-    if (!published || !quote) return;
+    if (!published || !quote || !canOfferListingActivation(published)) return;
     setBusy("activate");
     setError("");
     try {
@@ -370,8 +413,9 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
           <p>
             Código <strong>{published.mlItemId}</strong>. {activated ? "Já está ativo e aparecendo para os compradores." : published.message}
           </p>
+          {!activated && !canOfferListingActivation(published) && <p className="wiz-note">Antes de ativar, confira se o anúncio está pausado e tem descrição no Mercado Livre.</p>}
           <div className="wiz-actions">
-            {!activated && published.paused && (
+            {!activated && canOfferListingActivation(published) && (
               <button type="button" className="vr-btn" disabled={busy !== ""} onClick={() => void activate()}>
                 {busy === "activate" ? "Ativando…" : "Ativar agora"}
               </button>
@@ -456,6 +500,18 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
             )}
           </div>
 
+          {categoryIdentifier?.failed ? (
+            <p className="wiz-hint">Não conseguimos conferir a regra de código universal desta categoria.</p>
+          ) : categoryIdentifier?.requirement === "required" || categoryIdentifier?.requirement === "conditional" ? (
+            <div className="wiz-field" aria-live="polite">
+              <label htmlFor="wiz-gtin">Código universal (EAN/GTIN){categoryIdentifier.requirement === "required" ? " *" : ""}</label>
+              <input id="wiz-gtin" aria-required={categoryIdentifier.requirement === "required"} inputMode="numeric" value={attributes.GTIN ?? ""} onChange={(e) => setAttributes((cur) => ({ ...cur, GTIN: e.target.value }))} />
+              <small className="wiz-hint">{categoryIdentifier.requirement === "required"
+                ? "Esta categoria exige o código do produto vendido. Para kits, não use o código de um rolo avulso."
+                : "O Mercado Livre pode exigir esse código. Se o kit não tem código próprio, não use o do rolo: a possibilidade de informar um motivo depende da categoria e da marca."}</small>
+            </div>
+          ) : null}
+
           <div className="wiz-field">
             <label htmlFor="wiz-title">Título <small>{title.length}/60 recomendados</small></label>
             <input id="wiz-title" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} placeholder="Produto + marca + modelo + característica principal" />
@@ -485,7 +541,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
             <legend>Ficha técnica <small>o que o Mercado Livre exige nesta categoria</small></legend>
             {!attrs.length && <p className="wiz-muted">Carregando a ficha da categoria…</p>}
             <div className="wiz-grid">
-              {attrs.map((a) => (
+              {attrs.filter((a) => a.id !== "GTIN" || (categoryIdentifier?.requirement !== "required" && categoryIdentifier?.requirement !== "conditional")).map((a) => (
                 <label key={a.id} className={a.required && !attributes[a.id]?.trim() ? "is-missing" : ""}>
                   <span>{a.name}{a.required ? " *" : ""}</span>
                   <input
@@ -586,7 +642,9 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
       {started && (
         <section className="clean-panel wiz-step wiz-publish">
           <h2><span>4</span> Publicar</h2>
-          {missing.length > 0 ? (
+          {publicationUncertain ? (
+            <p role="status">Envio aguardando confirmação. Consulte o rascunho ou seus anúncios no Mercado Livre antes de tentar publicar de novo.</p>
+          ) : missing.length > 0 ? (
             <div className="wiz-missing">
               <p>Falta pouco:</p>
               <ul>{missing.map((m) => <li key={m}>{m}</li>)}</ul>
@@ -594,18 +652,19 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
           ) : !validated ? (
             <p>Tudo preenchido. O Radar confere com o Mercado Livre antes de publicar; nada vai ao ar nesta etapa.</p>
           ) : (
-            <p className="wiz-ok">O Mercado Livre aceitou o anúncio. {publishingEnabled ? "Ao publicar, ele é criado pausado e você ativa com um clique." : ""}</p>
+            <p className="wiz-ok">O Mercado Livre aceitou o anúncio. {publishingEnabled ? "Ao publicar, o Radar pede a pausa e só oferece ativação depois de confirmar a pausa e a descrição." : ""}</p>
           )}
           {causes.length > 0 && (
             <ul className="wiz-causes">{causes.map((c, i) => <li key={i}>{c.message || c.code}</li>)}</ul>
           )}
           <div className="wiz-actions">
-            {!validated && (
+            {publicationUncertain && <button type="button" className="vr-btn" disabled={busy !== ""} onClick={() => void checkPublication()}>Consultar resultado</button>}
+            {!publicationUncertain && !validated && (
               <button type="button" className="vr-btn" disabled={missing.length > 0 || busy !== ""} onClick={() => void verify()}>
                 {busy === "validate" ? "Conferindo no Mercado Livre…" : "Conferir com o Mercado Livre"}
               </button>
             )}
-            {validated && publishingEnabled && (
+            {!publicationUncertain && validated && publishingEnabled && (
               <button type="button" className="vr-btn" disabled={busy !== ""} onClick={() => void publish()}>
                 {busy === "publish" ? "Publicando…" : "Publicar anúncio a " + money(quote!.price)}
               </button>

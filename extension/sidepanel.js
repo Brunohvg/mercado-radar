@@ -518,6 +518,17 @@
     $("watchCard").hidden = !obs;
     $("autoAnalysis").hidden = !obs;
     $("searchActions").hidden = !search;
+    const sourcing = $("openSourcingDecision");
+    const validReference = /^MLBU?\d{5,15}$/.test(obs?.id ?? "");
+    $("decisionActions").hidden = !validReference;
+    const next = new URL("/onde-comprar", state.server);
+    if (validReference) {
+      next.searchParams.set("origem", "extensao");
+      next.searchParams.set("referencia", obs.id);
+      const title = String(obs.title ?? "").trim();
+      if (title) next.searchParams.set("produto", title.slice(0, 180));
+    }
+    sourcing.href = next.href;
     $("calcEmpty").hidden = Boolean(obs);
     $("calculatorForm").hidden = !obs;
     $("retryApi").hidden = !obs;

@@ -61,6 +61,7 @@ export type Viability = {
   missing: string[];
   purchasePending: string[];
   freightPending: boolean;
+  incompatible: boolean;
   order: {
     minimumUnits: number;
     units: number;
@@ -143,12 +144,14 @@ export function evaluateQuote(sale: SaleContext, quote: QuoteInput): Viability {
       Math.max(0, (sale.budget - extraCosts) / quote.unitPrice),
       pack,
     );
-    if (affordable < minimumUnits) {
+    const minimumCapital = round2(minimumUnits * quote.unitPrice + extraCosts);
+    if (minimumCapital > sale.budget) {
       status = "CAPITAL_INSUFICIENTE";
-    } else {
-      units = affordable;
+    } else if (sale.monthlyDemand != null && sale.monthlyDemand > 0) {
+      units = Math.max(minimumUnits, affordable);
       limitedBy = "ORCAMENTO";
     }
+    // Sem giro informado, o orçamento é um teto. Simule só o menor lote, não todo o caixa.
   }
 
   if (status === "CALCULADO" && sale.monthlyDemand && sale.monthlyDemand > 0) {
@@ -167,10 +170,11 @@ export function evaluateQuote(sale: SaleContext, quote: QuoteInput): Viability {
 
   const missing = missingSaleData(sale);
   const freightPending = quote.freightCost == null;
+  const incompatible = quote.exactMatch === false;
   const purchasePending: string[] = [];
   if (quote.expired) purchasePending.push("validade da cotação");
   if (quote.supplierBlockReason) purchasePending.push(quote.supplierBlockReason);
-  if (quote.exactMatch !== true) purchasePending.push("correspondência do produto");
+  if (quote.exactMatch !== true) purchasePending.push(incompatible ? "produto incompatível" : "correspondência do produto");
   if (freightPending) purchasePending.push("frete do fornecedor");
   if (quote.source !== "COTACAO_RECEBIDA") purchasePending.push("preço confirmado pelo fornecedor");
   const risks: Risk[] = [];
@@ -182,7 +186,7 @@ export function evaluateQuote(sale: SaleContext, quote: QuoteInput): Viability {
       level: quote.exactMatch === false ? "ALTO" : "MEDIO",
       text:
         quote.exactMatch === false
-          ? "Produto do fornecedor é equivalente, não idêntico ao anúncio."
+          ? "Produto não corresponde ao anúncio. Compare apenas o mesmo material, modelo e conteúdo."
           : "Correspondência exata do produto ainda não confirmada.",
     });
   if (quote.freightCost == null)
@@ -194,14 +198,14 @@ export function evaluateQuote(sale: SaleContext, quote: QuoteInput): Viability {
     risks.push({ level: "MEDIO", text: "Custos operacionais não informados; confirme o valor, inclusive se for zero." });
 
   let perSale: ProfitabilityResult | null = null;
-  const maxUnit = maxUnitCostForMargin(sale, extraCosts / units);
+  const maxUnit = incompatible ? null : maxUnitCostForMargin(sale, extraCosts / units);
   const plan: Viability["plan"] = {
     salesToRecoverCapital: null,
     profitIfAllSold: null,
     monthsOfStock: null,
   };
 
-  if (!missing.length && !freightPending) {
+  if (!incompatible && !missing.length && !freightPending) {
     perSale = analyzeProfitability({
       productName: quote.supplierName,
       supplierPrice: landedUnitCost,
@@ -245,6 +249,7 @@ export function evaluateQuote(sale: SaleContext, quote: QuoteInput): Viability {
     missing,
     purchasePending,
     freightPending,
+    incompatible,
     order: {
       minimumUnits,
       units,
@@ -269,7 +274,7 @@ export function bestViability(results: Viability[]) {
     ESTIMATIVA_USUARIO: 2,
   };
   return (
-    [...results].sort((a, b) => {
+    results.filter((item) => !item.incompatible).sort((a, b) => {
       const aOk = a.status === "CALCULADO" ? 0 : 1;
       const bOk = b.status === "CALCULADO" ? 0 : 1;
       return (
@@ -302,14 +307,16 @@ export function recommendNextAction(input: {
   const { best } = input;
   if (!input.supplierCount)
     return { title: "Encontrar fornecedores", detail: "Busque fabricantes, distribuidores e atacadistas deste produto.", tab: "fornecedores" };
-  if (!input.quoteCount || !best)
+  if (!input.quoteCount)
     return { title: "Solicitar cotação de atacado", detail: "Compare o custo entregue antes de decidir quanto investir.", tab: "fornecedores" };
+  if (!best || best.incompatible)
+    return { title: "Buscar um produto equivalente", detail: "As cotações registradas não correspondem a este produto. Confira material, modelo e conteúdo do lote.", tab: "fornecedores" };
+  if (best.status === "CAPITAL_INSUFICIENTE" && !best.purchasePending.some((part) => part !== "frete do fornecedor"))
+    return { title: "Buscar fornecedor com lote menor", detail: `O pedido mínimo custa ${brl(best.order.capital)}${best.freightPending ? " ainda sem frete" : ""}, acima do seu orçamento.`, tab: "plano" };
   if (best.purchasePending.length)
     return { title: "Confirmar condições da compra", detail: `${best.supplierName}: ${best.purchasePending.join(", ")}.`, tab: "fornecedores" };
   if (best.missing.length)
     return { title: "Completar custos de venda", detail: `Falta: ${best.missing.join(", ")}.`, tab: "mercado" };
-  if (best.status === "CAPITAL_INSUFICIENTE")
-    return { title: "Buscar fornecedor com lote menor", detail: `O pedido mínimo custa ${brl(best.order.capital)}, acima do seu orçamento.`, tab: "plano" };
   if (best.perSale && best.perSale.verdict === "BAD")
     return {
       title: "Negociar ou descartar",
@@ -327,6 +334,8 @@ export function recommendNextAction(input: {
         : "Margem apertada no preço de referência.",
       tab: "margem",
     };
+  if (input.sale.budget == null)
+    return { title: "Definir orçamento para o teste", detail: `Confira se o lote de ${brl(best.order.capital)} cabe no seu caixa antes de comprar.`, tab: "plano" };
   return {
     title: `Planejar compra de ${best.order.units.toLocaleString("pt-BR")} unidades`,
     detail: `Investimento de ${brl(best.order.capital)} com ${best.supplierName}.`,

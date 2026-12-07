@@ -11,16 +11,19 @@ export default function ExtensionPage() {
           <header className="page-header clean-page-header">
             <div>
 
-              <h1>Extensão Radar</h1>
-              <p>
-                Abra um produto e analise demanda e preços sem login. Para margem,
-                use custos manuais; cotações oficiais exigem uma conta conectada.
-              </p>
+              <h1>Decida antes de comprar estoque</h1>
+              <p>Abra um anúncio no Mercado Livre. A extensão do Radar ajuda você a comparar produtos, calcular quanto sobra e continuar a cotação da mesma referência.</p>
             </div>
             <span className="status-chip attention extension-install-beta">
-              Beta 0.15.0
+              Beta 0.16.0
             </span>
           </header>
+
+          <div className="extension-value-grid" aria-label="O que a extensão entrega">
+            <article><span>01 · Mercado</span><h2>Compare ofertas</h2><p>Veja a faixa dos comparáveis sem confundir catálogo, kit e unitário.</p></article>
+            <article><span>02 · Margem</span><h2>Calcule quanto sobra</h2><p>Troque a estimativa pelo custo da sua operação. Sem login, você pode informar as tarifas manualmente.</p></article>
+            <article><span>03 · Compra</span><h2>Continue no produto certo</h2><p>Leve a referência ao Radar para registrar fornecedor, lote, frete e prazo.</p></article>
+          </div>
 
           <section className="clean-panel extension-install-hero">
             <div className="extension-install-copy">

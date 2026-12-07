@@ -271,7 +271,9 @@ test("viabilidade: orçamento abaixo do pedido mínimo e dados de venda ausentes
   assert.equal(poor.status, "CAPITAL_INSUFICIENTE");
   assert.equal(poor.risks[0].level, "ALTO");
   const rich = evaluateQuote({ ...sale, budget: 500 }, quote);
-  assert.equal(rich.order.limitedBy, "ORCAMENTO");
+  assert.equal(rich.order.limitedBy, "PEDIDO_MINIMO");
+  assert.equal(rich.order.units, rich.order.minimumUnits);
+  assert.equal(rich.order.capital, 120);
   assert.equal(rich.order.units % 1000, 0);
   assert.ok(rich.order.capital <= 500);
   const missing = evaluateQuote({ ...sale, commissionPercent: null, shippingCost: null }, quote);
@@ -317,7 +319,7 @@ test("próxima ação segue a jornada", () => {
   const good = evaluateQuote(sale, quote);
   const estimate = evaluateQuote(sale, { ...quote, id: "q2", source: "ESTIMATIVA_USUARIO" });
   assert.equal(bestViability([estimate, good]).quoteId, "q1");
-  assert.match(recommendNextAction({ sale, supplierCount: 1, quoteCount: 2, best: good }).title, /Planejar compra|Negociar/);
+  assert.match(recommendNextAction({ sale, supplierCount: 1, quoteCount: 2, best: good }).title, /Planejar compra|Negociar|Definir orçamento/);
   const bad = evaluateQuote({ ...sale, salePrice: 12 }, quote);
   assert.equal(recommendNextAction({ sale: { ...sale, salePrice: 12 }, supplierCount: 1, quoteCount: 1, best: bad }).title, "Negociar ou descartar");
 });
@@ -438,4 +440,40 @@ test("evidência comercial: canal da marca e medidas de bases de broche", () => 
   assert.equal(correct.evidence, "PRODUTO");
   const wrong = classifyResult({ title: "Base de broche 15 mm ferro 1000 un", url: "https://www.fazendoartesanato.com.br/base_de_broche_peq_15_mm_ferro_p030___1000_un_2073.html", description: "Atacado" }, "q", brooch);
   assert.equal(wrong, null);
+});
+
+test("decision rejects non-equivalent quotes even when they cost less", () => {
+  const wrong = evaluateQuote({ ...sale, budget: 500 }, {
+    ...quote, id: "iron", supplierName: "Aço teste", unitPrice: 0.014, exactMatch: false,
+  });
+  const pending = evaluateQuote({ ...sale, budget: 500 }, {
+    ...quote, id: "unconfirmed", exactMatch: null,
+  });
+  assert.equal(wrong.incompatible, true);
+  assert.equal(wrong.perSale, null);
+  assert.equal(wrong.maxUnitCostForTarget, null);
+  assert.equal(bestViability([wrong]), null);
+  assert.equal(bestViability([wrong, pending]).quoteId, pending.quoteId);
+  assert.equal(recommendNextAction({ sale, supplierCount: 1, quoteCount: 1, best: null }).title, "Buscar um produto equivalente");
+});
+
+test("minimum outside cash is blocked even before supplier freight", () => {
+  const budgetSale = { ...sale, budget: 500 };
+  const wholesale = evaluateQuote(budgetSale, {
+    ...quote, minUnits: 50000, unitPrice: 0.0259, freightCost: null,
+  });
+  assert.equal(wholesale.order.capital, 1295);
+  assert.equal(wholesale.perSale, null);
+  const next = recommendNextAction({ sale: budgetSale, supplierCount: 1, quoteCount: 1, best: wholesale });
+  assert.equal(next.title, "Buscar fornecedor com lote menor");
+  assert.match(next.detail, /sem frete/);
+});
+
+test("a budget without observed demand cannot turn into a recommendation to spend it", () => {
+  const noDemand = evaluateQuote({ ...sale, budget: 500 }, quote);
+  const demand = evaluateQuote({ ...sale, budget: 500, monthlyDemand: 4 }, quote);
+  assert.equal(noDemand.order.units, 5000);
+  assert.equal(noDemand.order.capital, 120);
+  assert.equal(demand.order.units, 8000);
+  assert.equal(demand.order.limitedBy, "DEMANDA");
 });

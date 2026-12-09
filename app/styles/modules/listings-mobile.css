@@ -1,0 +1,206 @@
+/* One DOM for the desktop table and the phone cards; actions never require a sideways swipe. */
+.listings-page .listing-mobile-label { display: none; }
+.listings-page .listing-edit-heading {
+  margin: 0;
+  color: var(--ink-900);
+  font-size: var(--fs-16);
+  overflow-wrap: anywhere;
+  scroll-margin-top: 72px;
+}
+
+.listings-page .listings-toolbar-actions .listing-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.listings-page .listings-toolbar-actions .listing-group-toggle input[type="checkbox"] {
+  appearance: auto;
+  accent-color: var(--brand);
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  background: none;
+}
+
+@media (max-width: 720px) {
+  .listings-page .listings-panel .clean-table-wrap {
+    overflow: visible;
+  }
+
+  .listings-page .listings-panel .listings-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .listings-page .listings-panel .listings-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .listings-page .listings-panel .listings-table tbody {
+    display: grid;
+    gap: var(--s-2);
+    padding: var(--s-3);
+    background: var(--surface-2);
+  }
+
+  .listings-page .listings-panel .listings-table tbody > tr {
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s-2);
+    align-items: center;
+    padding: var(--s-3);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    box-shadow: var(--shadow-hair);
+  }
+
+  .listings-page .listings-panel .listings-table tbody > tr > td {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .listings-page .listings-panel .listings-table tbody > tr > td:first-child,
+  .listings-page .listings-panel .listings-table tbody > tr > td:last-child,
+  .listings-page .listings-panel .listings-table .listing-empty-row > td,
+  .listings-page .listings-panel .listings-table .listing-insight-row > td {
+    grid-column: 1 / -1;
+  }
+
+  .listings-page .listings-panel .listings-table tbody > tr > td:first-child {
+    padding-bottom: var(--s-2);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .listings-page .listings-panel .listings-table .listing-insight-row > td,
+  .listings-page .listings-panel .listings-table .listing-empty-row > td {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+
+  .listings-page .listings-panel .listings-table .listing-member-row {
+    margin-left: var(--s-2);
+    border-left: 3px solid var(--brand-tint);
+  }
+
+  .listings-page .listings-panel .listings-table .listing-group-row {
+    background: var(--brand-tint-2);
+  }
+
+  .listings-page .listings-table .clean-product-cell {
+    width: auto;
+  }
+
+  .listings-page .listings-table .clean-product-cell strong,
+  .listings-page .listing-group-head strong {
+    display: block;
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .listings-page .listing-mobile-label {
+    display: block;
+    color: var(--ink-500);
+    font: 600 var(--fs-12) / 1.3 var(--font-ui);
+  }
+
+  .listings-page .listings-table .listing-status,
+  .listings-page .listings-table .listing-price {
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .listings-page .listings-table .listing-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: var(--s-2);
+  }
+
+  .listings-page .listings-table .row-insight-button,
+  .listings-page .listings-table .row-improve-link,
+  .listings-page .listings-table .row-external-link {
+    min-height: 44px;
+    min-width: 44px;
+    padding: var(--s-2) var(--s-3);
+    justify-content: center;
+    white-space: normal;
+  }
+
+  .listings-page .listings-table .row-insight-button { flex: 1 0 100%; width: 100%; }
+  .listings-page .listings-table .row-improve-link,
+  .listings-page .listings-table .row-external-link { flex: 1 1 auto; }
+  .listings-page .listing-desktop-external { display: none; }
+
+  .listings-page .listings-panel .listings-table .listing-insight-row {
+    background: var(--surface-2);
+  }
+
+  .listings-page .listings-table .listing-insight-panel {
+    width: auto;
+    position: static;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+  }
+
+  .listings-page .listings-table .listing-empty-row .empty-result {
+    width: auto;
+    position: static;
+    align-items: flex-start;
+  }
+
+  .listings-page .listings-table .insight2-edit-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .listings-page .listings-table .insight2-edit-grid label:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .listings-page .listings-table .insight2-edit-grid input,
+  .listings-page .listings-table .insight2-edit-grid select {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    font-size: var(--fs-16);
+  }
+
+  .listings-page .listings-table .insight2-edit button { min-height: 44px; }
+}
+
+
+@media (max-width: 360px) {
+  .listings-page .listings-toolbar-actions select {
+    flex: 1 0 100%;
+    width: 100%;
+  }
+
+  .listings-page .listings-table .insight2-edit-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { ListingInsightPanel } from "@/components/listing-insight-panel";
 import { groupListings } from "@/lib/listing-groups";
 import type { catalogSyncView } from "@/lib/ml-catalog-sync-quality";
+import "@/app/styles/modules/listings-mobile.css";
 
 type Listing = {
   mlItemId: string;
@@ -244,6 +245,9 @@ export function ListingsDashboard() {
   const [insightLoading, setInsightLoading] = useState<string | null>(null);
   const [insightById, setInsightById] = useState<Record<string, ListingInsight>>({});
   const [insightError, setInsightError] = useState("");
+  const insightRequest = useRef<AbortController | null>(null);
+  const insightHeading = useRef<HTMLHeadingElement | null>(null);
+  const [notFound, setNotFound] = useState(false);
   const [grouped, setGrouped] = useState(true);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
@@ -291,56 +295,64 @@ export function ListingsDashboard() {
     const wanted = new URLSearchParams(window.location.search).get("item")?.trim().toUpperCase();
     if (!wanted) return;
     const match = data.products.find((p) => p.mlItemId.toUpperCase() === wanted);
-    if (!match) return;
+    if (!match) {
+      setNotFound(true);
+      return;
+    }
     setFilter("ALL");
     setQuery(match.mlItemId);
+    setOpenGroups({});
     void toggleInsight(match);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, deepLinkDone]);
 
+  useEffect(() => () => insightRequest.current?.abort(), []);
+  useEffect(() => {
+    if (!insightItemId || !insightHeading.current) return;
+    insightHeading.current.focus({ preventScroll: true });
+    insightHeading.current.scrollIntoView({ block: "nearest" });
+  }, [insightItemId]);
+
   async function toggleInsight(item: Listing) {
+    insightRequest.current?.abort();
     if (insightItemId === item.mlItemId) {
       setInsightItemId(null);
+      setInsightLoading(null);
+      document.getElementById("listing-edit-" + item.mlItemId)?.focus({ preventScroll: true });
       return;
     }
 
     setInsightItemId(item.mlItemId);
     setInsightError("");
-
+    setInsightLoading(null);
     if (insightById[item.mlItemId]) return;
-
+    const request = new AbortController();
+    insightRequest.current = request;
     setInsightLoading(item.mlItemId);
 
     try {
       const response = await fetch(
         "/api/ml/listing-insights?id=" + encodeURIComponent(item.mlItemId),
-        { cache: "no-store" },
+        { cache: "no-store", signal: request.signal },
       );
       const payload = await response.json();
+      if (request.signal.aborted) return;
+      if (!response.ok) throw new Error(payload.error ?? "Falha ao analisar posição e mercado.");
 
-      if (!response.ok) {
-        throw new Error(
-          payload.error ?? "Falha ao analisar posição e mercado.",
-        );
-      }
-
-      setInsightById((current) => ({
-        ...current,
-        [item.mlItemId]: payload,
-      }));
+      setInsightById((current) => ({ ...current, [item.mlItemId]: payload }));
     } catch (caught) {
-      setInsightError(
-        caught instanceof Error
-          ? caught.message
-          : "Falha ao analisar posição e mercado.",
-      );
+      if (!request.signal.aborted) {
+        setInsightError(caught instanceof Error ? caught.message : "Falha ao analisar posição e mercado.");
+      }
     } finally {
-      setInsightLoading(null);
+      if (!request.signal.aborted) setInsightLoading(null);
     }
   }
 
+  const normalizeSearch = (value: string) => value.trim().normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+
   const listings = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
+    const normalized = normalizeSearch(query);
 
     const filtered = (data?.products ?? []).filter((item) => {
       if (filter === "ACTIVE" && item.status !== "active") return false;
@@ -352,10 +364,8 @@ export function ListingsDashboard() {
       if (!normalized) return true;
 
       return (
-        item.title.toLowerCase().includes(normalized) ||
-        item.mlItemId.toLowerCase().includes(normalized) ||
-        item.sku?.toLowerCase().includes(normalized) ||
-        item.userProductId?.toLowerCase().includes(normalized)
+        [item.title, item.mlItemId, item.sku, item.userProductId, item.catalogProductId]
+          .some(value => value != null && normalizeSearch(value).includes(normalized))
       );
     });
 
@@ -399,6 +409,9 @@ export function ListingsDashboard() {
     };
   }, [data]);
 
+  const salesLabel = "Vendas " + days + "d" + (data?.periodComplete === false ? " *" : "");
+  const mobileLabel = (text: string) => <span className="listing-mobile-label" aria-hidden="true">{text}</span>;
+
   function renderRow(item: Listing, variant = "", nested = false, repeated = false) {
                     const insight = insightById[item.mlItemId] ?? null;
                     const isOpen = insightItemId === item.mlItemId;
@@ -407,8 +420,8 @@ export function ListingsDashboard() {
 
                     return (
                       <Fragment key={item.mlItemId}>
-                        <tr className={nested ? "listing-member-row" : undefined}>
-                          <td>
+                        <tr role="row" className={nested ? "listing-member-row" : undefined}>
+                          <td role="cell">
                             <div className="clean-product-cell">
                               {item.thumbnail ? (
                                 <img src={item.thumbnail.replace(/^http:\/\//i, "https://")} alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} />
@@ -426,13 +439,15 @@ export function ListingsDashboard() {
                             </div>
                           </td>
 
-                          <td>
+                          <td role="cell">
+                            {mobileLabel("Status")}
                             <span className={"listing-status " + item.status}>
                               {statusLabel(item.status)}
                             </span>
                           </td>
 
-                          <td>
+                          <td role="cell">
+                            {mobileLabel("Preço")}
                             <strong className="listing-price">
                               {item.currentPrice == null
                                 ? "—"
@@ -440,12 +455,13 @@ export function ListingsDashboard() {
                             </strong>
                           </td>
 
-                          <td className="num">{item.availableQuantity}</td>
-                          <td className="num">{sold(item)}</td>
+                          <td role="cell" className="num">{mobileLabel("Estoque")}{item.availableQuantity}</td>
+                          <td role="cell" className="num">{mobileLabel(salesLabel)}{sold(item)}</td>
 
-                          <td>
+                          <td role="cell">
+                            {mobileLabel("Margem")}
                             {item.health.decisionMarginPercent == null ? (
-                              <span className="table-muted">{item.health.unitCost == null ? "Sem custo" : sold(item) > 0 ? "Margem pendente" : "Sem venda em 30 dias"}</span>
+                              <span className="table-muted">{item.health.unitCost == null ? "Sem custo" : sold(item) > 0 ? "Margem pendente" : ("Sem venda em " + days + " dias")}</span>
                             ) : (
                               <span
                                 className={
@@ -459,7 +475,7 @@ export function ListingsDashboard() {
                             )}
                           </td>
 
-                          <td>
+                          <td role="cell">
                             <div className="listing-row-actions">
                               <button
                                 type="button"
@@ -468,11 +484,13 @@ export function ListingsDashboard() {
                                   (isOpen ? "active" : "")
                                 }
                                 onClick={() => void toggleInsight(item)}
+                                id={"listing-edit-" + item.mlItemId}
                                 aria-expanded={isOpen}
-                                disabled={isLoadingInsight}
+                                aria-controls={isOpen ? "listing-detail-" + item.mlItemId : undefined}
+                                aria-label={(isOpen ? "Fechar edição de " : "Editar ") + item.title}
                                 title="Editar preço, estoque e status"
                               >
-                                {isLoadingInsight ? "Abrindo…" : isOpen ? "Fechar" : "Editar"}
+                                {isOpen ? "Fechar edição" : "Editar anúncio"}
                               </button>
 
                               {isOpen && <a className="row-improve-link" href={"/melhorar-anuncio?item=" + item.mlItemId} title="Título, ficha técnica e descrição com IA">
@@ -491,7 +509,8 @@ export function ListingsDashboard() {
                                   rel="noreferrer"
                                   aria-label={"Abrir " + item.title}
                                 >
-                                  ↗
+                                  <span className="listing-desktop-external" aria-hidden="true">↗</span>
+                                  <span className="listing-mobile-label" aria-hidden="true">Abrir no ML ↗</span>
                                 </a>
                               )}
                             </div>
@@ -499,19 +518,10 @@ export function ListingsDashboard() {
                         </tr>
 
                         {isOpen && (
-                          <tr className="listing-insight-row">
-                            <td colSpan={7}>
-                              <div className="listing-insight-panel">
-                                {isLoadingInsight && (
-                                  <div className="listing-insight-loading">
-                                    Analisando posição, concorrência e preço...
-                                  </div>
-                                )}
-
-                                {!isLoadingInsight && insightError && !insight && (
-                                  <div className="error">{insightError}</div>
-                                )}
-
+                          <tr role="row" className="listing-insight-row">
+                            <td role="cell" colSpan={7}>
+                              <div className="listing-insight-panel" id={"listing-detail-" + item.mlItemId}>
+                                  <h3 ref={insightHeading} tabIndex={-1} className="listing-edit-heading">Editar {item.title}</h3>
                                   <p className="listing-reference">{[item.mlItemId, listingType(item.listingTypeId), channelLabel(item.channel), item.listingCreatedAt ? "Desde " + new Date(item.listingCreatedAt).toLocaleDateString("pt-BR") : null, "Pontuação " + item.score.total + "/100"].filter(Boolean).join(" · ")}</p>
                                   <ListingInsightPanel
                                     item={item}
@@ -524,6 +534,8 @@ export function ListingsDashboard() {
                                       )
                                     }
                                   />
+                                  {isLoadingInsight && <p className="listing-insight-loading" role="status">Consultando dados de mercado… As opções de edição já estão disponíveis.</p>}
+                                  {!isLoadingInsight && insightError && !insight && <p className="notice-warn" role="status">{insightError} Você ainda pode revisar a edição deste anúncio.</p>}
                               </div>
                             </td>
                           </tr>
@@ -569,6 +581,7 @@ export function ListingsDashboard() {
       </header>
 
       {loading && <div className="clean-loading">Carregando anúncios...</div>}
+      {notFound && <p className="notice-warn" role="status">O anúncio do atalho não apareceu na lista desta conta. Você pode buscar pelo ID ou atualizar os dados.</p>}
       {error && <div className="error" role="alert">{error}</div>}
       {data?.catalogSync && <CatalogSyncStatus sync={data.catalogSync} />}
       {salesUnavailable && <p className="notice-warn" role="status">Os indicadores gerais de vendas não carregaram. A lista de anúncios continua disponível.</p>}
@@ -661,7 +674,7 @@ export function ListingsDashboard() {
               <div className="products-table-actions listings-toolbar-actions">
                 <input
                   value={query}
-                  onChange={(event) => setQuery(event.target.value)}
+                  onChange={(event) => { setQuery(event.target.value); setOpenGroups({}); setNotFound(false); }}
                   placeholder="Buscar título, ID ou SKU"
                   aria-label="Buscar anúncios"
                   type="search"
@@ -707,25 +720,25 @@ export function ListingsDashboard() {
             </div>
 
             <div className="clean-table-wrap">
-              <table className="clean-table listings-table">
-                <thead>
-                  <tr>
-                    <th>Anúncio</th>
-                    <th>Status</th>
-                    <th>Preço</th>
-                    <th>Estoque</th>
-                    <th title={data.periodComplete === false ? "Histórico deste período ainda não está todo importado: o número pode estar menor. Atualize as vendas." : undefined}>
-                      Vendas {days}d{data.periodComplete === false ? " *" : ""}
+              <table role="table" aria-label="Anúncios da conta" className="clean-table listings-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">Anúncio</th>
+                    <th role="columnheader" scope="col">Status</th>
+                    <th role="columnheader" scope="col">Preço</th>
+                    <th role="columnheader" scope="col">Estoque</th>
+                    <th role="columnheader" scope="col" title={data.periodComplete === false ? "Histórico deste período ainda não está todo importado: o número pode estar menor. Atualize as vendas." : undefined}>
+                      {salesLabel}
                     </th>
-                    <th>Margem</th>
-                    <th aria-label="Ações" />
+                    <th role="columnheader" scope="col">Margem</th>
+                    <th role="columnheader" scope="col" aria-label="Ações" />
                   </tr>
                 </thead>
 
-                <tbody>
+                <tbody role="rowgroup">
                   {listings.length === 0 && (
-                    <tr className="listing-empty-row">
-                      <td colSpan={7}>
+                    <tr role="row" className="listing-empty-row">
+                      <td role="cell" colSpan={7}>
                         <div className="empty-result">
                           <strong>
                             {data.products.length === 0
@@ -739,6 +752,9 @@ export function ListingsDashboard() {
                                 : "Não há anúncios guardados para exibir. Confira a situação da atualização acima."
                               : "Ajuste a busca, o filtro ou a ordenação para ver mais resultados."}
                           </span>
+                          {data.products.length > 0 && <button type="button" className="clean-secondary" onClick={() => {
+                            setQuery(""); setFilter("ALL"); setOpenGroups({});
+                          }}>Limpar filtros</button>}
                         </div>
                       </td>
                     </tr>
@@ -757,8 +773,8 @@ export function ListingsDashboard() {
                         const pct = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%";
                         return (
                           <Fragment key={"g-" + g.key}>
-                            <tr className={"listing-group-row" + (open ? " is-open" : "")}>
-                              <td>
+                            <tr role="row" className={"listing-group-row" + (open ? " is-open" : "")}>
+                              <td role="cell">
                                 <button type="button" className="listing-group-head" aria-expanded={open} onClick={() => setOpenGroups((o) => ({ ...o, [g.key]: !open }))}>
                                   {lead.thumbnail ? (
                                     <img src={lead.thumbnail.replace(/^http:\/\//i, "https://")} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true; }} />
@@ -776,28 +792,31 @@ export function ListingsDashboard() {
                                   <i aria-hidden="true">{open ? "▾" : "▸"}</i>
                                 </button>
                               </td>
-                              <td>
+                              <td role="cell">
+                                {mobileLabel("Status")}
                                 <span className={"listing-status " + (active ? "active" : "paused")}>
                                   {active === items.length ? "Todos ativos" : active + " de " + items.length + " ativos"}
                                 </span>
                               </td>
-                              <td>
+                              <td role="cell">
+                                {mobileLabel("Preço")}
                                 <strong className="listing-price">
                                   {min == null ? "—" : min === max ? money.format(min) : money.format(min) + " a " + money.format(max!)}
                                 </strong>
                               </td>
-                              <td className="num">{items.reduce((s, i) => s + i.availableQuantity, 0)}</td>
-                              <td className="num">{items.reduce((s, i) => s + sold(i), 0)}</td>
-                              <td>
+                              <td role="cell" className="num">{mobileLabel("Estoque")}{items.reduce((s, i) => s + i.availableQuantity, 0)}</td>
+                              <td role="cell" className="num">{mobileLabel(salesLabel)}{items.reduce((s, i) => s + sold(i), 0)}</td>
+                              <td role="cell">
+                                {mobileLabel("Margem")}
                                 {margins.length === 0 ? (
-                                  <span className="table-muted">{!items.some((i) => i.health.unitCost != null) ? "Sem custo" : items.some((i) => sold(i) > 0) ? "Margem pendente" : "Sem venda em 30 dias"}</span>
+                                  <span className="table-muted">{!items.some((i) => i.health.unitCost != null) ? "Sem custo" : items.some((i) => sold(i) > 0) ? "Margem pendente" : ("Sem venda em " + days + " dias")}</span>
                                 ) : (
                                   <span className={Math.min(...margins) >= 15 ? "margin-good" : "margin-bad"}>
                                     {Math.min(...margins) === Math.max(...margins) ? pct(margins[0]) : pct(Math.min(...margins)) + " a " + pct(Math.max(...margins))}
                                   </span>
                                 )}
                               </td>
-                              <td>
+                              <td role="cell">
                                 <button type="button" className="row-insight-button" onClick={() => setOpenGroups((o) => ({ ...o, [g.key]: !open }))}>
                                   {open ? "Recolher" : "Ver " + items.length}
                                 </button>

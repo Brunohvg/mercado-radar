@@ -1,8 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import type { ListingBase } from "@/lib/listing-base";
 import { parseListingNumber as num } from "@/lib/listing-number";
+
+const PHONE_WIZARD = "(max-width: 640px)";
+const WIZARD_STEPS = ["wiz-start", "wiz-product", "wiz-offer", "wiz-publish"] as const;
+type WizardStep = (typeof WIZARD_STEPS)[number];
 
 type Own = { mlItemId: string; title: string; thumbnail: string | null; currentPrice: number | null; status: string };
 type Attr = { id: string; name: string; required: boolean; values: Array<{ id: string; name: string }> };
@@ -93,6 +97,8 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
 export function ListingWizard({ publishingEnabled, initialName = "", initialBase = "", initialExtensionReference = "", fromExtension = false }: {
   publishingEnabled: boolean; initialName?: string; initialBase?: string; initialExtensionReference?: string; fromExtension?: boolean;
 }) {
+  const [isPhone, setIsPhone] = useState(false);
+  const [phoneLocation, setPhoneLocation] = useState<{ step: WizardStep; focus?: string }>({ step: "wiz-start" });
   const [mode, setMode] = useState<"base" | "new">(initialBase ? "base" : "new");
   const [own, setOwn] = useState<Own[]>([]);
   const [q, setQ] = useState("");
@@ -140,6 +146,39 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   const [activated, setActivated] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const baseLoaded = useRef(false);
+
+  useEffect(() => {
+    const media = window.matchMedia(PHONE_WIZARD);
+    const sync = () => setIsPhone(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+
+  const showPhoneStep = useCallback((step: WizardStep, focus = step as string) => {
+    if (window.matchMedia(PHONE_WIZARD).matches) setPhoneLocation({ step, focus });
+  }, []);
+
+  useEffect(() => {
+    if (!isPhone || !phoneLocation.focus) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.getElementById(phoneLocation.focus!);
+      if (!target) return;
+      target.scrollIntoView({ block: "start" });
+      if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [isPhone, phoneLocation]);
+
+  function navigatePhone(event: MouseEvent<HTMLElement>) {
+    if (!isPhone || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target instanceof Element ? event.target.closest('a[href^="#wiz-"]') : null;
+    const id = link?.getAttribute("href")?.slice(1);
+    const step = id && document.getElementById(id)?.closest<HTMLElement>("[data-wiz-step]")?.id;
+    if (!step || !WIZARD_STEPS.includes(step as WizardStep)) return;
+    event.preventDefault();
+    showPhoneStep(step as WizardStep, id);
+  }
 
   const loadShipping = useCallback(async () => {
     setShippingState("loading");
@@ -224,10 +263,13 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
         setNeedsStatusCheck(true);
       }
       await loadAttributes(d.categoryId);
-      if (current) setResumeState("restored");
+      if (current) {
+        setResumeState("restored");
+        showPhoneStep(draft.status === "PUBLISHING" ? "wiz-publish" : "wiz-product");
+      }
     }).catch(() => { if (current) setResumeState("error"); });
     return () => { current = false; };
-  }, [loadAttributes]);
+  }, [loadAttributes, showPhoneStep]);
 
   async function pickBase(id: string) {
     setBusy("base");
@@ -259,7 +301,10 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
       setCost(baseCount > 1 ? "" : asText(b.cost));
       setPrice(asText(b.price));
       setPriced(null);
-      if (b.categoryId) await loadAttributes(b.categoryId);
+      if (b.categoryId) {
+        await loadAttributes(b.categoryId);
+        showPhoneStep("wiz-product");
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não consegui abrir esse anúncio.");
     } finally {
@@ -284,6 +329,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
       const initialTitle = productName.slice(0, 120);
       setTitle((current) => current || initialTitle);
       await loadAttributes(first.categoryId);
+      showPhoneStep("wiz-product");
       if (!withAi) return;
       if (description || (title && title !== productName)) {
         setAiNote("A categoria foi organizada. Mantive seu título e sua descrição atuais.");
@@ -650,6 +696,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
 
   const filtered = own.filter((p) => p.status !== "closed" && (!q.trim() || (p.title + " " + p.mlItemId).toLowerCase().includes(q.trim().toLowerCase()))).slice(0, 8);
   const started = mode === "base" ? Boolean(base) : Boolean(categoryId);
+  const phoneStep = started ? phoneLocation.step : "wiz-start";
   const currentDraftId = draftId ?? requestedDraftId;
   const advancedQuery = new URLSearchParams({ modo: "completo" });
   if (currentDraftId) advancedQuery.set("rascunho", currentDraftId);
@@ -715,7 +762,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   }
 
   return (
-    <section className="wiz">
+    <section className="wiz" onClick={navigatePhone}>
       <header className="page-header wiz-hero">
         <div>
           <p className="vr-eyebrow">Mercado Livre · Novo anúncio</p>
@@ -737,7 +784,8 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
             { label: "Preço e envio", id: "wiz-offer", enabled: started, done: started && offerChecks.every((item) => item.ready) },
             { label: "Revisar", id: "wiz-publish", enabled: started, done: reviewKind === "validated" },
           ].map((step, index, steps) => {
-            const active = index === steps.findIndex((item) => !item.done);
+            const next = steps.findIndex((item) => !item.done);
+            const active = isPhone ? step.id === phoneStep : index === (next < 0 ? steps.length - 1 : next);
             const label = <><b aria-hidden="true">{step.done ? "✓" : index + 1}</b><span>{step.label}</span></>;
             return <li key={step.id} className={active ? "is-current" : step.done ? "is-complete" : ""}>
               {step.enabled ? <a href={"#" + step.id} aria-current={active ? "step" : undefined}>{label}</a> : <span className="wiz-progress-disabled">{label}</span>}
@@ -746,7 +794,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
         </ol>
       </nav>
 
-      <section className="clean-panel wiz-step" id="wiz-start">
+      <section className="clean-panel wiz-step" id="wiz-start" data-wiz-step data-phone-active={phoneStep === "wiz-start"} tabIndex={-1}>
         <h2><span>1</span> De onde partir?</h2>
         <div className="wiz-start">
           <button type="button" className={"wiz-tile" + (mode === "base" ? " is-on" : "")} disabled={busy !== ""} onClick={() => setMode("base")}>
@@ -794,11 +842,13 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
               : "Inclua marca, modelo ou conteúdo do kit se souber. O Radar não publica nem preenche estoque, preço ou envio a partir desse nome."}</p>
           </>
         )}
+        {started && <div className="wiz-phone-actions"><a href="#wiz-product" className="vr-btn vr-btn--small">Voltar à ficha e fotos</a></div>}
       </section>
 
       {started && (
-        <section className="clean-panel wiz-step" id="wiz-product">
+        <section className="clean-panel wiz-step" id="wiz-product" data-wiz-step data-phone-active={phoneStep === "wiz-product"} tabIndex={-1}>
           <h2><span>2</span> O anúncio</h2>
+          {busy === "draft-ai" && <p role="status" className="wiz-note">Preparando o texto sugerido. Você já pode conferir a ficha e adicionar fotos.</p>}
 
           <div className="wiz-field">
             <label htmlFor="wiz-cat">Categoria</label>
@@ -886,12 +936,16 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
               </button>
             </div>
           )}
-          {draftNotice && <p role="status" className="wiz-ok">{draftNotice}</p>}
+          {draftNotice && (!isPhone || phoneStep === "wiz-product") && <p role="status" className="wiz-ok">{draftNotice}</p>}
+          <div className="wiz-phone-actions">
+            <a href="#wiz-offer" className="vr-btn">Continuar para preço e envio</a>
+            <a href="#wiz-start" className="vr-btn vr-btn--ghost">Voltar ao início</a>
+          </div>
         </section>
       )}
 
       {started && (
-        <section className="clean-panel wiz-step" id="wiz-offer">
+        <section className="clean-panel wiz-step" id="wiz-offer" data-wiz-step data-phone-active={phoneStep === "wiz-offer"} tabIndex={-1}>
           <h2><span>3</span> Preço e envio</h2>
           <fieldset className="wiz-block" id="wiz-kit">
             <legend>O que vai em cada venda</legend>
@@ -988,11 +1042,19 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
             </div>
           )}
           {needsTax && <p className="wiz-hint"><a href="/configuracoes">Abrir Configurações para informar o imposto</a></p>}
+          <div className="wiz-phone-actions">
+            <a href="#wiz-publish" className="vr-btn">Continuar para revisão</a>
+            {!needsStatusCheck && <button type="button" className="vr-btn vr-btn--ghost" disabled={busy !== ""} onClick={() => void saveDraft()}>
+              {busy === "save" ? "Salvando…" : "Salvar rascunho"}
+            </button>}
+            {draftNotice && isPhone && phoneStep === "wiz-offer" && <p role="status" className="wiz-ok">{draftNotice}</p>}
+            <a href="#wiz-product" className="vr-btn vr-btn--ghost">Voltar à ficha e fotos</a>
+          </div>
         </section>
       )}
 
       {started && (
-        <section className="clean-panel wiz-step wiz-publish" id="wiz-publish">
+        <section className="clean-panel wiz-step wiz-publish" id="wiz-publish" data-wiz-step data-phone-active={phoneStep === "wiz-publish"} tabIndex={-1}>
           <h2><span>4</span> Revisar e publicar</h2>
           {missing.length > 0 ? (
             <div className="wiz-missing">
@@ -1051,6 +1113,9 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
                 {busy === "publish" ? "Enviando…" : (reviewKind === "warning" ? "Tentar criar pausado por " : "Criar pausado por ") + money(quote.price)}
               </button>
             )}
+          </div>
+          <div className="wiz-phone-actions">
+            <a href="#wiz-offer" className="vr-btn vr-btn--ghost">Voltar a preço e envio</a>
           </div>
           {readyToPublish && !publishingEnabled && (
             <p className="wiz-note">

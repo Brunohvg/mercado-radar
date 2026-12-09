@@ -104,3 +104,11 @@
   .stock-table td.rc-product div, .stock-table td.rc-product { text-align: left !important; justify-items: start !important; }
   .stock-table .rc-product strong { max-width: none; }
 }
+
+.po-page .po-confirmation { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.po-page .po-confirmation p { margin: 4px 0 0; }
+.po-page .po-confirmation a { flex-shrink: 0; }
+@media (max-width: 560px) {
+  .po-page .po-confirmation { display: grid; }
+  .po-page .po-confirmation a { width: 100%; min-height: 44px; box-sizing: border-box; justify-content: center; }
+}

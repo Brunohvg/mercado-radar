@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Portfolio, PortfolioItem } from "@/lib/ads-portfolio";
 import type { AdsMarginResult } from "@/lib/ads-margin";
-import { budgetWithTest } from "@/lib/ads-actions-rules";
 import { groupListings, type ListingGroup } from "@/lib/listing-groups";
 
 type AdGroup = {
@@ -82,14 +81,17 @@ export function AdvertisingDashboard() {
     setLoading(true);
     setError("");
     try {
-      const [r, a] = await Promise.all([
+      const [recs, stats] = await Promise.allSettled([
         fetch("/api/ml/ads/recommendations", { method: fresh ? "POST" : "GET", cache: "no-store" }),
         fetch("/api/ml/ads?days=30", { cache: "no-store" }),
       ]);
-      const rb = await r.json().catch(() => null);
-      if (!r.ok || !rb?.items) throw new Error(rb?.error || "Não foi possível analisar seus anúncios.");
+      setAds(stats.status === "fulfilled" && stats.value.ok ? await stats.value.json().catch(() => null) : null);
+      const rb = recs.status === "fulfilled" ? await recs.value.json().catch(() => null) : null;
+      if (recs.status !== "fulfilled" || !recs.value.ok || !rb?.items) {
+        setReview(null);
+        throw new Error(rb?.error || "Não foi possível conferir as recomendações agora.");
+      }
       setReview(rb);
-      setAds(a.ok ? await a.json().catch(() => null) : null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível analisar seus anúncios.");
     } finally {
@@ -120,6 +122,7 @@ export function AdvertisingDashboard() {
   const fix = items.filter((i) => ACTIONS[i.action].lane === "fix");
   const testBudget = invest.reduce((s, i) => s + i.daily, 0);
   const needsSync = items.some((i) => i.action === "Aguardar dados" && i.reason.startsWith("Sincronize"));
+  const partialAds = ads?.dataStatus === "PARTIAL";
   const summary = ads?.enabled && ads.dataStatus !== "ERROR" ? ads.summary : undefined;
 
   async function syncAndReview() {
@@ -181,6 +184,7 @@ export function AdvertisingDashboard() {
         </button>
       </header>
 
+      {partialAds && <p className="home-note" role="status">Dados parciais do Mercado Ads. Os valores abaixo mostram apenas o que foi possível consultar; zero não confirma ausência de gasto.</p>}
       <section className="clean-kpi-grid pub-kpis" aria-label="Resumo de 30 dias">
         <article className="clean-kpi-card">
           <i className="vr-chip vr-chip--blue" aria-hidden="true">R$</i>
@@ -196,12 +200,12 @@ export function AdvertisingDashboard() {
         </article>
         <article className={"clean-kpi-card " + (summary?.realizedProfitAfterAds != null && summary.realizedProfitAfterAds < 0 ? "radar-loss" : "accent")}>
           <i className="vr-chip vr-chip--cyan" aria-hidden="true">$</i>
-          <span>Lucro depois do anúncio</span>
+          <span>Resultado dos pedidos após descontar Ads</span>
           <strong>{summary?.realizedProfitAfterAds != null ? money.format(summary.realizedProfitAfterAds) : "A apurar"}</strong>
           <small>
             {summary?.realizedProfitAfterAds != null
-              ? "era " + money.format(summary.realizedProfitBeforeAds) + " antes do anúncio"
-              : "precisa do custo dos produtos"}
+              ? "Inclui pedidos com lucro calculado, com e sem publicidade. Não é o lucro das campanhas."
+              : "precisa de vendas com custo e gasto de publicidade conferidos"}
           </small>
         </article>
         <article className="clean-kpi-card">
@@ -214,6 +218,7 @@ export function AdvertisingDashboard() {
 
       <details className="pub-explain">
         <summary>Como o Radar decide?</summary>
+        <p>O resultado da loja usa os pedidos com lucro calculado e desconta o gasto em Ads. As vendas atribuídas à publicidade são exibidas separadamente.</p>
         <p>
           Para cada produto, o Radar calcula quanto sobra de lucro em uma venda, já com taxa do Mercado Livre, frete,
           imposto e custo. O anúncio pago só vale se cada venda que ele traz custar menos do que isso.
@@ -262,7 +267,7 @@ export function AdvertisingDashboard() {
             if (needle && !list.length) return null;
             // Variações do mesmo produto (cores, kits, anúncios repetidos) viram um cartão só.
             const families = groupListings(list.map((item) => ({ mlItemId: item.id, title: item.title, item })));
-            const campaignList = (ads?.campaigns ?? []).filter((c) => c.id);
+            const campaignList = ads?.dataStatus === "OK" ? (ads.campaigns ?? []).filter((c) => c.id) : [];
             return (
               <section key={lane.key} className={"pub-lane lane-" + lane.key} aria-labelledby={"lane-" + lane.key}>
                 <h2 id={"lane-" + lane.key}>
@@ -352,7 +357,6 @@ export function AdvertisingDashboard() {
 
 type Act =
   | { action: "PAUSE" | "ACTIVATE"; mlItemId: string }
-  | { action: "ADD_TO_CAMPAIGN"; mlItemId: string; campaignId: string }
   | { action: "SET_BUDGET"; campaignId: string; budget: number; expectedBudget: number | null };
 
 async function sendAct(body: Act) {
@@ -367,23 +371,10 @@ async function sendAct(body: Act) {
 }
 
 /** Plano de ação de um produto: o que muda no Mercado Ads se o vendedor confirmar. */
-function planFor(item: PortfolioItem, groups: AdGroup[], campaigns: Campaign[], chosen: string) {
+function planFor(item: PortfolioItem, groups: AdGroup[], campaigns: Campaign[]) {
   const sponsored = groups.length === 1 ? groups[0] : null;
   if (item.action === "Pausar e revisar" && sponsored)
-    return { label: "Pausar anúncio pago", text: "O anúncio pago deste produto para de gastar agora. As vendas normais continuam e você pode reativar depois.", steps: [{ action: "PAUSE", mlItemId: item.id } as Act] };
-  if (item.action === "Testar Ads") {
-    const campaign = campaigns.find((c) => c.id === chosen);
-    if (!campaign) return null;
-    const budget = budgetWithTest(campaign.budget, item.daily);
-    return {
-      label: "Começar teste",
-      text: "Coloca o produto na campanha “" + campaign.name + "” e sobe o orçamento dela de " + (campaign.budget == null ? "—" : money.format(campaign.budget)) + " para " + money.format(budget) + " por dia (" + money.format(item.daily) + " a mais). Depois, o Radar mostra aqui se as vendas pelo anúncio deram lucro.",
-      steps: [
-        { action: "ADD_TO_CAMPAIGN", mlItemId: item.id, campaignId: campaign.id! } as Act,
-        { action: "SET_BUDGET", campaignId: campaign.id!, budget, expectedBudget: campaign.budget } as Act,
-      ],
-    };
-  }
+    return { label: "Pausar anúncio pago", text: "O anúncio pago deste produto para de gastar agora. As vendas normais continuam e você pode reativar depois.", step: { action: "PAUSE", mlItemId: item.id } as Act };
   if (item.action === "Aumentar orçamento" && sponsored?.campaignId) {
     const campaign = campaigns.find((c) => c.id === sponsored.campaignId);
     if (!campaign || campaign.budget == null) return null;
@@ -391,7 +382,7 @@ function planFor(item: PortfolioItem, groups: AdGroup[], campaigns: Campaign[], 
     return {
       label: "Subir orçamento 30%",
       text: "Sobe o orçamento da campanha “" + campaign.name + "” de " + money.format(campaign.budget) + " para " + money.format(budget) + " por dia. Os outros produtos da campanha também recebem mais verba.",
-      steps: [{ action: "SET_BUDGET", campaignId: campaign.id!, budget, expectedBudget: campaign.budget } as Act],
+      step: { action: "SET_BUDGET", campaignId: campaign.id!, budget, expectedBudget: campaign.budget } as Act,
     };
   }
   return null;
@@ -448,28 +439,22 @@ function FamilyCard({ family, groupsById, campaigns, onDone }: { family: Listing
 }
 
 function ProductCard({ item, groups, campaigns, onDone, label }: { item: PortfolioItem; groups: AdGroup[]; campaigns: Campaign[]; onDone: () => void; label?: string }) {
-  const active = campaigns.filter((c) => c.status.toLowerCase() === "active");
-  const [chosen, setChosen] = useState((active[0] ?? campaigns[0])?.id ?? "");
   const [confirming, setConfirming] = useState(false);
   const [working, setWorking] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
-  const plan = planFor(item, groups, campaigns, chosen);
+  const plan = planFor(item, groups, campaigns);
   async function apply() {
     if (!plan) return;
     setWorking(true);
     setResult(null);
-    let done = 0;
     try {
-      for (const step of plan.steps) {
-        await sendAct(step);
-        done++;
-      }
+      await sendAct(plan.step);
       setResult({ ok: true, text: "Feito no Mercado Ads. A mudança aparece nos números em algumas horas." });
       setConfirming(false);
       onDone();
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Não foi possível aplicar.";
-      setResult({ ok: false, text: done ? "A primeira parte foi aplicada, a segunda não: " + msg : msg });
+      setResult({ ok: false, text: msg });
     } finally {
       setWorking(false);
     }
@@ -512,13 +497,8 @@ function ProductCard({ item, groups, campaigns, onDone, label }: { item: Portfol
         )}
       </dl>
       <div className="pub-card-actions">
-        {item.action === "Testar Ads" && campaigns.length > 1 && (
-          <label className="pub-campaign">
-            <span>Campanha</span>
-            <select className="clean-select" value={chosen} onChange={(e) => { setChosen(e.target.value); setConfirming(false); }}>
-              {campaigns.map((c) => <option key={c.id} value={c.id!}>{c.name}{c.budget != null ? " · " + money.format(c.budget) + "/dia" : ""}</option>)}
-            </select>
-          </label>
+        {item.action === "Testar Ads" && (
+          <p>Confira o orçamento da campanha no Mercado Ads antes de incluir o produto. O Radar não altera a campanha para este teste.</p>
         )}
         {plan && !confirming && (
           <button type="button" className={item.action === "Pausar e revisar" ? "clean-secondary" : "clean-primary"} onClick={() => { setConfirming(true); setResult(null); }}>
@@ -537,7 +517,7 @@ function ProductCard({ item, groups, campaigns, onDone, label }: { item: Portfol
         {result && <p className={"pub-result" + (result.ok ? " is-ok" : " is-error")} role={result.ok ? "status" : "alert"}>{result.text}</p>}
         {(meta.lane === "invest" || item.action === "Pausar e revisar") && (
           <a className="pub-manager-link" href={ADS_MANAGER} target="_blank" rel="noreferrer">
-            {plan ? "Ou ajuste no Mercado Ads ↗" : item.action === "Testar Ads" ? "Criar campanha no Mercado Ads ↗" : "Ajustar no Mercado Ads ↗"}
+            {plan ? "Ou ajuste no Mercado Ads ↗" : item.action === "Testar Ads" ? "Configurar teste no Mercado Ads ↗" : "Ajustar no Mercado Ads ↗"}
           </a>
         )}
         {item.action === "Revisar oferta" && (

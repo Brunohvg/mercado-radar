@@ -1,3 +1,5 @@
+import { CATALOG_REFRESH_MS, catalogSyncView, nonnegativeInt } from "./ml-catalog-sync-quality";
+
 // Pedido de compra por fornecedor: o que vai acabar antes da próxima entrega,
 // quanto comprar e quanto custa. A saída estima necessidade de estoque; a
 // mensagem de compra só pode ser usada após o gate do motor de decisões.
@@ -30,6 +32,37 @@ export type PoSupplier = {
   contactName: string | null;
 };
 export type PoSettings = { leadTimeDays: number; safetyDays: number; coverageDays: number };
+
+type PurchaseCatalogAttempt = Parameters<typeof catalogSyncView>[0] & { id: string };
+
+/** Só a tentativa mais recente pode certificar o cache utilizado no pedido. */
+export function purchaseCatalogEvidence(
+  attempt: PurchaseCatalogAttempt | null,
+  observedAfterRead: PurchaseCatalogAttempt | null,
+  sellerId: string,
+  now = Date.now(),
+) {
+  const metadata = attempt?.metadata as Record<string, unknown> | null;
+  const total = nonnegativeInt(metadata?.total);
+  const finishedAt = attempt?.finishedAt;
+  const complete =
+    attempt?.status === "SUCCESS" && finishedAt != null &&
+    finishedAt.getTime() >= attempt.startedAt.getTime() && finishedAt.getTime() <= now &&
+    metadata?.sellerUserId === sellerId && metadata?.truncated === false &&
+    total !== null && attempt.itemsRead === total && attempt.itemsSaved === total &&
+    ["detailsUnavailable", "stockUnavailable", "pricesUnavailable", "statusUnverified"]
+      .every((key) => metadata?.[key] === 0);
+  const stable = attempt?.id === observedAfterRead?.id &&
+    attempt?.status === observedAfterRead?.status &&
+    finishedAt?.getTime() === observedAfterRead?.finishedAt?.getTime();
+  const view = catalogSyncView(observedAfterRead, complete && stable ? finishedAt : null, now);
+  return {
+    state: view.state,
+    validUntil: view.state === "FRESH" && finishedAt
+      ? new Date(finishedAt.getTime() + CATALOG_REFRESH_MS).toISOString()
+      : null,
+  };
+}
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });

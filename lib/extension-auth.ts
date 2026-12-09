@@ -295,7 +295,8 @@ export async function revokeExtensionSession(request: Request) {
   return true;
 }
 
-export async function getExtensionSession(request: Request) {
+/** Verify and meter the Radar session without depending on Mercado Livre OAuth. */
+export async function getExtensionRadarSession(request: Request) {
   const token = bearer(request);
   const payload = verifyAccessToken(token);
   if (!payload) return null;
@@ -350,11 +351,12 @@ export async function getExtensionSession(request: Request) {
     data: { lastUsedAt: new Date() },
   });
 
-  const ml = await getMlSessionForAccount(access.mercadoLivreAccountId);
+  return { access, account: access.account };
+}
 
-  return {
-    access,
-    account: access.account,
-    ml,
-  };
+export async function getExtensionSession(request: Request) {
+  const session = await getExtensionRadarSession(request);
+  if (!session) return null;
+  const ml = await getMlSessionForAccount(session.access.mercadoLivreAccountId);
+  return { ...session, ml };
 }

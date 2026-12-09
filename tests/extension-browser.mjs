@@ -98,7 +98,10 @@ try {
             if (message.path === "/api/extension/watchlist")
               return ok({ note: "Salvo. Atualiza por novas leituras." });
             if (message.path === "/api/extension/observations") {
+              if (message.body.page === "search" && qa.captureFails)
+                return {ok:false,status:503};
               const result = {
+                captured: message.body.items.filter(item => Number(item.price) > 0).length,
                 items: message.body.items.map((item) => {
                   const rate = Object.hasOwn(qa.rates || {}, item.id)
                     ? qa.rates[item.id]
@@ -128,7 +131,7 @@ try {
                 await new Promise((resolve) => {
                   qa.releaseObservations = resolve;
                 });
-              return ok(result);
+              return {...ok(result),origin:"https://radar.optarys.com.br"};
             }
             if (message.path.startsWith("/api/extension/item?"))
               return ok({
@@ -787,6 +790,31 @@ try {
       assert.equal(await calls(), 2);
     },
   );
+  await check("search confirms saved prices and can retry an upload of the same cards", async () => {
+    const bar = searchPage.locator('[data-radar-owned="search"]');
+    await bar.getByText(/ofertas com preço enviadas ao Radar/).waitFor();
+    const link = bar.getByRole("link", {name:/Ver no Radar/});
+    const url = new URL(await link.getAttribute("href"));
+    assert.equal(url.origin, "https://radar.optarys.com.br");
+    assert.equal(url.pathname, "/oportunidades");
+    const query = await searchPage.locator("input[name=as_word], #cb1-edit").first().inputValue();
+    assert.equal(url.searchParams.get("q"), query);
+    await searchPage.evaluate(() => {
+      window.__hostQa.captureFails = true;
+      const price = document.querySelector(".poly-price__current .andes-money-amount__fraction");
+      price.textContent = String(Number(price.textContent) + 1);
+    });
+    await bar.getByText(/Não consegui enviar as ofertas/).waitFor();
+    assert.equal(await link.count(), 0);
+    await searchPage.evaluate(() => { window.__hostQa.captureFails = false; });
+    await bar.getByRole("button", {name:"Enviar ofertas ao Radar",exact:true}).click();
+    await bar.getByText(/ofertas com preço enviadas ao Radar/).waitFor();
+    // Restore the native price for the remaining comparison tests.
+    await searchPage.evaluate(() => {
+      const price = document.querySelector(".poly-price__current .andes-money-amount__fraction");
+      price.textContent = String(Number(price.textContent) - 1);
+    });
+  });
   await check(
     "reviewed selection computes only its sample and opens comparison with those IDs",
     async () => {

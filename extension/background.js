@@ -152,7 +152,7 @@ async function doFetch(message, accessToken, timeoutMs = 25000) {
   });
 
   const body = await response.json().catch(() => ({}));
-  return { ok: response.ok, status: response.status, body };
+  return { ok: response.ok, status: response.status, body, origin: base };
 }
 
 async function radarRequest(message) {

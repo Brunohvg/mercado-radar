@@ -45,7 +45,7 @@
     .surface{width:100%;min-width:0;border:1px solid #d0d4db;border-radius:12px;background:#fff;box-shadow:0 3px 10px #153c3308;overflow:hidden}
     .inner{padding:14px}.head{display:flex;min-width:0;gap:8px;align-items:center;justify-content:space-between}.brand{display:flex;gap:7px;align-items:center;font-size:12px;font-weight:750;letter-spacing:-.25px}.mark{display:grid;place-items:center;flex:none;width:25px;height:25px;border-radius:8px;color:white;background:#0656f6;font-size:13px;font-weight:800}.tag{font-size:9px;letter-spacing:.4px;color:#58606f;background:#f5f3f1;border-radius:5px;padding:4px 6px;text-transform:uppercase;white-space:normal;text-align:right;max-width:45%;overflow-wrap:anywhere}
     .facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}.fact{min-width:0}.fact small{display:block}.fact strong{display:block;font-size:18px;letter-spacing:-.4px;overflow-wrap:anywhere}.subline{margin-bottom:12px;font-size:11px;color:#646974;overflow-wrap:anywhere}.actions{display:flex;flex-wrap:wrap;gap:7px}.actions button{flex:1;min-width:90px}.foot{border-top:1px solid #ebe9e7;padding:9px 14px;background:#faf9f8;display:flex;justify-content:space-between;gap:8px;align-items:center}.foot p{font-size:10px;max-width:82%}.status{font-size:11px;margin-top:10px;color:#495061;overflow-wrap:anywhere}.status.error{color:#9b4738}.status button{margin-top:7px;display:block}
-    .toolbar .inner{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}.toolbar .copy{flex:1;min-width:150px}.toolbar h2{margin-top:6px}.toolbar p{margin-top:3px}.toolbar .actions{align-items:center}.toolbar .actions button{flex:0 0 auto;white-space:nowrap}.toolbar .foot p{max-width:none}
+    .toolbar .inner{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}.toolbar .copy{flex:1;min-width:150px}.toolbar h2{margin-top:6px}.toolbar p{margin-top:3px}.toolbar .actions{align-items:center}.toolbar .actions button{flex:0 0 auto;white-space:nowrap}.toolbar .foot{flex-wrap:wrap}.toolbar .foot p{max-width:none}.toolbar .foot a{padding:8px 0;text-decoration:underline;color:#0656f6;font-size:12px;font-weight:700}
     .card-intel{margin:0;min-width:0}.intel-box{border:1px solid #e7e6e5;border-radius:7px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:8px 5px;gap:6px;background:#fff}.intel-cell{min-width:0;text-align:center}.intel-cell small{display:block;font-size:9px;color:#85888e;margin-top:3px}.intel-pill{display:inline-block;font-size:12px;font-weight:700;line-height:1.3;padding:1px 7px;border-radius:4px;border:1px solid #e5e4e2;background:#f8f8f7;color:#74777d;max-width:100%;overflow-wrap:anywhere}.intel-pill.observed{color:#296746;background:#edf6ef;border-color:#d6dae3}.intel-basis{font-size:9px;color:#6f747e;text-align:center;margin-top:5px;overflow-wrap:anywhere}.intel-pill.excellent{color:#366a18;background:#ebf8d8;border-color:#cce1b8}.intel-pill.high{color:#25629c;background:#e9f2ff;border-color:#cbdcf7}.intel-pill.medium{color:#8b6c25;background:#fff6db;border-color:#eadfb9}.intel-number{display:block;font-size:12px;font-weight:650;color:#287d58;line-height:1.4;overflow-wrap:anywhere}.intel-number.reference{font-size:13px;letter-spacing:-.15px}.intel-number.unknown{display:inline-block;font-size:10px;font-weight:400;border:1px dashed #dddfe2;border-radius:5px;padding:1px 6px;color:#8e9196}.intel-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:5px;min-height:19px}.intel-foot small{font-size:9px;color:#97999e}.intel-foot label{display:flex;gap:5px;align-items:center;font-size:10px;color:#6f747e;cursor:pointer;white-space:nowrap}.intel-foot .intel-opportunity{font-size:11px;font-weight:600;line-height:1.3;color:#5c626f}.intel-opportunity.good{color:#0656f5}.intel-opportunity.warn{color:#98671c}.intel-opportunity.bad{color:#a74634}.intel-foot input{appearance:auto;accent-color:#0656f6;width:12px;height:12px;margin:0;cursor:pointer}.card-intel.selected .intel-box{border-color:#8d97ab;background:#f5faf6}.card-intel.selected .intel-foot label{color:#0652eb}.intel-meta{font-size:9px;color:#7c818a;display:flex;justify-content:space-between;gap:6px;margin-bottom:4px}.intel-meta:empty{display:none}
     .launcher{position:relative;width:48px;height:48px}.launcher-button{width:48px;height:48px;min-height:48px;border:1px solid #ffffff80;border-radius:16px;background:#0656f6;color:white;font:800 16px system-ui;box-shadow:0 4px 20px #12382e30}.launcher-button:hover{background:#064cd9}.menu{position:absolute;right:0;bottom:60px;width:min(264px,calc(100vw - 32px));background:white;border:1px solid #d8dbe0;border-radius:14px;padding:8px;box-shadow:0 12px 42px #12382e26}.menu .brand{padding:8px 8px 12px;border-bottom:1px solid #e6e8eb;margin-bottom:4px}.menu button,.menu a{width:100%;display:flex;align-items:center;gap:10px;min-height:40px;text-align:left;font-size:12px;color:#3a404d;background:transparent;border:0;border-radius:7px;padding:10px;margin:0;font-weight:500}.menu button:hover,.menu a:hover{background:#f4f2f0}.menu .group{border-top:1px solid #e6e8eb;margin-top:4px;padding-top:4px}.menu .key{font-size:15px;width:18px;color:#6d737e;text-align:center;flex:none}.menu .version{font-size:10px;color:#7e828a;padding:8px 10px 3px}.notice{position:absolute;right:0;bottom:60px;width:250px;padding:12px;border:1px solid #d8dbe0;border-radius:12px;background:white;color:#3a404d;font-size:12px;box-shadow:0 4px 20px #12382e30}
     @media(max-width:340px){.inner{padding:11px}.fact strong{font-size:16px}.actions button{min-width:75px;padding:8px}.tag{font-size:8px}.toolbar .inner{gap:9px}}
@@ -253,6 +253,7 @@
       value.query,
       value.items.map((i) => [i.id, i.price]),
       [...selected],
+      searchAnalysis.status, searchAnalysis.receipt, searchAnalysis.error,
     ]);
     if (searchSurface?.host.isConnected && searchKey === key) return;
     remove(searchSurface);
@@ -280,6 +281,36 @@
     );
     inner.append(copy, actions);
     box.append(inner);
+    if (value.query && value.items.some(i => Number(i.price) > 0)) {
+      const handoff = el("div", null, "foot");
+      const status = el("p");
+      status.setAttribute("role", "status");
+      if (searchAnalysis.receipt > 0) {
+        status.textContent = searchAnalysis.receipt + " ofertas com preço enviadas ao Radar.";
+        if (searchAnalysis.origin) {
+          const link = el("a", "Ver no Radar ↗", "action");
+          const url = new URL("/oportunidades", searchAnalysis.origin);
+          url.searchParams.set("q", value.query);
+          link.href = url.href;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          handoff.append(status, link);
+        } else handoff.append(status);
+      } else {
+        status.textContent = searchAnalysis.status === "loading"
+          ? "Enviando as ofertas com preço…"
+          : searchAnalysis.error || "Envie os preços visíveis para comparar no Radar.";
+        handoff.append(status);
+        if (searchAnalysis.status !== "loading") {
+          if (searchAnalysis.needsLogin) {
+            handoff.append(button("Conectar ao Radar", () => openPanel("connection"), "primary"));
+          } else {
+            handoff.append(button("Enviar ofertas ao Radar", () => void loadSearchAnalysis(context(), true), "primary"));
+          }
+        }
+      }
+      box.append(handoff);
+    }
     if (selected.size) {
       const foot = el("div", null, "foot"),
         sample = M.sample(
@@ -318,6 +349,10 @@
     generation: 0,
     insights: new Map(),
     status: "idle",
+    receipt: 0,
+    origin: null,
+    error: "",
+    needsLogin: false,
   };
   function fit(node, attribute) {
     if (!node) return;
@@ -354,28 +389,27 @@
     searchAnalysis.key = "";
     searchAnalysis.insights.clear();
     searchAnalysis.status = "idle";
+    searchAnalysis.receipt = 0;
+    searchAnalysis.origin = null;
+    searchAnalysis.error = "";
+    searchAnalysis.needsLogin = false;
   }
-  async function loadSearchAnalysis(value) {
+  async function loadSearchAnalysis(value, retry = false) {
     if (!enabled || value.page !== "search") {
       if (searchAnalysis.key) resetSearchAnalysis();
       return;
     }
     const key = JSON.stringify([value.url, value.items]);
-    if (searchAnalysis.key === key) return;
-    const revision = ++searchAnalysis.generation;
+    if (searchAnalysis.key === key && (!retry || searchAnalysis.status === "loading")) return;
+    resetSearchAnalysis();
+    const revision = searchAnalysis.generation;
     searchAnalysis.key = key;
-    searchAnalysis.insights.clear();
     searchAnalysis.status = "loading";
+    renderSearch(value);
     renderCards(value);
     try {
-      const auth = await chrome.runtime.sendMessage({
-        type: "RADAR_AUTH_STATUS",
-      });
-      if (revision !== searchAnalysis.generation) return;
-      if (!auth?.authenticated || auth.extensionProtocol !== 2) {
-        searchAnalysis.status = "local";
-        return;
-      }
+      // This endpoint authenticates on its own; don't spend a second request or
+      // gate a page reading on a separate account lookup.
       const response = await chrome.runtime.sendMessage({
         type: "RADAR_FETCH",
         path: "/api/extension/observations",
@@ -383,18 +417,31 @@
         body: { page: "search", query: value.query, items: value.items },
       });
       if (revision !== searchAnalysis.generation) return;
-      const ids = new Set(value.items.map((i) => i.id));
-      searchAnalysis.insights = new Map(
-        (response?.ok ? response.body?.items || [] : [])
-          .filter((item) => ids.has(item.id))
-          .map((item) => [item.id, item]),
-      );
-      searchAnalysis.status = response?.ok ? "ready" : "local";
+      if (!response?.ok) {
+        searchAnalysis.needsLogin = response?.status === 401;
+        searchAnalysis.error = searchAnalysis.needsLogin
+          ? "A extensão não está conectada à sua conta Radar."
+          : response?.status === 429 ? "O Radar limitou temporariamente o envio de ofertas."
+          : "Não consegui enviar as ofertas. Você pode tentar de novo.";
+      } else {
+        const ids = new Set(value.items.map((i) => i.id));
+        searchAnalysis.insights = new Map((response.body?.items || [])
+          .filter(item => ids.has(item.id)).map(item => [item.id, item]));
+        searchAnalysis.receipt = Number.isSafeInteger(response.body?.captured) ? response.body.captured : 0;
+        searchAnalysis.origin = response.origin || null;
+        if (!searchAnalysis.receipt) searchAnalysis.error = "O Radar não confirmou o recebimento de ofertas com preço.";
+      }
+      searchAnalysis.status = response?.ok && searchAnalysis.receipt ? "ready" : "local";
     } catch {
-      if (revision === searchAnalysis.generation)
-        searchAnalysis.status = "local";
+      if (revision !== searchAnalysis.generation) return;
+      searchAnalysis.status = "local";
+      searchAnalysis.error = "Não consegui enviar as ofertas. Você pode tentar de novo.";
     }
-    if (revision === searchAnalysis.generation && !dead) renderCards(context());
+    if (revision === searchAnalysis.generation && !dead) {
+      const current = context();
+      renderSearch(current);
+      renderCards(current);
+    }
   }
   function renderCards(value) {
     const currentCards = new Set(
@@ -672,7 +719,7 @@
     links,
     visibilityButton,
     positionButton,
-    el("div", "Vidalys Radar · 0.15.2", "version"),
+    el("div", "Vidalys Radar · 0.15.3", "version"),
   );
   const launcherNotice = el("div", "", "notice");
   launcherNotice.hidden = true;

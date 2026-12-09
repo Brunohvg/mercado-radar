@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getExtensionSession } from "@/lib/extension-auth";
+import { getExtensionRadarSession } from "@/lib/extension-auth";
 import { getMarketInsights, recordObservations } from "@/lib/market-intel";
 import { observationSchema } from "@/lib/extension-observation";
 
@@ -20,7 +20,7 @@ const schema = z.object({
 export async function POST(request: Request) {
   let session;
   try {
-    session = await getExtensionSession(request);
+    session = await getExtensionRadarSession(request);
   } catch (error) {
     return NextResponse.json(
       {
@@ -75,13 +75,18 @@ export async function POST(request: Request) {
       listings,
     });
 
+    // Saving prices is useful even when computing historical signals fails.
     const insights = await getMarketInsights(
       session.account.workspaceId,
       listings.map((l) => l.id),
-    );
+    ).catch(error => {
+      console.error("[observations/insights]", error);
+      return [];
+    });
 
     return NextResponse.json({
       items: insights,
+      captured: new Set(listings.filter(l => l.price !== null).map(l => l.id)).size,
       generatedAt: new Date().toISOString(),
     });
   } catch (error) {

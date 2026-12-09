@@ -1,6 +1,6 @@
-// Saúde da conta: lê a reputação da própria conta (GET /users/{id}) e diz,
-// em linguagem simples, quanto falta para cair de cor em cada métrica.
-// Puro (sem banco nem rede) para ser testável.
+// Saúde da conta: exibe exclusivamente a cor e as taxas recebidas em /users/{id}.
+// O simulador de limites é separado: o perfil oficial não expõe os denominadores
+// ajustados por elegibilidade que permitiriam prever a próxima mudança de cor.
 //
 // Limites do Mercado Livre Brasil (documentação oficial "Reputação de
 // vendedores", tabela MLB). Cada lista vai do verde ao laranja: até o 1º valor
@@ -30,7 +30,7 @@ export const LEVEL_LABEL: Record<ReputationLevel, string> = {
 
 const METRIC_LABEL: Record<MetricKey, { name: string; unit: string; units: string }> = {
   claims: { name: "Reclamações", unit: "reclamação", units: "reclamações" },
-  cancellations: { name: "Cancelamentos", unit: "cancelamento", units: "cancelamentos" },
+  cancellations: { name: "Cancelamentos pelo vendedor", unit: "cancelamento", units: "cancelamentos" },
   delayed: { name: "Envios atrasados", unit: "envio atrasado", units: "envios atrasados" },
 };
 
@@ -52,28 +52,18 @@ export type MetricHealth = {
   message: string;
 };
 
-type RawMetric = { rate?: number | null; value?: number | null; period?: string | null } | null | undefined;
-
-export type RawSellerReputation = {
-  level_id?: string | null;
-  power_seller_status?: string | null;
-  real_level?: string | null;
-  protection_end_date?: string | null;
-  transactions?: { completed?: number; canceled?: number; total?: number; period?: string; ratings?: { positive?: number; negative?: number; neutral?: number } };
-  metrics?: {
-    sales?: { period?: string | null; completed?: number | null } | null;
-    claims?: RawMetric;
-    delayed_handling_time?: RawMetric;
-    cancellations?: RawMetric;
-  } | null;
-};
-
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const pct = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 
-export function levelFromId(levelId: string | null | undefined): ReputationLevel | null {
-  const n = Number(String(levelId ?? "").split("_")[0]);
-  return n >= 1 && n <= 5 ? (n as ReputationLevel) : null;
+const OFFICIAL_LEVELS: Record<string, ReputationLevel> = {
+  "1": 1, "1_red": 1, red: 1, "2": 2, "2_orange": 2, orange: 2,
+  "3": 3, "3_yellow": 3, yellow: 3, "4": 4, "4_light_green": 4, light_green: 4,
+  "5": 5, "5_green": 5, green: 5,
+};
+export function levelFromId(levelId: unknown): ReputationLevel | null {
+  if (typeof levelId !== "string" && typeof levelId !== "number") return null;
+  const key = String(levelId).trim().toLowerCase().replace(/[ -]+/g, "_");
+  return Object.hasOwn(OFFICIAL_LEVELS, key) ? OFFICIAL_LEVELS[key] : null;
 }
 
 /** Cor de uma métrica e quantos casos ainda cabem na faixa atual. */
@@ -106,84 +96,140 @@ export function evaluateMetric(input: { key: MetricKey; count: number; base: num
   return { key, name: label.name, count, base, ratePercent: Math.round(ratePercent * 100) / 100, level, counting, limitPercent, headroom, message };
 }
 
-function metricFrom(key: MetricKey, raw: RawMetric, salesBase: number) {
-  const rate = finite(raw?.rate) ? (raw!.rate! > 1 ? raw!.rate! / 100 : raw!.rate!) : null;
-  const value = finite(raw?.value) ? raw!.value! : null;
-  if (rate == null && value == null) return null;
-  // Reclamações e cancelamentos são sobre as vendas do período. Atrasos são
-  // sobre os envios: quando o ML manda quantidade e taxa, envios = quantidade ÷ taxa.
-  const base = key === "delayed" && value != null && rate != null && rate > 0 ? Math.round(value / rate) : salesBase;
-  const count = value ?? Math.round((rate ?? 0) * base);
-  return evaluateMetric({ key, count, base });
+function record(raw: unknown): Record<string, unknown> | null {
+  return raw && typeof raw === "object" && !Array.isArray(raw)
+    ? raw as Record<string, unknown> : null;
 }
+
+function officialNumber(raw: unknown) {
+  if (finite(raw)) return raw;
+  // Older JSON integrations occasionally serialize the same numbers as strings.
+  if (typeof raw === "string" && /^\d+(?:\.\d+)?(?:[eE][-+]?\d+)?$/.test(raw.trim())) {
+    const n = Number(raw);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+function officialCount(raw: unknown) {
+  const n = officialNumber(raw);
+  return n !== null && n >= 0 && Number.isSafeInteger(n) ? n : null;
+}
+
+/** The seller-reputation API returns ratios, not integers on a 0–100 scale. */
+function officialPercent(raw: unknown) {
+  const n = officialNumber(raw);
+  if (n === null || n < 0 || n > 1) return null;
+  return n === 1 ? 100 : Math.min(Number((n * 100).toPrecision(15)), 99.99999999999999);
+}
+
+function officialPeriod(raw: unknown) {
+  if (typeof raw !== "string") return null;
+  const text = raw.trim().toLowerCase();
+  const match = /^(\d{1,4})[ _-]*(?:days?|dias?)$/.exec(text);
+  if (match && Number(match[1]) > 0) return Number(match[1]) + " days";
+  return ["historic", "historical", "histórico"].includes(text) ? "historic" : null;
+}
+
+export function reputationPeriodLabel(raw: unknown) {
+  const p = officialPeriod(raw);
+  return p === "historic" ? "Histórico" : p ? "Últimos " + p.replace(" days", " dias") : null;
+}
+
+export function formatReputationPercent(value: number) {
+  // Do not round a non-perfect result up to "100%" or a nonzero issue down to "0%".
+  const display = value.toLocaleString("pt-BR", { maximumFractionDigits: 4 });
+  if (display === "100" && value < 100) return "> 99,9999%";
+  if (display === "0" && value > 0) return "< 0,0001%";
+  return display + "%";
+}
+
+export type OfficialQualityMetric = {
+  key: MetricKey;
+  name: string;
+  count: number | null;
+  ratePercent: number | null;
+  period: string | null;
+};
+
+function metricFrom(key: MetricKey, input: unknown): OfficialQualityMetric | null {
+  const raw = record(input);
+  const count = officialCount(raw?.value);
+  const ratePercent = officialPercent(raw?.rate);
+  if (count === null && ratePercent === null) return null;
+  return { key, name: METRIC_LABEL[key].name, count, ratePercent, period: officialPeriod(raw?.period) };
+}
+
+export const QUALITY_METRICS = [
+  { key: "claims", name: METRIC_LABEL.claims.name },
+  { key: "cancellations", name: METRIC_LABEL.cancellations.name },
+  { key: "delayed", name: METRIC_LABEL.delayed.name },
+] as const;
 
 export type AccountHealth = {
   level: ReputationLevel | null;
   levelLabel: string;
-  /** Cor real quando a conta está em proteção (ex.: depois de uma crise). */
+  colorState: "REPORTED" | "NO_COLOR" | "UNAVAILABLE";
   realLevel: ReputationLevel | null;
   protectedUntil: string | null;
   medal: string | null;
   period: string | null;
-  sales: number;
-  metrics: MetricHealth[];
-  /** Métrica mais perto de cair de cor (a que pede atenção primeiro). */
-  weakest: MetricHealth | null;
+  sales: number | null;
+  ratings: {
+    positivePercent: number | null;
+    neutralPercent: number | null;
+    negativePercent: number | null;
+    period: string | null;
+  };
+  metrics: OfficialQualityMetric[];
+  /** Preservado para consumidores antigos. O perfil não prova folga oficial. */
+  weakest: null;
   headline: string;
   tone: "good" | "warn" | "risk" | "muted";
 };
 
 const MEDAL: Record<string, string> = { platinum: "MercadoLíder Platinum", gold: "MercadoLíder Gold", silver: "MercadoLíder" };
 
-export function evaluateAccountHealth(raw: RawSellerReputation | null | undefined): AccountHealth {
-  const rep = raw ?? {};
-  const level = levelFromId(rep.level_id);
-  const realLevel = levelFromId(rep.real_level);
-  const salesBase = finite(rep.metrics?.sales?.completed) ? rep.metrics!.sales!.completed! : finite(rep.transactions?.completed) ? rep.transactions!.completed! : 0;
-  const metrics = [
-    metricFrom("claims", rep.metrics?.claims, salesBase),
-    metricFrom("cancellations", rep.metrics?.cancellations, salesBase),
-    metricFrom("delayed", rep.metrics?.delayed_handling_time, salesBase),
-  ].filter((m): m is MetricHealth => m != null);
-  // A mais frágil: pior cor primeiro; empate, menos folga.
-  const weakest =
-    [...metrics]
-      .filter((m) => m.base > 0)
-      .sort((a, b) => a.level - b.level || (a.headroom ?? -1) - (b.headroom ?? -1))[0] ?? null;
-  const levelLabel = level ? LEVEL_LABEL[level] : "Sem cor ainda";
-  let headline: string;
-  let tone: AccountHealth["tone"];
-  if (!level) {
-    headline = "O Mercado Livre ainda não deu cor à sua reputação. Ela aparece depois das primeiras vendas concluídas.";
-    tone = "muted";
-  } else if (!weakest) {
-    headline = `Sua reputação está ${levelLabel.toLowerCase()}.`;
-    tone = level >= 4 ? "good" : level === 3 ? "warn" : "risk";
-  } else if (weakest.level < level) {
-    headline = `Atenção: ${weakest.name.toLowerCase()} já está em ${LEVEL_LABEL[weakest.level].toLowerCase()}, pior que a sua cor. ${weakest.message}`;
-    tone = "risk";
-  } else if (weakest.headroom === 0) {
-    headline = `Sua reputação está ${levelLabel.toLowerCase()}, mas no limite: mais 1 ${METRIC_LABEL[weakest.key].unit} e ela começa a cair.`;
-    tone = "risk";
-  } else if ((weakest.headroom ?? 99) <= 2) {
-    headline = `Sua reputação está ${levelLabel.toLowerCase()}, mas ${weakest.name.toLowerCase()} está perto do limite. ${weakest.message}`;
-    tone = "warn";
-  } else {
-    headline = `Sua reputação está ${levelLabel.toLowerCase()} e com folga. Ponto mais sensível: ${weakest.name.toLowerCase()}.`;
-    tone = level >= 4 ? "good" : "warn";
+export function evaluateAccountHealth(raw: unknown): AccountHealth {
+  const rep = record(raw);
+  const transactions = record(rep?.transactions);
+  const txRatings = record(transactions?.ratings);
+  let positivePercent = officialPercent(txRatings?.positive);
+  let negativePercent = officialPercent(txRatings?.negative);
+  let neutralPercent = officialPercent(txRatings?.neutral);
+  // O Mercado Livre envia três zeros em perfis sem avaliações. Isso não
+  // equivale a receber 0% de avaliações positivas de uma amostra existente.
+  const observedRatings = [positivePercent, negativePercent, neutralPercent];
+  const summed = observedRatings.reduce<number>((sum, v) => sum + (v ?? 0), 0);
+  if (summed === 0 || summed > 101.5 || (observedRatings.every((v) => v !== null) && summed < 98.5)) {
+    positivePercent = negativePercent = neutralPercent = null;
   }
+  const source = record(rep?.metrics);
+  const sales = record(source?.sales);
+  const metrics = [
+    metricFrom("claims", source?.claims),
+    metricFrom("cancellations", source?.cancellations),
+    metricFrom("delayed", source?.delayed_handling_time),
+  ].filter((m): m is OfficialQualityMetric => m != null);
+  const level = levelFromId(rep?.level_id);
+  const colorState = level ? "REPORTED" : rep?.level_id === null ? "NO_COLOR" : "UNAVAILABLE";
+  const realLevel = levelFromId(rep?.real_level);
+  const protectionDate = typeof rep?.protection_end_date === "string" ? new Date(rep.protection_end_date) : null;
+  const powerSeller = typeof rep?.power_seller_status === "string" ? rep.power_seller_status.trim().toLowerCase() : "";
+  const levelLabel = level ? LEVEL_LABEL[level] : colorState === "NO_COLOR" ? "Sem cor ainda" : "Não informada";
+  const headline = level
+    ? `Sua reputação está ${levelLabel.toLowerCase()} no Mercado Livre.`
+    : colorState === "NO_COLOR"
+      ? "O Mercado Livre informou que sua conta ainda está sem cor no termômetro."
+      : "O Mercado Livre não devolveu a cor da sua reputação nesta consulta.";
+  const tone = level == null ? "muted" : level >= 4 ? "good" : level === 3 ? "warn" : "risk";
   return {
-    level,
-    levelLabel,
-    realLevel: realLevel && realLevel !== level ? realLevel : null,
-    protectedUntil: rep.protection_end_date ?? null,
-    medal: rep.power_seller_status ? MEDAL[rep.power_seller_status] ?? null : null,
-    period: rep.metrics?.sales?.period ?? rep.transactions?.period ?? null,
-    sales: salesBase,
-    metrics,
-    weakest,
-    headline,
-    tone,
+    level, levelLabel, colorState, realLevel: realLevel !== level ? realLevel : null,
+    protectedUntil: protectionDate && Number.isFinite(protectionDate.getTime()) ? protectionDate.toISOString() : null,
+    medal: Object.hasOwn(MEDAL, powerSeller) ? MEDAL[powerSeller] : null,
+    period: officialPeriod(sales?.period),
+    sales: officialCount(sales?.completed),
+    ratings: { positivePercent, neutralPercent, negativePercent, period: officialPeriod(transactions?.period) },
+    metrics, weakest: null, headline, tone,
   };
 }
 
@@ -205,8 +251,11 @@ export function parseListingExperience(mlItemId: string, raw: unknown): ListingE
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, any>;
   const rep = r.reputation ?? {};
-  const score = finite(rep.value) && rep.value >= 0 ? rep.value : null;
-  const color = typeof rep.color === "string" ? rep.color.toLowerCase() : null;
+  const value = officialNumber(rep.value);
+  const score = value !== null && value >= 0 && value <= 100 ? value : null;
+  const color = typeof rep.color === "string" ? rep.color.trim().toLowerCase() : null;
+  const pausedByReputation = r.status?.assigned_by === "reputation" && r.status?.id === "paused";
+  if (!pausedByReputation && score === null && !["green", "yellow", "orange", "red"].includes(color ?? "")) return null;
   const problemsRaw = r.metrics_details?.problems;
   const list = Array.isArray(problemsRaw) ? problemsRaw : problemsRaw ? [problemsRaw] : [];
   let problems: number | null = null;
@@ -226,17 +275,17 @@ export function parseListingExperience(mlItemId: string, raw: unknown): ListingE
     score,
     color,
     label: typeof rep.text === "string" ? rep.text : null,
-    pausedByReputation: r.status?.assigned_by === "reputation",
+    pausedByReputation,
     problems,
     advice,
   };
 }
 
-/** Só os anúncios que pedem atenção: pausados pela reputação ou fora do verde. */
+/** Cinza, código desconhecido e ausência de cor não significam alerta. */
 export function listingsAtRisk(rows: Array<ListingExperience | null>) {
   return rows
     .filter((r): r is ListingExperience => r != null)
     // A cor vem do próprio ML; o Radar não inventa um corte de nota.
-    .filter((r) => r.pausedByReputation || (r.color != null && r.color !== "green"))
+    .filter((r) => r.pausedByReputation || ["yellow", "orange", "red"].includes(r.color ?? ""))
     .sort((a, b) => Number(b.pausedByReputation) - Number(a.pausedByReputation) || (a.score ?? 101) - (b.score ?? 101));
 }

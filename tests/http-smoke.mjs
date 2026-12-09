@@ -281,7 +281,7 @@ try {
       kind: "ML_ORDERS",
       status: "SUCCESS",
       finishedAt: now,
-      metadata: { days: 90, truncated: false },
+      metadata: { sellerUserId: seller, days: 90, truncated: false },
     });
   }
   // 205 paid orders prove totals cover all pages; other statuses never become revenue/profit.
@@ -1153,6 +1153,7 @@ try {
       const r = await req("/api/decisions?days=30", cookieA);
       assert.equal(r.status, 200, r.text);
       assert.equal(r.json.decisions.length, 1);
+      assert.equal(r.json.reportComplete, true);
       assert.equal(r.json.decisions[0].action, "RESTOCK");
       assert.ok(r.json.decisions[0].suggestedReorder > 0);
     },

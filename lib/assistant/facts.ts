@@ -3,8 +3,8 @@ import { getSalesReport } from "@/lib/sales-report";
 import { reviewAdsPortfolio } from "@/lib/ads-portfolio-review";
 import { getWorkspaceSettings } from "@/lib/workspace-settings";
 import { ordersHistoryCoverage } from "@/lib/order-sync-coverage";
-import { getPublicUser, type getMlSession } from "@/lib/mercado-livre";
-import { evaluateAccountHealth } from "@/lib/account-health";
+import type { getMlSession } from "@/lib/mercado-livre";
+import { getConnectedSellerReputation } from "@/lib/ml-account-reputation";
 import type { StoreFacts } from "@/lib/assistant/answer";
 import { resolvePeriod } from "@/lib/period";
 
@@ -33,9 +33,7 @@ export async function loadStoreFacts(session: Session): Promise<StoreFacts> {
     ordersHistoryCoverage({ workspaceId, days: 30, maxAgeMs: 36 * 3_600_000 }),
     // Usa a análise guardada (até 6 h); não dispara chamadas novas a cada pergunta.
     reviewAdsPortfolio(session, 6 * 3_600_000).catch(() => null),
-    // Perfil da conta fica em cache por 30 min no cliente do ML.
-    getPublicUser({ accessToken: session.accessToken, userId: seller })
-      .then((u) => evaluateAccountHealth(u.seller_reputation as never))
+    getConnectedSellerReputation({ accessToken: session.accessToken, sellerId: seller })
       .catch(() => null),
   ]);
   const rows = new Map(r30.productRows.map((r) => [r.mlItemId, r]));

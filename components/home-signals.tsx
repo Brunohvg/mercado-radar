@@ -5,6 +5,7 @@ import { AccountHealth } from "@/components/account-health";
 
 type Tile = { key: string; label: string; value: string; sub: string; tone: "good" | "warn" | "risk" | "muted"; href?: string };
 
+const percent = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 2 });
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const get = (url: string) => fetch(url, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 const unavailable = (key: string, label: string, href?: string): Tile => ({
@@ -23,11 +24,14 @@ export function HomeSignals() {
     void get("/api/ml/account-health").then((b) => {
       const h = b?.health;
       if (!h) return set(unavailable("rep", "Reputação"));
+      const positive = h.ratings?.positivePercent;
       set({
         key: "rep",
         label: "Reputação",
-        value: LEVEL[h.level] ?? "Sem cor ainda",
-        sub: h.weakest && h.tone !== "good" ? h.weakest.message : h.medal ? String(h.medal) : "tudo dentro do limite",
+        value: typeof h.levelLabel === "string" ? h.levelLabel : LEVEL[h.level] ?? "Não informada",
+        sub: typeof positive === "number" && Number.isFinite(positive) && positive >= 0 && positive <= 100
+          ? `${percent.format(positive / 100)} de avaliações positivas`
+          : "Cor informada pelo Mercado Livre",
         tone: h.tone ?? "muted",
       });
     });

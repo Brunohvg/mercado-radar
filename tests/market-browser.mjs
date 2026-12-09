@@ -45,9 +45,6 @@ const market = bundleFile(resolve(root, "components/market-intelligence.tsx"));
 const dashboard = bundleFile(
   resolve(root, "components/executive-dashboard.tsx"),
 );
-const opportunities = bundleFile(
-  resolve(root, "components/opportunity-radar.tsx"),
-);
 const competitors = bundleFile(
   resolve(root, "components/competitor-radar.tsx"),
 );
@@ -57,7 +54,7 @@ modules.set(
   `module.exports = function Link(props) {return require(${JSON.stringify(react)}).createElement("a",props,props.children);};`,
 );
 const js = `(() => {const process={env:{NODE_ENV:"production"}}, modules={${[...modules].map(([id, code]) => `${JSON.stringify(id)}:function(module,exports,require){\n${code}\n}`).join(",\n")}}, cache={}; function require(id){if(cache[id])return cache[id].exports;const m=cache[id]={exports:{}};modules[id](m,m.exports,require);return m.exports;}
-const React=require(${JSON.stringify(react)}), Client=require(${JSON.stringify(dom)});const Component=location.pathname==="/kits"?require(${JSON.stringify(kits)}).KitOptimizer:location.pathname==="/competitors"?require(${JSON.stringify(competitors)}).CompetitorRadar:location.pathname==="/dashboard"?require(${JSON.stringify(dashboard)}).ExecutiveDashboard:location.pathname==="/opportunities"?require(${JSON.stringify(opportunities)}).OpportunityRadar:require(${JSON.stringify(market)}).MarketIntelligence;
+const React=require(${JSON.stringify(react)}), Client=require(${JSON.stringify(dom)});const Component=location.pathname==="/kits"?require(${JSON.stringify(kits)}).KitOptimizer:location.pathname==="/competitors"?require(${JSON.stringify(competitors)}).CompetitorRadar:location.pathname==="/dashboard"?require(${JSON.stringify(dashboard)}).ExecutiveDashboard:require(${JSON.stringify(market)}).MarketIntelligence;
 Client.createRoot(document.getElementById("app")).render(React.createElement(Component));})();`;
 const server = createServer((request, response) => {
   const path = new URL(request.url, "http://localhost").pathname;
@@ -385,192 +382,6 @@ try {
       );
     },
   );
-  await check(
-    "discovery uses the same demand and potential, keeps catalog source and renders on mobile",
-    async () => {
-      await page.route("**/api/monitoring/watchlist", (route) =>
-        route.fulfill({ json: { items: [] } }),
-      );
-      const opportunity = (item, index) => ({
-        ...item,
-        categoryId: "MLB123",
-        sellerId: "test",
-        listingTypeId: "gold_special",
-        logisticType: item.fulfillment ? "fulfillment" : "drop_off",
-        shippingMode: "me2",
-        catalogProductId: "MLB123456",
-        userProductId: null,
-        searchPosition: index + 1,
-        similarityPercent: 100,
-        soldQuantity: item.estimate.sold.lower,
-        visits: null,
-        dateCreated: null,
-        gapToMedian: null,
-        score: 50,
-        demandLabel: index === 0 ? "EXCELENTE" : "BAIXA",
-        scorePartial: false,
-        rhythm: index === 0 ? null : "MEDIDO",
-        measurementDays: index === 0 ? null : 30,
-        evidence: "LOW",
-        salesPerDay: index === 0 ? null : 0,
-        salesPerMonth: index === 0 ? null : 0,
-        revenuePerDay: index === 0 ? null : 0,
-        revenuePerMonth: index === 0 ? null : 0,
-        visitsPerDay: null,
-        ageDays: null,
-        bestSellerPosition: null,
-        scoreComponents: {
-          demand: 0,
-          velocity: 0,
-          relevance: 100,
-          price: 50,
-          logistics: 50,
-          evidence: 10,
-        },
-        sources: {
-          price: "CATALOG_BUY_BOX_WINNER",
-          soldQuantity: index === 0 ? "CATALOG_PRODUCT" : "ITEMS_BULK",
-          visits: "UNAVAILABLE",
-        },
-      });
-      await page.route("**/api/ml/opportunity-search", (route) =>
-        route.fulfill({
-          json: {
-            generatedAt: stamp,
-            query: "Kit de teste",
-            category: { id: "MLB123", name: "Teste", source: "PREDICTED" },
-            summary: {
-              median: 100,
-              p25: 90,
-              p75: 120,
-              uniqueSellers: 2,
-              comparableCount: 2,
-              competitionLevel: "BAIXA",
-              freeShippingPercent: 100,
-              fullPercent: 50,
-              flexPercent: 0,
-              medianEstimatedSalesPerMonth: null,
-              medianEstimatedRevenuePerMonth: null,
-            },
-            opportunities: [opportunity(items[2], 0), opportunity(items[5], 1)],
-          },
-        }),
-      );
-      await page.goto(base + "/opportunities?q=kit");
-      await page.locator(".opp-row").first().waitFor();
-      await page.getByRole("heading", {name:"Há preços, mas a amostra é pequena",exact:true}).waitFor();
-      await page.getByRole("link", {name:"Ver ofertas e preços",exact:true}).waitFor();
-      assert.match(
-        await page.locator(".opp-row").first().innerText(),
-        /Excelente.*demanda histórica[\s\S]*Receita de referência · catálogo[\s\S]*Potencial forte/,
-      );
-      assert.match(
-        await page.locator(".opp-row").last().innerText(),
-        /Baixa.*demanda medida[\s\S]*Pouco giro/,
-      );
-      for (const width of [390, 1366]) {
-        await page.setViewportSize({ width, height: 1000 });
-        if (artifacts)
-          await page.screenshot({
-            path: artifacts + `/opportunity-${width}.png`,
-            fullPage: true,
-          });
-        const overflow = await page.evaluate(() =>
-          [...document.querySelectorAll("body *")]
-            .filter((el) => el.getBoundingClientRect().right > innerWidth + 1)
-            .slice(0, 12)
-            .map((el) => ({
-              tag: el.tagName,
-              cls: el.className,
-              width: el.getBoundingClientRect().width,
-              right: el.getBoundingClientRect().right,
-            })),
-        );
-        assert.equal(
-          await page.evaluate(
-            () => document.documentElement.scrollWidth <= innerWidth,
-          ),
-          true,
-          JSON.stringify(overflow),
-        );
-      }
-    },
-  );
-  await check("busca sem comparáveis aponta o próximo passo e não troca fita por discos", async () => {
-    await page.unroute("**/api/ml/opportunity-search");
-    let requests = [];
-    await page.route("**/api/ml/opportunity-search", (route) => {
-      const request = route.request().postDataJSON();
-      requests.push(request);
-      const imported = request.referenceIds?.includes("MLB2016900886");
-      return route.fulfill({ json: {
-        generatedAt: stamp, query: "fita floral", category: { id: "MLB123", name: "Música", source: "PREDICTED" },
-        summary: null, marketStatus: "RESTRICTED", opportunities: [],
-        sources: { captures: 0, direct: 0, links: imported ? 1 : 0,
-          catalog: { status: "NO_MATCHING_PRODUCTS", matching: 0, offers: 0 } },
-        observed: imported ? [{id:"MLB2016900886", title:"Kit 2 Rolos Fita Floral", price:25.5, seller:null, source:"Link conferido no Mercado Livre",
-          at:stamp, daily:null, days:null, permalink:"https://produto.mercadolivre.com.br/MLB-2016900886_JM"},
-          {id:"MLB2016900887", title:"Kit 2 Fitas Florais Verdes para Artesanato e Flores Artificiais", price:18.90, seller:"Flora", source:"Captura do Radar",
-           at:stamp, daily:null, days:null, permalink:"https://produto.mercadolivre.com.br/MLB-2016900887_JM"}] : [],
-        manual: imported ? {requested:1,accepted:1} : {requested:0,accepted:0},
-        bestSellers: [{ id: "MLB12345678", title: "Disco de vinil", price: 90, position: 1 }],
-        message: "O catálogo não retornou fichas compatíveis.",
-      }});
-    });
-    await page.setViewportSize({width: 320,height: 850});
-    await page.goto(base + "/opportunities?q=fita+floral");
-    await page.getByRole("heading", {name:"Nenhuma oferta confirmada no Radar", exact:true}).waitFor();
-    assert.equal(await page.getByText("Disco de vinil", { exact: true }).count(), 0);
-    assert.equal(await page.getByText("O que mais vende em Música", { exact: true }).count(), 0);
-    assert.equal(await page.getByRole("link", { name:/Ver busca no Mercado Livre/ }).getAttribute("href"), "https://lista.mercadolivre.com.br/fita-floral");
-    await page.getByText("De onde vieram os preços?", { exact: true }).click();
-    await page.getByText(/Busca geral do Mercado Livre: acesso negado/).waitFor();
-    await page.getByText(/Catálogo: 0 fichas compatíveis e 0 ofertas/).waitFor();
-    const layout = await page.evaluate(() => ({
-      width: innerWidth, page: document.documentElement.scrollWidth,
-      overflow: [...document.querySelectorAll(".opportunity-page *")]
-        .filter((node) => node.getBoundingClientRect().right > innerWidth + 1 || node.clientWidth && node.scrollWidth > node.clientWidth + 1)
-        .slice(0, 14).map((node) => [node.tagName, node.className, Math.round(node.getBoundingClientRect().right), node.clientWidth, node.scrollWidth]),
-    }));
-    assert.ok(layout.page <= layout.width, JSON.stringify(layout));
-    await page.getByRole("button", {name:"Comparar por link",exact:true}).click();
-    await page.locator("#opp-reference-text").fill("https://example.org/MLB2016900886");
-    await page.getByRole("button", {name:"Conferir ofertas",exact:true}).click();
-    await page.getByRole("alert").filter({hasText:/Use o link completo/}).waitFor();
-    assert.equal(requests.length, 1);
-    await page.locator("#opp-reference-text").fill("https://produto.mercadolivre.com.br/MLB-2016900886-kit-fita-floral-_JM?tracking=ignored");
-    await page.getByRole("button", {name:"Conferir ofertas",exact:true}).click();
-    await page.getByText("1 de 1 links entraram na comparação.", {exact:true}).waitFor();
-    assert.deepEqual(requests.at(-1).referenceIds, ["MLB2016900886"]);
-    await page.getByRole("link", {name:"Kit 2 Rolos Fita Floral",exact:true}).waitFor();
-    const observed = page.getByRole("region", { name:"Preços encontrados" });
-    const firstPrice = observed.locator(".opp-observed-price strong").first();
-    assert.match(await firstPrice.innerText(), /25,50/);
-    await observed.getByLabel("Ordenar por").selectOption("lowest");
-    assert.match(await firstPrice.innerText(), /18,90/);
-    await observed.getByText("Detalhes", {exact:true}).first().click();
-    await observed.getByText(/Captura do Radar/).waitFor();
-    await observed.getByText("Detalhes", {exact:true}).first().click();
-    assert.equal(await page.getByRole("link", {name:/Ver busca no Mercado Livre/}).isVisible(), false);
-    await page.getByText("Mais opções", {exact:true}).click();
-    assert.equal(await page.getByRole("link", {name:/Ver busca no Mercado Livre/}).isVisible(), true);
-    for (const width of [320, 390, 1278]) {
-      await page.setViewportSize({width,height:900});
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      const rowLayout = await observed.locator("li").first().evaluate(el => {
-        const title = el.querySelector("h3").getBoundingClientRect();
-        const price = el.querySelector(".opp-observed-price").getBoundingClientRect();
-        return { title: title.left, price: price.left };
-      });
-      assert.equal(rowLayout.price > rowLayout.title, width > 580);
-    }
-    await page.getByRole("button", {name:"Atualizar ofertas",exact:true}).click();
-    await page.getByText("1 de 1 links entraram na comparação.", {exact:true}).waitFor();
-    assert.deepEqual(requests.at(-1).referenceIds, ["MLB2016900886"]);
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await page.getByRole("button", {name:"Limpar busca",exact:true}).click();
-    assert.equal(new URL(page.url()).searchParams.has("q"), false);
-  });
   const competitionItems = [2, 4, 6, 8, 10].map((quantity, index) => ({
     id: "MLB777000" + String(index).padStart(3, "0"),
     title: `Kit ${quantity} Canetas Fantasminha Montovani Azul`,

@@ -315,11 +315,19 @@ try {
     const compatibility = await req("/oportunidades?q=linha+encerada", cookieA);
     assert.equal(compatibility.status, 307);
     const target = new URL(compatibility.headers.get("location"), base);
-    assert.equal(target.pathname, "/mercado/comparar");
+    assert.equal(target.pathname, "/mercado");
     assert.equal(target.searchParams.get("q"), "linha encerada");
     const compare = await req(target.pathname + target.search, cookieA);
     assert.equal(compare.status, 200);
-    assert.match(compare.text, /Comparar preços/);
+    assert.match(compare.text, /Preços do mercado/);
+    assert.doesNotMatch(compare.text, /Pesquisar oportunidade/);
+    const oldCompare = await req("/mercado/comparar?q=linha+encerada", cookieA);
+    assert.equal(oldCompare.status, 307);
+    assert.equal(new URL(oldCompare.headers.get("location"), base).pathname, "/mercado");
+    const noQuery = await req("/mercado/comparar", cookieA);
+    assert.equal(noQuery.status, 307);
+    assert.equal(new URL(noQuery.headers.get("location"), base).pathname, "/mercado");
+    assert.equal((await req("/api/ml/opportunity-search", cookieA, "POST", { query: "fita floral" })).status, 404);
     assert.equal((await req("/api/hunter", cookieA)).status, 404);
     assert.equal((await req("/api/ml/opportunities", cookieA)).status, 404);
     assert.equal((await req("/api/ml/opportunity-trends", cookieA)).status, 404);
@@ -363,45 +371,6 @@ try {
     } finally {
       await db.query('DELETE FROM "ListingDraft" WHERE id=$1 AND "workspaceId"=$2', [draft.json.draft.id, userA.workspaceId]);
     }
-  });
-  await check("opportunity search does not replace the query with the category's popular listings", async () => {
-    const result = await req("/api/ml/opportunity-search", cookieA, "POST", { query: "fita floral", categoryId: "MLB1234" });
-    assert.equal(result.status, 200, result.text);
-    assert.deepEqual(result.json.bestSellers, []);
-    assert.deepEqual(result.json.opportunities, []);
-    assert.equal(result.json.summary, null);
-    assert.equal(result.json.category.id, null);
-  });
-  await check("opportunities can compare verified links even when open search is denied", async () => {
-    const result = await req("/api/ml/opportunity-search", cookieA, "POST", {
-      query:"Kit ilhós", referenceIds:["MLB999000002", "MLB777000025", "MLB777000003", "MLB999000002"],
-    });
-    assert.equal(result.status, 200, result.text);
-    assert.equal(result.json.marketStatus, "RESTRICTED");
-    assert.deepEqual(result.json.manual, {requested:3, accepted:1});
-    assert.deepEqual(result.json.observed.map(row => [row.id,row.price,row.source]), [
-      ["MLB999000002",100,"Link conferido no Mercado Livre"],
-    ]);
-    const invalid = await req("/api/ml/opportunity-search", cookieA, "POST", {
-      query:"Kit ilhós", referenceIds:["https://example.org/MLB999000002"],
-    });
-    assert.equal(invalid.status,400);
-  });
-  await check("market observations match the query and stay within the workspace when catalog offers are missing", async () => {
-    for (const user of [userA, userB]) {
-      await insert("MarketItem", {
-        workspaceId:user.workspaceId, id:prefix+user.id, title:"Microfone condensador QA", lastPrice:87.5, updatedAt:now,
-      });
-      await insert("MarketItemSnapshot", {id:prefix+"opp"+user.id, workspaceId:user.workspaceId,
-        itemId:prefix+user.id, source:"SEARCH_CARD", price:87.5, observedAt:now});
-    }
-    await insert("MarketItem", { workspaceId:userA.workspaceId, id:prefix+"stale", title:"Microfone condensador QA",
-      lastPrice:93, updatedAt:now });
-    await insert("MarketItemSnapshot", { id:prefix+"stale-observation", workspaceId:userA.workspaceId,
-      itemId:prefix+"stale", source:"SEARCH_CARD", price:93, observedAt:new Date(Date.now()-8*86400000) });
-    const r = await req("/api/ml/opportunity-search", cookieA, "POST", {query:"Microfone condensador QA"});
-    assert.equal(r.status, 200, r.text);
-    assert.deepEqual(r.json.observed.map(row => [row.id,row.price]), [[prefix+userA.id,87.5]]);
   });
   for (const [suffix, status, refund] of [
     ["pending", "confirmed", false],
@@ -1503,16 +1472,17 @@ try {
       assert.equal(capture.status,200,capture.text);
       assert.equal(capture.json.captured,3);
       assert.equal(capture.json.comparable,2, "disco irrelevante não entra no recibo da busca");
-      const r = await req("/api/ml/opportunity-search", cookieA, "POST", {query:"linha encerada loteqa"});
+      const path = "/api/market/items?scope=all&q=" + encodeURIComponent("linha encerada loteqa");
+      const r = await req(path, cookieA);
       assert.equal(r.status,200,r.text);
-      assert.equal(r.json.marketStatus,"UNAVAILABLE");
-      assert.equal(r.json.sources.captures,2);
-      assert.deepEqual(r.json.observed.map(({id,price,source})=>[id,price,source]).sort(), [
-        ["MLB2663269027",30.79,"Captura do Radar"],
-        ["MLB7412327376",27.55,"Captura do Radar"],
+      assert.deepEqual(r.json.items.map(({id,price})=>[id,price]).sort(), [
+        ["MLB222333446",null],
+        ["MLB2663269027",30.79],
+        ["MLB7412327376",27.55],
       ]);
-      const other = await req("/api/ml/opportunity-search", cookieB, "POST", {query:"linha encerada loteqa"});
-      assert.ok(!other.json.observed?.some(row=>row.id==="MLB2663269027"));
+      const other = await req(path, cookieB);
+      assert.equal(other.status,200,other.text);
+      assert.ok(!other.json.items.some(row=>row.id==="MLB2663269027"));
     } finally {
       await db.query('UPDATE "MercadoLivreAccount" SET "tokenExpiresAt"=$2, "accessTokenEncrypted"=$3, "refreshTokenEncrypted"=$4 WHERE id=$1', [accounts[0], old.tokenExpiresAt, old.accessTokenEncrypted, old.refreshTokenEncrypted]);
     }

@@ -560,20 +560,11 @@ export function MarketIntelligence() {
       <header className="page-header clean-page-header">
         <div>
           <h1>Preços do mercado</h1>
+          <p>Consulte anúncios que o Radar já observou. Marque dois ou mais para comparar.</p>
         </div>
         <div className="page-header-actions">
           <Link className="clean-secondary" href="/extensao">
             Usar extensão
-          </Link>
-          <Link
-            className="clean-primary"
-            href={
-              query.trim()
-                ? `/mercado/comparar?q=${encodeURIComponent(query.trim())}`
-                : "/mercado/comparar"
-            }
-          >
-            Comparar preços →
           </Link>
         </div>
       </header>
@@ -882,26 +873,20 @@ export function MarketIntelligence() {
             <h2>
               {all.length
                 ? "Nenhum anúncio com esses filtros"
-                : "Comece por um produto que você quer vender"}
+                : query.trim() ? "Nenhum anúncio salvo para essa busca" : "Ainda não há anúncios salvos"}
             </h2>
             <p>
               {all.length
                 ? "Ajuste os filtros para ampliar a comparação."
-                : "Compare preços ou abra anúncios no Mercado Livre com a extensão. Suas leituras ficam organizadas aqui."}
+                : "Pesquise no Mercado Livre com a extensão e envie as ofertas para o Radar. Esta tela mostra só os anúncios salvos."}
             </p>
             {all.length ? (
               <button onClick={resetFilters}>Limpar filtros</button>
             ) : (
-              <Link
-                className="clean-primary"
-                href={
-                  query
-                    ? `/mercado/comparar?q=${encodeURIComponent(query)}`
-                    : "/mercado/comparar"
-                }
-              >
-                Comparar preços
-              </Link>
+              <div className="vr-actions">
+                {query.trim() && <button type="button" onClick={() => setQuery("")}>Ver todos os anúncios salvos</button>}
+                <Link className="clean-primary" href="/extensao">Ver como usar a extensão</Link>
+              </div>
             )}
           </div>
         ) : view === "cards" ? (

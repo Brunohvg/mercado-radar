@@ -656,7 +656,6 @@
 
 .module-empty,
 .empty-result,
-.opportunity-empty,
 .monitoring-empty {
   display: flex;
   flex-direction: column;
@@ -671,7 +670,6 @@
 
 .module-empty strong,
 .empty-result strong,
-.opportunity-empty strong,
 .monitoring-empty strong {
   color: var(--ink-900);
   font-size: var(--fs-16);

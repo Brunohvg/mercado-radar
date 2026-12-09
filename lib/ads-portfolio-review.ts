@@ -20,7 +20,7 @@ import {
 } from "@/lib/mercado-livre";
 
 type Session = Awaited<ReturnType<typeof getMlSession>>;
-const EVIDENCE_VERSION = 1;
+const EVIDENCE_VERSION = 2;
 const DAY = 86400000;
 const ranks = [
   "Pausar e revisar",

@@ -28,7 +28,6 @@ export async function runBrowserChecks({ base, cookie }) {
     "/configuracoes",
     "/mercado",
     "/oportunidades",
-    "/mercado/comparar",
     "/monitoramento",
     "/analisar",
     "/historico",
@@ -269,7 +268,7 @@ export async function runBrowserChecks({ base, cookie }) {
     await discovery.click();
     await page.waitForURL("**/oportunidades");
     await page.getByRole("heading", {name:"O que vale testar na sua loja?"}).waitFor();
-    await page.getByRole("link", {name:"Comparar preços já observados",exact:true}).waitFor();
+    assert.equal(await page.getByRole("link", {name:"Comparar preços já observados",exact:true}).count(), 0);
     const idea = page.locator(".store-idea").filter({hasText:"Teste um kit de ilhós com matriz"});
     const buyComponent = idea.getByRole("link", {name:"Buscar a matriz separadamente"});
     assert.match(await buyComponent.getAttribute("href"), /^\/onde-comprar\?q=matriz/);
@@ -283,8 +282,12 @@ export async function runBrowserChecks({ base, cookie }) {
     await idea.getByLabel("Tarifa total do Mercado Livre (R$)").fill("59,00");
     await idea.getByText(/Não sobra valor/).waitFor();
     await page.goto(base + "/oportunidades?q=linha+encerada");
-    await page.waitForURL(url => url.pathname === "/mercado/comparar" && url.searchParams.get("q") === "linha encerada");
-    await page.getByRole("heading", {name:"Comparar preços",exact:true}).waitFor();
+    await page.waitForURL(url => url.pathname === "/mercado" && url.searchParams.get("q") === "linha encerada");
+    await page.getByRole("heading", {name:"Preços do mercado",exact:true}).waitFor();
+    const savedSearch = page.getByRole("searchbox", {name:"Buscar nos anúncios salvos"});
+    await savedSearch.waitFor();
+    await page.waitForFunction(() => document.querySelector(".market-search input")?.value === "linha encerada");
+    assert.equal(await page.getByRole("searchbox", {name:"Pesquisar oportunidade",exact:true}).count(), 0);
     await page.goto(base + "/onde-comprar");
     const capitalTool = page.locator("#vr-capital-tool");
     assert.equal(await capitalTool.evaluate((element) => element.open), false);

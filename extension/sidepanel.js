@@ -397,6 +397,18 @@
       );
     return response?.body?.error || "O Radar não respondeu. Tente novamente.";
   }
+  function renderStart() {
+    const obs = current();
+    const search = state.context?.page === "search" && !obs;
+    const summary = !$("summary").hidden;
+    $("startHere").hidden = !summary || search;
+    $("startProduct").hidden = !obs;
+    $("startEmpty").hidden = Boolean(obs) || search;
+    $("startPrice").textContent = obs?.price != null ? brl(obs.price) : "Não informado";
+    $("publicDetails").hidden = !obs && !search;
+    $("evidenceDetails").hidden = !obs && !search;
+    $("prepareDraft").hidden = !obs;
+  }
   function showTab(name) {
     $("contextCard").classList.toggle("compact", name !== "summary");
     for (const section of document.querySelectorAll(".tab-page"))
@@ -406,6 +418,7 @@
         button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     }
+    renderStart();
     if (name === "calculator") {
       renderCalculatorFields();
       if (!state.result) scheduleCalculation();
@@ -421,6 +434,14 @@
     if (/^MLB(?:U)?\d{5,}$/.test(reference)) url.searchParams.set("referencia", reference);
     window.open(url.toString(), "_blank", "noopener,noreferrer");
   }
+  $("startCalculate").addEventListener("click", () => {
+    if (!current()) return;
+    showTab("calculator");
+    // Move a keyboard or screen-reader user straight to the one field
+    // needed to get started; the remaining controls keep their normal order.
+    const first = $("priceField").hidden ? $("supplierPrice") : $("salePrice");
+    first.focus();
+  });
   $("prepareDraft").addEventListener("click", openDraftAssistant);
   $("menuPrepareDraft").addEventListener("click", () => {
     $("toolMenu").open = false;
@@ -515,6 +536,7 @@
       : search
         ? "Selecione anúncios equivalentes em Preços. Você pode simular um produto sem sair da busca."
         : "O Radar não lê outras abas nem navega por anúncios automaticamente.";
+    renderStart();
     $("watchCard").hidden = !obs;
     $("autoAnalysis").hidden = !obs;
     $("searchActions").hidden = !search;
@@ -664,7 +686,7 @@
     $("candidateTools").hidden = true;
     $("selectAll").hidden = true;
     $("clearSelection").hidden = true;
-    $("watchButton").textContent = "Monitorar por novas leituras";
+    $("watchButton").textContent = "Salvar para acompanhar";
     $("watchStatus").textContent = "";
     notice("calcStatus", "");
     notice("marketStatus", "");
@@ -846,6 +868,7 @@
       showTab("market");
     } else {
       state.comparisonTarget = current();
+      if (!context) showTab("summary");
     }
     const intents = await chrome.storage.session.get(["radarPanelIntent"]);
     if (requestId !== state.contextRequest) return;
@@ -1073,8 +1096,9 @@
       $("manualFeeFields").hidden = false;
       $("calcOptions").open = true;
       $("advancedDetails").open = true;
+      $("commissionPercent").focus();
       notice("calcStatus",
-        "Modo público: informe comissão e tarifa fixa verificadas. O frete também precisa ser informado, mesmo quando for zero.",
+        "Sem login, digite as taxas que você conferiu e o frete pago por você. Se algum valor for zero, informe 0.",
         "warn");
       return;
     }

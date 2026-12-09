@@ -672,7 +672,7 @@
     links,
     visibilityButton,
     positionButton,
-    el("div", "Vidalys Radar · 0.15.1", "version"),
+    el("div", "Vidalys Radar · 0.15.2", "version"),
   );
   const launcherNotice = el("div", "", "notice");
   launcherNotice.hidden = true;

@@ -871,3 +871,37 @@ summary {
 .explain summary { cursor: pointer; font-size: 12px; font-weight: 600; color: #4d5462; }
 .explain p { margin: 6px 0 0; }
 .card { border-radius: 14px; }
+
+/* A single next step matched to the current page, not a modal onboarding tour. */
+.start-here {
+  margin: 12px 0 4px;
+  padding: 12px;
+  border: 1px solid #c4d6fa;
+  border-radius: 12px;
+  background: #eff5ff;
+  color: #162548;
+}
+.start-here p {
+  color: #34466c;
+}
+.start-here a {
+  display: inline-block;
+  margin-top: 10px;
+  font-weight: 700;
+}
+.start-here details {
+  border-color: #c4d6fa;
+}
+.starter-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+  margin-bottom: 8px;
+  color: #34466c;
+}
+.starter-head strong {
+  font-size: 16px;
+  color: #162548;
+}

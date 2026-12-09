@@ -20,7 +20,7 @@ import {
 } from "@/lib/mercado-livre";
 
 type Session = Awaited<ReturnType<typeof getMlSession>>;
-const EVIDENCE_VERSION = 2;
+const EVIDENCE_VERSION = 3;
 const DAY = 86400000;
 const ranks = [
   "Pausar e revisar",
@@ -322,6 +322,7 @@ export async function reviewAdsPortfolio(
           stock,
           median,
           offers: prices.size,
+          adsLookup: typeof ads === "object" ? "item" as const : ads === "none" ? "not_sponsored" as const : ads === "group" ? "inseparable" as const : "unavailable" as const,
           adsEvidence: typeof ads === "object" ? { directUnits: ads.directUnits, indirectUnits: ads.indirectUnits ?? null, spent: ads.spent } : null,
           costSuggestion:
             p.supplierPrice == null

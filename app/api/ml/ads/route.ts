@@ -24,6 +24,13 @@ function numberValue(
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function hasSpendAndRevenue(source: Record<string, any> | null | undefined) {
+  return ["cost", "total_amount"].every((key) => {
+    const value = source?.[key] ?? source?.metrics?.[key];
+    return typeof value === "number" && Number.isFinite(value) && value >= 0;
+  });
+}
+
 function summarizeRows(rows: Array<Record<string, any>>) {
   const sumKeys = [
     "clicks",
@@ -274,10 +281,13 @@ export async function GET(request: Request) {
     if ((adGroupPayload?.paging?.total ?? 0) > adGroupRows.length) {
       issues.push({ source: "AD_GROUPS", message: "Lista de anúncios pagos incompleta." });
     }
-    const metrics = normalizeSummary(
-      campaignPayload?.metrics_summary ?? adGroupPayload?.metrics_summary,
-      campaignRows.length > 0 ? campaignRows : adGroupRows,
-    );
+    const aggregate = campaignPayload?.metrics_summary ?? adGroupPayload?.metrics_summary;
+    const countedRows = campaignRows.length > 0 ? campaignRows : adGroupRows;
+    if ((campaignResult.ok || adGroupResult.ok) && !hasSpendAndRevenue(aggregate) &&
+        (!countedRows.length || !countedRows.every(hasSpendAndRevenue))) {
+      issues.push({ source: "TOTALS", message: "Gasto ou vendas atribuídas não confirmados." });
+    }
+    const metrics = normalizeSummary(aggregate, countedRows);
 
     const validOrders = orders;
     const profitReadyOrders = validOrders.filter(
@@ -359,10 +369,7 @@ export async function GET(request: Request) {
           ? null
           : Number(row.budget ?? row.daily_budget),
       roasTarget: row.roas_target == null ? null : Number(row.roas_target),
-      metricsConfirmed: ["cost", "total_amount"].every((key) => {
-        const value = row[key] ?? row.metrics?.[key];
-        return typeof value === "number" && Number.isFinite(value) && value >= 0;
-      }),
+      metricsConfirmed: hasSpendAndRevenue(row),
       metrics: {
         cost: numberValue(row, "cost"),
         roas: numberValue(row, "roas"),
@@ -513,6 +520,7 @@ export async function GET(request: Request) {
       dataStatus:
         issues.length === 0 ? "OK" : !campaignResult.ok && !adGroupResult.ok ? "ERROR" : "PARTIAL",
       issues,
+      totalsConfirmed: !issues.some((item) => item.source === "TOTALS"),
       summary: {
         ...metrics,
         realizedProfitBeforeAds,

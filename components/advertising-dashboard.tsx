@@ -29,6 +29,7 @@ type Campaign = {
 type AdsPayload = {
   dataStatus?: "OK" | "PARTIAL" | "ERROR";
   enabled: boolean;
+  totalsConfirmed?: boolean;
   days: number;
   error?: string;
   message?: string;
@@ -141,7 +142,7 @@ export function AdvertisingDashboard() {
   const fix = items.filter((i) => ACTIONS[i.action].lane === "fix");
   const needsSync = items.some((i) => i.action === "Aguardar dados" && i.reason.startsWith("Sincronize"));
   const partialAds = stats?.dataStatus === "PARTIAL";
-  const summary = stats?.enabled && stats.dataStatus !== "ERROR" ? stats.summary : undefined;
+  const summary = stats?.enabled && stats.dataStatus !== "ERROR" && stats.totalsConfirmed !== false ? stats.summary : undefined;
   const campaignRows = (stats?.campaigns ?? []).slice().sort((a, b) => b.metrics.cost - a.metrics.cost);
   const active = campaignRows.filter((c) => c.status === "active");
   const totalBudget = stats?.dataStatus === "OK" && active.length && active.every((c) => c.budget != null && Number.isFinite(c.budget))
@@ -352,7 +353,7 @@ export function AdvertisingDashboard() {
       </section>}
       <p className="pilot-foot">
         Recomendações para 30 dias{review ? ", atualizadas em " + new Date(review.checkedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : ""}.
-        Ajustes de orçamento e criação de campanhas ficam no{" "}
+        Para mudar orçamento ou criar campanhas, abra o{" "}
         <a href={ADS_MANAGER} target="_blank" rel="noreferrer">Mercado Ads</a>.
       </p>
     </section>

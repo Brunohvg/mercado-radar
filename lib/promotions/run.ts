@@ -2,7 +2,7 @@ import { getPromotionItems, getSellerPromotions, type MlRawPromotion } from "@/l
 import { economicsFor } from "@/lib/pilot/briefing";
 import { loadPilotData, PILOT_DAYS } from "@/lib/pilot/load";
 import { evaluateInvite, sortInvites, type PromotionInvite } from "@/lib/promotions/evaluate";
-import { ML_FREE_SHIPPING_THRESHOLD } from "@/lib/hunter/rank";
+import { ML_FREE_SHIPPING_THRESHOLD } from "@/lib/promotions/shipping-threshold";
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 

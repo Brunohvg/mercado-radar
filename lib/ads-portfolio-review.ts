@@ -20,6 +20,7 @@ import {
 } from "@/lib/mercado-livre";
 
 type Session = Awaited<ReturnType<typeof getMlSession>>;
+const EVIDENCE_VERSION = 3;
 const DAY = 86400000;
 const ranks = [
   "Pausar e revisar",
@@ -72,11 +73,15 @@ async function sponsorship(
     row.ad_group_external_id !== itemId ||
     !Number.isFinite(cost) ||
     cost < 0 ||
-    !Number.isFinite(direct) ||
+    !Number.isSafeInteger(direct) ||
     direct < 0
   )
     return "group";
-  return { spent: cost, directUnits: direct };
+  const indirect = row.metrics?.indirect_units_quantity;
+  return {
+    spent: cost, directUnits: direct,
+    indirectUnits: typeof indirect === "number" && Number.isSafeInteger(indirect) && indirect >= 0 ? indirect : null,
+  };
 }
 
 export async function reviewAdsPortfolio(
@@ -93,8 +98,15 @@ export async function reviewAdsPortfolio(
     where: { accountId },
   });
   const previous = cached?.payload as unknown as Portfolio | undefined;
-  if (cached && previous && now.getTime() - cached.checkedAt.getTime() < ttlMs)
-    return previous;
+  if (cached && previous?.evidenceVersion === EVIDENCE_VERSION && now.getTime() - cached.checkedAt.getTime() < ttlMs) {
+    // Vendas ou anúncios importados depois da última análise mudam a decisão:
+    // não segura por 6 horas um "atualize as vendas" que já foi resolvido em outra tela.
+    const newer = await prisma.syncRun.findFirst({
+      where: { workspaceId, kind: { in: ["ML_ORDERS", "ML_PRODUCTS"] }, status: "SUCCESS", finishedAt: { gt: cached.checkedAt } },
+      select: { id: true },
+    });
+    if (!newer) return previous;
+  }
   const start = new Date(now.getTime() - 30 * DAY);
   const [settings, products, sales, coverage, advertisers, market] =
     await Promise.all([
@@ -310,6 +322,8 @@ export async function reviewAdsPortfolio(
           stock,
           median,
           offers: prices.size,
+          adsLookup: typeof ads === "object" ? "item" as const : ads === "none" ? "not_sponsored" as const : ads === "group" ? "inseparable" as const : "unavailable" as const,
+          adsEvidence: typeof ads === "object" ? { directUnits: ads.directUnits, indirectUnits: ads.indirectUnits ?? null, spent: ads.spent } : null,
           costSuggestion:
             p.supplierPrice == null
               ? (() => {
@@ -331,7 +345,7 @@ export async function reviewAdsPortfolio(
       b.daily - a.daily ||
       a.title.localeCompare(b.title, "pt-BR"),
   );
-  const review = { checkedAt: now.toISOString(), items, targetMargin };
+  const review = { checkedAt: now.toISOString(), evidenceVersion: EVIDENCE_VERSION, items, targetMargin };
   await prisma.$transaction(async (tx) => {
     // Serialize writers for this account; a slow older computation cannot overwrite newer evidence.
     await tx.$queryRaw`SELECT id FROM "MercadoLivreAccount" WHERE id = ${accountId} FOR UPDATE`;

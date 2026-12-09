@@ -81,3 +81,25 @@ test("tiny spend without sales is noise, not a pause", () => {
   assert.equal(assess({ ...base, orders: 0, units: 0, visits: 50, sponsorship: { spent: 2.6, directUnits: 0 } }).action, "Aguardar dados");
   assert.equal(assess({ ...base, sponsorship: { spent: 12, directUnits: 0 } }).action, "Pausar e revisar");
 });
+test("does not suggest an ads test that only pays off below 5% ACOS", () => {
+  // R$ 24,90 deixando R$ 0,77 por venda: o teste exigiria ACOS de 1,5%.
+  const r = assess({ ...base, price: 24.9, averagePrice: 24.9, units: 136, orders: 120, profit: 104.72, visits: 3600, stock: 140 });
+  assert.equal(r.action, "Sem aporte");
+  assert.equal(r.daily, 0);
+  assert.match(r.reason, /ACOS/);
+});
+
+test("venda indireta confirmada impede sugerir pausa só pelas vendas diretas", () => {
+  for (const directUnits of [0, 1]) {
+    const result = assess({ ...base, sponsorship: { spent: 24, directUnits, indirectUnits: 3 } });
+    assert.equal(result.action, "Aguardar dados");
+    assert.match(result.reason, /margem dessas vendas indiretas/);
+  }
+});
+
+test("gasto zero não vira sugestão de gastar até alcançar um valor mínimo", () => {
+  const result = assess({ ...base, orders: 1, units: 1, sponsorship: { spent: 0, directUnits: 0, indirectUnits: 0 } });
+  assert.equal(result.action, "Aguardar dados");
+  assert.match(result.reason, /Não aumente o orçamento/);
+  assert.equal(result.daily, 0);
+});

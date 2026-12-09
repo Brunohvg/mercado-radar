@@ -1,5 +1,6 @@
 import { SectionTabs } from "@/components/section-tabs";
 import { AppNavigation } from "@/components/app-navigation";
+import manifest from "@/extension/manifest.prod.json";
 
 export default function ExtensionPage() {
   return (
@@ -10,84 +11,52 @@ export default function ExtensionPage() {
         <section className="extension-install-page">
           <header className="page-header clean-page-header">
             <div>
-
               <h1>Extensão Radar</h1>
-              <p>
-                Abra um produto e analise demanda e preços sem login. Para margem,
-                use custos manuais; cotações oficiais exigem uma conta conectada.
-              </p>
+              <p>Veja demanda e preços em um anúncio do Mercado Livre sem login. Conecte sua conta para consultar as tarifas oficiais do vendedor.</p>
             </div>
             <span className="status-chip attention extension-install-beta">
-              Beta 0.15.0
+              Beta {manifest.version}
             </span>
           </header>
 
           <section className="clean-panel extension-install-hero">
             <div className="extension-install-copy">
-
-              <h2>Instale no Chrome ou Chromium</h2>
-              <p>
-                Escolha o instalador para seu sistema. Ele prepara os arquivos da extensão em uma pasta local, sem modificar o sistema ou exigir acesso administrativo. No navegador, confirme a instalação em modo de desenvolvedor.
-              </p>
-
+              <span className="extension-install-kicker">Chrome no computador · versão {manifest.version}</span>
+              <h2>Um ZIP para instalar ou atualizar</h2>
+              <p>Não precisa rodar comandos nem ter acesso administrativo. O Chrome exige a instalação manual enquanto a extensão estiver fora da Chrome Web Store.</p>
               <div className="extension-install-actions">
-                <a
-                  className="primary extension-install-primary"
-                  href="/api/extension/dev-installer-cmd"
-                  download
-                >
-                  Instalar extensão no Windows
+                <a className="primary extension-install-primary" href="/api/extension/download" download>
+                  Baixar extensão (.zip)
                 </a>
-
-                <a
-                  className="secondary extension-install-secondary"
-                  href="/api/extension/linux-installer"
-                  download
-                >
-                  Instalar extensão no Linux
-                </a>
-
-                <details>
-                  <summary>Problemas com o instalador Windows?</summary>
-                  <p>Baixe novamente o instalador para receber a versão do ambiente atual. Se necessário, use o arquivo PowerShell diretamente.</p>
-                  <a href="/api/extension/dev-installer" download>Baixar instalador PowerShell (.ps1)</a>
-                  <p>Abra o PowerShell na pasta Downloads e execute <code>powershell -NoProfile -ExecutionPolicy Bypass -File .\MercadoRadar-Instalar.ps1</code>. A opção de execução vale apenas para esse processo.</p>
-                </details>
               </div>
+              <p><strong>Já usa o Radar?</strong> Extraia os arquivos sobre a mesma pasta que cadastrou no Chrome. Clique em <strong>Recarregar</strong> no cartão da extensão, sem remover nem instalar uma cópia.</p>
 
-              <small>
-                Instalação sem acesso administrativo. A publicação na Chrome Web Store ainda está pendente.
-              </small>
+              <details>
+                <summary>Instaladores alternativos</summary>
+                <p>Use só se preferir manter o instalador anterior.</p>
+                <div className="extension-install-actions">
+                  <a className="secondary" href="/api/extension/dev-installer-cmd" download>Windows (.cmd)</a>
+                  <a className="secondary" href="/api/extension/linux-installer" download>Linux (.sh)</a>
+                </div>
+              </details>
+              <small>No celular, use o painel web do Radar. Esta extensão não é instalada pelo Chrome móvel.</small>
             </div>
 
             <ol className="extension-install-steps" aria-label="Passo a passo">
               <li>
                 <span aria-hidden="true">1</span>
-                <strong>Execute o instalador</strong>
-                <small>
-                  No Windows, execute MercadoRadar-Instalar.cmd. No Linux,
-                  abra o terminal na pasta de downloads e rode
-                  <code>bash MercadoRadar-Instalar-Linux.sh</code>.
-                </small>
+                <strong>Extraia o ZIP</strong>
+                <small>Escolha uma pasta fixa. Abra essa pasta e confira que o arquivo <code>manifest.json</code> está nela.</small>
               </li>
               <li>
                 <span aria-hidden="true">2</span>
-                <strong>Abra as extensões no navegador</strong>
-                <small>
-                  Abra <code>chrome://extensions</code> no Chrome ou Chromium e
-                  ative o Modo do desenvolvedor.
-                </small>
+                <strong>Carregue no Chrome</strong>
+                <small>Abra <code>chrome://extensions</code>, ative o Modo do desenvolvedor e clique em “Carregar sem compactação”. Selecione a pasta, não o ZIP.</small>
               </li>
               <li>
                 <span aria-hidden="true">3</span>
-                <strong>Carregue a pasta gerada</strong>
-                <small>
-                  Clique em “Carregar sem compactação” e selecione somente a
-                  pasta aberta pelo instalador. No Linux, fica em
-                  <code>~/.local/share/MercadoRadar/ExtensionBeta</code> para
-                  homologação ou <code>ExtensionDev</code> na produção.
-                  Se estiver atualizando a extensão já instalada na mesma pasta, clique em Recarregar no Chrome. Não selecione Downloads nem o instalador.
-                </small>
+                <strong>Recarregue o Mercado Livre</strong>
+                <small>Atualize as abas abertas do Mercado Livre. Em um anúncio, clique no ícone do Radar para abrir o painel lateral.</small>
               </li>
             </ol>
           </section>

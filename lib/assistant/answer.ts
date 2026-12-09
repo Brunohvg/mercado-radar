@@ -2,7 +2,7 @@
 // Puro e determinístico: entende a intenção, acha o produto e calcula. A IA (quando
 // ligada) só reescreve em linguagem natural usando estes mesmos números.
 
-import type { AccountHealth } from "@/lib/account-health";
+import { formatReputationPercent, reputationPeriodLabel, type AccountHealth } from "@/lib/account-health";
 
 export type ProductFact = {
   id: string;
@@ -21,6 +21,7 @@ export type ProductFact = {
     daily: number;
     perUnit: number;
     acosTarget: number | null;
+    evidence?: { directUnits: number; indirectUnits: number | null; spent: number } | null;
   } | null;
 };
 
@@ -29,6 +30,8 @@ export type StoreFacts = {
   products: ProductFact[];
   /** Totais por período (dias) dos pedidos pagos. */
   totals: Record<7 | 30 | 90, { revenue: number; orders: number; units: number; profit: number | null; profitCoverage: number }>;
+  /** Totais de calendário (horário de Brasília): hoje, ontem, este mês e mês passado. */
+  calendar?: Partial<Record<CalendarKey, { revenue: number; orders: number; units: number; profit: number | null; profitCoverage: number }>>;
   leadTimeDays: number;
   historyComplete: boolean;
   /** Reputação oficial da conta, quando o ML respondeu. */
@@ -36,7 +39,7 @@ export type StoreFacts = {
 };
 
 export type AssistantAnswer = {
-  intent: "STOCK" | "ADS" | "REVENUE" | "PROFIT" | "BEST" | "LOSS" | "TODAY" | "PRODUCT" | "REPUTATION" | "UNKNOWN";
+  intent: "STOCK" | "ADS" | "ADS_ORIGIN" | "REVENUE" | "PROFIT" | "BEST" | "LOSS" | "TODAY" | "PRODUCT" | "REPUTATION" | "UNKNOWN";
   title: string;
   lines: string[];
   product?: { id: string; title: string } | null;
@@ -91,6 +94,20 @@ export function findProduct(question: string, products: ProductFact[]) {
   return { product: top.p, candidates: close.slice(1, 4).map((s) => s.p) };
 }
 
+export type CalendarKey = "hoje" | "ontem" | "mes" | "mes-passado";
+const CALENDAR_LABEL: Record<CalendarKey, string> = { hoje: "Hoje", ontem: "Ontem", mes: "Neste mês", "mes-passado": "No mês passado" };
+const CALENDAR_NAME: Record<CalendarKey, string> = { hoje: "hoje", ontem: "ontem", mes: "este mês", "mes-passado": "o mês passado" };
+
+/** "hoje", "ontem", "este mês", "mês passado": períodos de calendário, não os últimos N dias. */
+export function detectCalendar(question: string): CalendarKey | null {
+  const q = norm(question);
+  if (/\b(mes passado|ultimo mes|mes anterior)\b/.test(q)) return "mes-passado";
+  if (/\b(esse|este|neste|nesse|desse|deste) mes\b|\bno mes\b|\bdo mes\b/.test(q)) return "mes";
+  if (/\bontem\b/.test(q)) return "ontem";
+  if (/\bhoje\b/.test(q)) return "hoje";
+  return null;
+}
+
 export function detectDays(question: string, fallback: number) {
   const q = norm(question);
   const m = q.match(/(\d{1,3})\s*(dias?|d\b)/);
@@ -105,6 +122,10 @@ export function detectDays(question: string, fallback: number) {
 export function detectIntent(question: string): AssistantAnswer["intent"] {
   const q = norm(question);
   if (/\b(reputacao|termometro|cor da (minha )?conta|reclamac|cancelament|atrasad|mercadolider|medalha)/.test(q)) return "REPUTATION";
+  if (/\b(organica?s?|organicos?)\b/.test(q) ||
+      (/\b(vendas?|vendeu|vendi|compras?|pedido|origem)\b/.test(q) &&
+        /\b(veio|vieram|saiu|foram?|atribui\w*|origem|sem|por)\b.{0,38}\b(ads|publicidade|patrocin\w*)\b/.test(q)))
+    return "ADS_ORIGIN";
   if (/\b(estoque|repor|reposicao|comprar|compra|quantos? (preciso|devo)|acaba|durar)/.test(q)) return "STOCK";
   if (/\b(ads|publicidade|patrocin|impulsion|anunciar|anuncio pago|campanha|investir em anuncio|fazer (um )?anuncio)/.test(q)) return "ADS";
   if (/\b(prejuizo|perdendo|perda|nao da lucro|no vermelho)/.test(q)) return "LOSS";
@@ -158,7 +179,7 @@ function adsAnswer(p: ProductFact): AssistantAnswer {
     "Testar Ads": "Sim, vale testar um anúncio pago.",
     "Aumentar orçamento": "Sim. O anúncio que já existe dá lucro e pode receber mais verba.",
     Manter: "Pode manter como está.",
-    "Pausar e revisar": "Não. Hoje o anúncio pago está tirando dinheiro deste produto.",
+    "Pausar e revisar": "Vale pausar ou revisar antes de investir mais.",
     "Revisar oferta": "Ainda não. Primeiro ajuste o anúncio: as pessoas visitam, mas pouca gente compra.",
     "Sem aporte": "Não agora.",
     "Aguardar dados": "Ainda não dá para decidir com segurança.",
@@ -170,6 +191,9 @@ function adsAnswer(p: ProductFact): AssistantAnswer {
         (a.acosTarget != null ? " e ACOS máximo de " + num(a.acosTarget, 1) + "%" : "") +
         ". ACOS é quanto do valor da venda vai para o anúncio.",
     );
+  if (a.evidence) lines.push("Em 30 dias: " + brl(a.evidence.spent) + " em Ads, " + num(a.evidence.directUnits) +
+    " unidade(s) atribuída(s) diretamente; " + (a.evidence.indirectUnits == null ? "indiretas não informadas" :
+    num(a.evidence.indirectUnits) + " atribuída(s) indiretamente em outros produtos") + ".");
   if (p.profitPerUnit != null)
     lines.push("Cada venda deste produto deixa " + brl(p.profitPerUnit) + " de lucro antes do anúncio.");
   return { ...base, lines };
@@ -185,6 +209,20 @@ export function answerQuestion(question: string, facts: StoreFacts): AssistantAn
     lines,
     candidates: candidates.map((c) => ({ id: c.id, title: c.title })),
   });
+
+  if (intent === "ADS_ORIGIN") {
+    const evidence = product?.ads?.evidence;
+    return {
+      intent,
+      title: "Origem da venda",
+      lines: [
+        "O Mercado Ads informa totais, mas não identifica se um pedido específico veio de publicidade. Sem confirmação, o Radar não marca o pedido como orgânico.",
+        ...(evidence && product ? ["Para " + product.title + ", o Mercado Ads informa " + num(evidence.directUnits) +
+          " unidade(s) atribuída(s) diretamente nos últimos 30 dias. Esse total não identifica o seu pedido."] : []),
+      ],
+      link: { href: "/publicidade", label: "Conferir em Publicidade" },
+    };
+  }
 
   if (intent === "STOCK") {
     const days = detectDays(question, 15);
@@ -232,19 +270,28 @@ export function answerQuestion(question: string, facts: StoreFacts): AssistantAn
       if (product.profitPerUnit != null)
         lines.push("Lucro antes de anúncios: cerca de " + brl(product.profitPerUnit * product.units30) + " (" + brl(product.profitPerUnit) + " por venda).");
       else lines.push("Cadastre o custo deste produto para eu calcular o lucro.");
+      // Por produto só tenho os últimos 30 dias: não respondo "ontem" com o número do mês.
+      const askedCal = detectCalendar(question);
+      if (askedCal) {
+        lines.unshift("Por produto eu só tenho os últimos 30 dias. Para " + CALENDAR_NAME[askedCal] + ", abra Vendas e lucro nesse período.");
+        return { intent, title: product.title, product: { id: product.id, title: product.title }, lines, link: { href: "/vendas?periodo=" + askedCal, label: "Ver vendas de " + CALENDAR_NAME[askedCal].replace(/^o /, "") } };
+      }
       return { intent, title: product.title, product: { id: product.id, title: product.title }, lines, link: { href: "/vendas", label: "Ver vendas" } };
     }
-    const t = facts.totals[period as 7 | 30 | 90];
+    const cal = detectCalendar(question);
+    const calTotals = cal ? facts.calendar?.[cal] : undefined;
+    const t = calTotals ?? facts.totals[period as 7 | 30 | 90];
     const lines = [
-      "Nos últimos " + period + " dias você vendeu " + brl(t.revenue) + " em " + num(t.orders) + " pedido(s) (" + num(t.units) + " unidades).",
+      (calTotals && cal ? CALENDAR_LABEL[cal] : "Nos últimos " + period + " dias") + " você vendeu " + brl(t.revenue) + " em " + num(t.orders) + " pedido(s) (" + num(t.units) + " unidades).",
     ];
     if (t.profit != null)
       lines.push(
         "Lucro conhecido: " + brl(t.profit) + (t.profitCoverage < 100 ? " (só dos pedidos com custo, " + num(t.profitCoverage) + "% das vendas)." : "."),
       );
-    if (period !== days) lines.push("Mostrei o período de " + period + " dias, o mais próximo do que você pediu.");
+    if (!calTotals && period !== days) lines.push("Mostrei o período de " + period + " dias, o mais próximo do que você pediu.");
+    if (intent === "PROFIT" && t.profit == null) lines.push("Ainda não há pedidos com custo neste período para calcular o lucro.");
     if (!facts.historyComplete) lines.push("O histórico de pedidos não está completo. Clique em Atualizar dados no Início.");
-    return { intent, title: "Faturamento", lines, link: { href: "/vendas", label: "Ver vendas e lucro" } };
+    return { intent, title: intent === "PROFIT" ? "Lucro" : "Faturamento", lines, link: { href: calTotals && cal ? "/vendas?periodo=" + cal : "/vendas", label: "Ver vendas e lucro" } };
   }
 
   if (intent === "BEST") {
@@ -278,9 +325,18 @@ export function answerQuestion(question: string, facts: StoreFacts): AssistantAn
   if (intent === "REPUTATION") {
     const rep = facts.reputation;
     if (!rep) return { intent, title: "Reputação", lines: ["Não consegui ler sua reputação no Mercado Livre agora. Tente de novo em alguns minutos."], link: null };
-    const lines = [rep.headline, ...rep.metrics.map((m) => m.name + ": " + num(m.ratePercent, 1) + "% (" + m.count + " de " + m.base + "). " + m.message)];
-    if (rep.realLevel) lines.push("Você está em proteção; a cor real seria outra. Cuide das métricas antes de a proteção acabar.");
-    return { intent, title: "Sua reputação: " + rep.levelLabel, lines, link: { href: "/", label: "Ver saúde da conta" } };
+    const lines = [rep.headline];
+    const neutralOnly = rep.ratings.positivePercent === 0 && rep.ratings.neutralPercent === 100 && rep.ratings.negativePercent === 0;
+    if (!neutralOnly && rep.ratings.positivePercent !== null)
+      lines.push(formatReputationPercent(rep.ratings.positivePercent) + " de avaliações positivas (indicador separado do termômetro).");
+    for (const m of rep.metrics) {
+      const period = reputationPeriodLabel(m.period);
+      const rate = m.ratePercent !== null ? formatReputationPercent(m.ratePercent) : "taxa não informada";
+      lines.push(m.name + ": " + rate + (m.count !== null ? " (" + m.count + " caso(s) informado(s))" : "") + (period ? " · " + period.toLowerCase() : "") + ".");
+    }
+    if (rep.realLevel) lines.push("O Mercado Livre também informou uma cor diferente sem a proteção.");
+    if (rep.metrics.length === 0) lines.push("Os indicadores de reclamações, cancelamentos e atrasos não vieram nesta consulta.");
+    return { intent, title: "Sua reputação: " + rep.levelLabel, lines, link: { href: "https://vendedores.mercadolivre.com.br/reputacao#from=seller-menu", label: "Conferir no Mercado Livre" } };
   }
 
   if (intent === "TODAY") {

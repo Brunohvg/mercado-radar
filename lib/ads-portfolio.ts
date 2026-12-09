@@ -2,7 +2,7 @@ export type Sponsorship =
   | "unknown"
   | "none"
   | "group"
-  | { spent: number; directUnits: number };
+  | { spent: number; directUnits: number; indirectUnits?: number | null };
 
 export type AdsEvidence = {
   price: number;
@@ -26,6 +26,8 @@ const brl = (value: number) =>
   value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 /** Gasto abaixo disso, sem venda, ainda é ruído: não manda pausar. */
 export const ADS_NOISE_SPEND = 10;
+/** ACOS máximo abaixo disso não sustenta um teste real de Mercado Ads. */
+export const MIN_TEST_ACOS = 5;
 export function assessSponsorship(e: AdsEvidence) {
   const result = (
     action:
@@ -59,7 +61,9 @@ export function assessSponsorship(e: AdsEvidence) {
     !e.orders &&
     typeof e.sponsorship === "object" &&
     e.sponsorship.spent >= ADS_NOISE_SPEND &&
-    e.sponsorship.directUnits === 0
+    e.sponsorship.directUnits === 0 &&
+    e.sponsorship.indirectUnits !== null &&
+    !(e.sponsorship.indirectUnits && e.sponsorship.indirectUnits > 0)
   )
     return result(
       "Pausar e revisar",
@@ -93,12 +97,29 @@ export function assessSponsorship(e: AdsEvidence) {
   // custa menos do que o produto deixa. A margem desejada não bloqueia o anúncio;
   // ela só aparece como referência na tela.
   if (typeof e.sponsorship === "object") {
-    const { spent, directUnits } = e.sponsorship;
+    const { spent, directUnits, indirectUnits } = e.sponsorship;
+    const assisted = indirectUnits != null && indirectUnits > 0;
+    if (spent === 0 && directUnits === 0 && !assisted)
+      return result(
+        "Aguardar dados",
+        "O Mercado Ads registrou R$ 0,00 de gasto neste produto no período. Não aumente o orçamento só para gerar dados. Antes de testar, confira se há vendas suficientes, estoque e margem.",
+        0,
+        net,
+      );
+    if (indirectUnits === null && (directUnits === 0 || floorMoney(spent / directUnits) > net))
+      return result("Aguardar dados", "O Mercado Ads não informou as vendas indiretas. Confira esses dados antes de sugerir uma pausa.", 0, net);
+    if (assisted && (directUnits === 0 || floorMoney(spent / directUnits) > net))
+      return result(
+        "Aguardar dados",
+        "O Mercado Ads atribuiu " + indirectUnits + " unidade(s) de outros produtos a este anúncio. Não use só as vendas diretas para decidir se deve pausar; confira a margem dessas vendas indiretas.",
+        0,
+        net,
+      );
     if (directUnits === 0)
       return spent >= Math.max(ADS_NOISE_SPEND, net)
         ? result(
             "Pausar e revisar",
-            "Gastou " + brl(spent) + " sem nenhuma venda vinda do anúncio. Pause ou revise o anúncio.",
+            "Gastou " + brl(spent) + " sem nenhuma venda direta atribuída. Pause ou revise o anúncio.",
             0,
             net,
           )
@@ -116,7 +137,7 @@ export function assessSponsorship(e: AdsEvidence) {
         0,
         net,
       );
-    if (perSale <= net / 2 && directUnits >= 5 && e.stock > directUnits)
+    if (perSale <= net / 2 && directUnits >= 5 && e.stock > directUnits && indirectUnits !== null)
       return result(
         "Aumentar orçamento",
         "Cada venda pelo anúncio custa " + brl(perSale) + " e ainda sobram " + brl(net - perSale) + " de lucro. Há espaço para investir mais.",
@@ -175,6 +196,13 @@ export function assessSponsorship(e: AdsEvidence) {
       "O lucro por venda não sustenta um teste de sete dias.",
     );
   const acos = Math.floor((perSale / e.price) * 1000) / 10;
+  // Um teste que só se paga com ACOS abaixo de 5% não acontece na prática: o Mercado Ads
+  // raramente entrega venda tão barata, e o orçamento vira centavos por dia.
+  if (acos < MIN_TEST_ACOS)
+    return result(
+      "Sem aporte",
+      "Cada venda deixa só " + brl(net) + ". Para o anúncio se pagar, ele teria que custar menos de " + acos.toLocaleString("pt-BR") + "% da venda (ACOS), abaixo do que o Mercado Ads costuma entregar. Melhore preço ou custo antes de patrocinar.",
+    );
   return result(
     "Testar Ads",
     "Teste de 7 dias mirando " + weeklyExtra + " venda(s) extra(s). Configure ACOS máximo de " + acos.toLocaleString("pt-BR") + "%: cada venda pelo anúncio pode custar até " + brl(perSale) + " e ainda sobra metade do lucro.",
@@ -191,10 +219,13 @@ export type PortfolioItem = ReturnType<typeof assessSponsorship> & {
   stock: number;
   median: number | null;
   offers: number;
+  adsLookup?: "item" | "not_sponsored" | "inseparable" | "unavailable";
+  adsEvidence?: { directUnits: number; indirectUnits: number | null; spent: number } | null;
   costSuggestion?: { supplierPrice: number; reason: string } | null;
 };
 export type Portfolio = {
   checkedAt: string;
+  evidenceVersion?: number;
   items: PortfolioItem[];
   targetMargin: number;
 };

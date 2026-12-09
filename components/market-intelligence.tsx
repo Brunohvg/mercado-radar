@@ -48,7 +48,7 @@ function ListingAction({ item }: { item: Insight }) {
   return <>{!item.isOwn && <Link prefetch={false} className="market-link" href={"/onde-comprar?referencia=" + encodeURIComponent(item.id)}>Cotar fornecedor</Link>}
     <Link prefetch={false} className="market-link" href={item.isOwn
     ? "/melhorar-anuncio?item=" + encodeURIComponent(item.id)
-    : "/assistente-anuncios?" + params}>{item.isOwn ? "Melhorar meu anúncio" : "Criar meu anúncio"}</Link></>;
+    : "/assistente-anuncios?" + params}>{item.isOwn ? "Melhorar meu anúncio" : "Criar com referência no assistente avançado"}</Link></>;
 }
 
 type ListPayload = {
@@ -559,21 +559,12 @@ export function MarketIntelligence() {
     <section className="market-page" aria-busy={loading}>
       <header className="page-header clean-page-header">
         <div>
-          <h1>Encontre seu próximo produto</h1>
+          <h1>Preços do mercado</h1>
+          <p>Consulte anúncios que o Radar já observou. Marque dois ou mais para comparar.</p>
         </div>
         <div className="page-header-actions">
           <Link className="clean-secondary" href="/extensao">
             Usar extensão
-          </Link>
-          <Link
-            className="clean-primary"
-            href={
-              query.trim()
-                ? `/oportunidades?q=${encodeURIComponent(query.trim())}`
-                : "/oportunidades"
-            }
-          >
-            Pesquisar novos produtos →
           </Link>
         </div>
       </header>
@@ -882,26 +873,20 @@ export function MarketIntelligence() {
             <h2>
               {all.length
                 ? "Nenhum anúncio com esses filtros"
-                : "Comece por um produto que você quer vender"}
+                : query.trim() ? "Nenhum anúncio salvo para essa busca" : "Ainda não há anúncios salvos"}
             </h2>
             <p>
               {all.length
                 ? "Ajuste os filtros para ampliar a comparação."
-                : "Pesquise novos produtos ou abra anúncios no Mercado Livre com a extensão. Suas leituras ficam organizadas aqui."}
+                : "Pesquise no Mercado Livre com a extensão e envie as ofertas para o Radar. Esta tela mostra só os anúncios salvos."}
             </p>
             {all.length ? (
               <button onClick={resetFilters}>Limpar filtros</button>
             ) : (
-              <Link
-                className="clean-primary"
-                href={
-                  query
-                    ? `/oportunidades?q=${encodeURIComponent(query)}`
-                    : "/oportunidades"
-                }
-              >
-                Pesquisar produtos
-              </Link>
+              <div className="vr-actions">
+                {query.trim() && <button type="button" onClick={() => setQuery("")}>Ver todos os anúncios salvos</button>}
+                <Link className="clean-primary" href="/extensao">Ver como usar a extensão</Link>
+              </div>
             )}
           </div>
         ) : view === "cards" ? (

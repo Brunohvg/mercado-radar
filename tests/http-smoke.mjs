@@ -141,6 +141,16 @@ try {
   await check("anonymous APIs are protected", async () =>
     assert.equal((await req("/api/workspace")).status, 401),
   );
+  await check("download serves the exact extension ZIP tested by Chromium", async () => {
+    const version = JSON.parse(await import("node:fs/promises").then(fs => fs.readFile("extension/manifest.prod.json", "utf8"))).version;
+    const r = await fetch(base + "/api/extension/download", { redirect: "manual" });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("content-type"), "application/zip");
+    assert.match(r.headers.get("content-disposition"), new RegExp(version.replaceAll(".", "\\.")));
+    const bytes = Buffer.from(await r.arrayBuffer());
+    assert.equal(bytes.readUInt32LE(0), 0x04034b50);
+    assert.equal(bytes.subarray(30, 30 + bytes.readUInt16LE(26)).toString(), "manifest.json");
+  });
   const operator = await login("operator@radar.test");
   const emailA = prefix + "a@radar.test",
     emailB = prefix + "b@radar.test";
@@ -281,7 +291,7 @@ try {
       kind: "ML_ORDERS",
       status: "SUCCESS",
       finishedAt: now,
-      metadata: { days: 90, truncated: false },
+      metadata: { sellerUserId: seller, days: 90, truncated: false },
     });
   }
   // 205 paid orders prove totals cover all pages; other statuses never become revenue/profit.
@@ -294,6 +304,34 @@ try {
     `INSERT INTO "MercadoLivreOrderItem" (id,"externalKey","orderId","mlItemId",title,quantity,"unitPrice","unitCost",profit,"updatedAt") SELECT id||'item',id||'key',id,'MLB999000001','Kit ilhós nº54 dourado e prata',1,100,40,36,NOW() FROM "MercadoLivreOrder" WHERE "sellerUserId"=$1`,
     [prefix + "100"],
   );
+  await check("shop opportunities use only paid seller orders and keep the comparison URL compatible", async () => {
+    const a = await req("/oportunidades", cookieA);
+    const b = await req("/oportunidades", cookieB);
+    assert.equal(a.status, 200, a.text.slice(0, 180));
+    assert.equal(b.status, 200, b.text.slice(0, 180));
+    assert.match(a.text, /Teste um kit de ilhós com matriz/);
+    assert.match(a.text.replaceAll("<!-- -->", ""), /205 pedidos pagos/);
+    assert.doesNotMatch(b.text.replaceAll("<!-- -->", ""), /Teste um kit de ilhós com matriz|205 pedidos pagos/);
+    const compatibility = await req("/oportunidades?q=linha+encerada", cookieA);
+    assert.equal(compatibility.status, 307);
+    const target = new URL(compatibility.headers.get("location"), base);
+    assert.equal(target.pathname, "/mercado");
+    assert.equal(target.searchParams.get("q"), "linha encerada");
+    const compare = await req(target.pathname + target.search, cookieA);
+    assert.equal(compare.status, 200);
+    assert.match(compare.text, /Preços do mercado/);
+    assert.doesNotMatch(compare.text, /Pesquisar oportunidade/);
+    const oldCompare = await req("/mercado/comparar?q=linha+encerada", cookieA);
+    assert.equal(oldCompare.status, 307);
+    assert.equal(new URL(oldCompare.headers.get("location"), base).pathname, "/mercado");
+    const noQuery = await req("/mercado/comparar", cookieA);
+    assert.equal(noQuery.status, 307);
+    assert.equal(new URL(noQuery.headers.get("location"), base).pathname, "/mercado");
+    assert.equal((await req("/api/ml/opportunity-search", cookieA, "POST", { query: "fita floral" })).status, 404);
+    assert.equal((await req("/api/hunter", cookieA)).status, 404);
+    assert.equal((await req("/api/ml/opportunities", cookieA)).status, 404);
+    assert.equal((await req("/api/ml/opportunity-trends", cookieA)).status, 404);
+  });
   await check("Ads portfolio isolates workspaces, protects the session and caches incomplete evidence", async () => {
     const a = await req("/api/ml/ads/recommendations", cookieA);
     const b = await req("/api/ml/ads/recommendations", cookieB);
@@ -306,13 +344,33 @@ try {
     assert.deepEqual((await req("/api/ml/ads/recommendations", cookieA)).json, a.json);
     assert.equal((await req("/api/ml/ads/recommendations")).status, 401);
   });
-  await check("market observations match the query and stay within the workspace when catalog offers are missing", async () => {
-    for (const user of [userA, userB]) await insert("MarketItem", {
-      workspaceId:user.workspaceId, id:prefix+user.id, title:"Microfone condensador QA", lastPrice:87.5, updatedAt:now,
-    });
-    const r = await req("/api/ml/opportunity-search", cookieA, "POST", {query:"Microfone condensador QA"});
-    assert.equal(r.status, 200, r.text);
-    assert.deepEqual(r.json.observed.map(row => [row.id,row.price]), [[prefix+userA.id,87.5]]);
+  await check("campaign metrics require the linked advertiser and never substitute account data", async () => {
+    await db.query('UPDATE "MercadoLivreAccount" SET "accessTokenEncrypted"=$1 WHERE id=$2', [encrypt("test-campaign-detail-access"), accounts[0]]);
+    try {
+      assert.equal((await req("/api/ml/ads/daily?campanha=456")).status, 401);
+      assert.equal((await req("/api/ml/ads/daily?campanha=invalid", cookieA)).status, 400);
+      assert.equal((await req("/api/ml/ads/daily?campanha=999", cookieA)).status, 404);
+      const result = await req("/api/ml/ads/daily?days=7&campanha=456", cookieA);
+      assert.equal(result.status, 200, result.text);
+      assert.equal(result.json.status, "partial");
+      assert.deepEqual(result.json.points, [{date:result.json.dateTo,cost:12,revenue:30}]);
+    } finally {
+      await db.query('UPDATE "MercadoLivreAccount" SET "accessTokenEncrypted"=$1 WHERE id=$2', [encrypt("test-access"), accounts[0]]);
+    }
+  });
+  await check("bookmarked drafts open the appropriate editor only in the current workspace", async () => {
+    const draft = await req("/api/listing-drafts", cookieA, "POST", { data: { name: "Rascunho avançado QA", barcode: "1234567890123", categoryId: "MLB1234" } });
+    assert.equal(draft.status, 200, draft.text);
+    try {
+      const path = "/assistente-anuncios?rascunho=" + encodeURIComponent(draft.json.draft.id);
+      const view = await req(path, cookieA);
+      const other = await req(path, cookieB);
+      assert.equal(view.status, 200);
+      assert.match(view.text, /Assistente avançado de anúncios/);
+      assert.doesNotMatch(other.text, /Assistente avançado de anúncios/);
+    } finally {
+      await db.query('DELETE FROM "ListingDraft" WHERE id=$1 AND "workspaceId"=$2', [draft.json.draft.id, userA.workspaceId]);
+    }
   });
   for (const [suffix, status, refund] of [
     ["pending", "confirmed", false],
@@ -428,26 +486,51 @@ try {
       assert.equal((await apply({ field: "title", title: "Ilhós Nº54 Dourado Baxmann", expectedTitle: "outro" })).status, 409);
       const tOk = await apply({ field: "title", title: "Ilhós Nº54 Dourado Baxmann", expectedTitle: liveTitle });
       assert.equal(tOk.status, 200, tOk.text);
-      assert.equal((await apply({ field: "description", description: "Ilhós nº54 dourado da Baxmann, para banner e lona." })).status, 200);
+      const newDescription = "Ilhós nº54 dourado da Baxmann, para banner e lona.";
+      const staleDescription = await apply({ field: "description", description: newDescription, expectedDescription: "Descrição antiga." });
+      assert.equal(staleDescription.status, 409, staleDescription.text);
+      const changedDescription = await apply({ field: "description", description: newDescription, expectedDescription: quality.json.item.description });
+      assert.equal(changedDescription.status, 200, changedDescription.text);
       assert.equal((await apply({ field: "attributes", attributes: [{ id: "INVENTADO", valueName: "x" }] })).status, 422);
       assert.equal((await apply({ field: "attributes", attributes: [{ id: "BRAND", valueName: "Baxmann" }] })).status, 200);
-      assert.equal((await req("/api/ml/listing-quality/apply", cookieA, "POST", { mlItemId: "MLB999000002", confirm: true, field: "description", description: "x".repeat(30) })).status, 404);
+      assert.equal((await req("/api/ml/listing-quality/apply", cookieA, "POST", { mlItemId: "MLB999000002", confirm: true, field: "description", description: "x".repeat(30), expectedDescription: "" })).status, 404);
       assert.equal((await db.query(`SELECT count(*)::int AS n FROM "PilotActionLog" WHERE kind='IMPROVE_LISTING' AND status='DONE'`)).rows[0].n, 3);
       await db.query('UPDATE "MercadoLivreProduct" SET "currentPrice" = 100 WHERE "mlItemId" = $1', ["MLB999000001"]);
       await db.query('UPDATE "MercadoLivreProduct" SET "categoryId" = $2 WHERE "mlItemId" = $1', ["MLB999000001", "MLB1234"]);
-      const hunter = await req("/api/hunter?refresh=1", cookieA);
-      assert.equal(hunter.status, 200, hunter.text);
-      assert.equal(hunter.json.seeds[0].id, "MLB1234");
-      const found = hunter.json.candidates.find((c) => c.productId === "MLB88800001");
-      assert.ok(found, hunter.text.slice(0, 800));
-      assert.ok(found.reasons.some((r) => /3º mais vendido/.test(r)));
-      assert.ok(found.maxCost == null || found.formula);
       for (const row of r.json.missingCosts) {
         assert.match(row.mlItemId, /^MLB/);
         assert.ok(row.units > 0);
       }
     },
   );
+  await check("supplier preview is read-only; only explicit saving preserves its result", async () => {
+    const options = await req("/api/sourcing/opportunities", cookieA);
+    const query = "Matriz de teste para ilhós nº 54";
+    const preview = await req("/api/sourcing/preview", cookieA, "POST", {title:query});
+    assert.equal(preview.status,200,preview.text);
+    assert.equal(preview.json.search.status,"DESLIGADO");
+    assert.ok(preview.json.search.manualLinks.length > 0);
+    assert.ok(preview.json.previewId);
+    const manual = await req("/api/sourcing/preview", cookieA, "POST", {title:query, manual:true});
+    assert.equal(manual.status,200);
+    assert.match(manual.json.search.message, /Pesquisa manual/);
+    assert.ok(manual.json.search.manualLinks.every(link=>link.url.startsWith("https://")));
+    assert.equal((await req("/api/sourcing/opportunities", cookieA)).json.opportunities.length, options.json.opportunities.length);
+    assert.equal((await req("/api/sourcing/preview","", "POST",{title:query})).status,401);
+    assert.equal((await req("/api/sourcing/preview",cookieB,"POST",{title:"Anúncio MLBU888000012",mlItemId:"MLBU888000012"})).status,422);
+    const foreign = await req("/api/sourcing/opportunities",cookieB,"POST",{title:query,previewId:preview.json.previewId});
+    const saved = await req("/api/sourcing/opportunities",cookieA,"POST",{title:query,previewId:preview.json.previewId});
+    assert.equal(foreign.status,201,foreign.text);
+    assert.equal(saved.status,201,saved.text);
+    try {
+      const foreignStudy = await req("/api/sourcing/opportunities/" + foreign.json.opportunity.id,cookieB);
+      const ownStudy = await req("/api/sourcing/opportunities/" + saved.json.opportunity.id,cookieA);
+      assert.equal(foreignStudy.json.opportunity.searchSnapshot,null);
+      assert.equal(ownStudy.json.opportunity.searchSnapshot.status,"DESLIGADO");
+    } finally {
+      await db.query('DELETE FROM "SourcingOpportunity" WHERE id=ANY($1::text[])',[ [foreign.json.opportunity.id,saved.json.opportunity.id] ]);
+    }
+  });
   await check(
     "sourcing journey: product, supplier, CNPJ, quote, viability and isolation",
     async () => {
@@ -1153,6 +1236,7 @@ try {
       const r = await req("/api/decisions?days=30", cookieA);
       assert.equal(r.status, 200, r.text);
       assert.equal(r.json.decisions.length, 1);
+      assert.equal(r.json.reportComplete, true);
       assert.equal(r.json.decisions[0].action, "RESTOCK");
       assert.ok(r.json.decisions[0].suggestedReorder > 0);
     },
@@ -1228,7 +1312,7 @@ try {
       );
       const responses = await Promise.all(
         Array.from({ length: 4 }, () =>
-          req("/api/extension/auth/session", "", "GET", undefined, {
+          req("/api/extension/item?id=MLB999000001", "", "GET", undefined, {
             authorization: "Bearer " + access.access_token,
           }),
         ),
@@ -1370,6 +1454,39 @@ try {
       assert.equal(r.json.items[0].estimate.visitsPerDay.value, null);
     },
   );
+  await check("a Chrome search capture is visible in Opportunities even when ML OAuth is unavailable", async () => {
+    const expired = new Date(Date.now() - 60000);
+    const old = (await db.query('SELECT "tokenExpiresAt", "accessTokenEncrypted", "refreshTokenEncrypted" FROM "MercadoLivreAccount" WHERE id=$1', [accounts[0]])).rows[0];
+    await db.query('UPDATE "MercadoLivreAccount" SET "tokenExpiresAt"=$2, "refreshTokenEncrypted"=$3 WHERE id=$1', [accounts[0], expired, "fixture-not-decryptable"]);
+    try {
+      const session = await req("/api/extension/auth/session", "", "GET", undefined, extensionHeaders());
+      assert.equal(session.status, 200, session.text);
+      const capture = await req("/api/extension/observations", "", "POST", {
+        page:"search", query:"linha encerada loteqa", items:[
+          {id:"MLB2663269027", title:"Linha Encerada Torcida Bege 100g LoteQA", price:30.79, position:1},
+          {id:"MLB7412327376", title:"Fio Encerado Poliester 100g LoteQA", price:27.55, position:2},
+          {id:"MLB222333444", title:"Disco LP antigo", price:10, position:3},
+          {id:"MLB222333446", title:"Linha Encerada sem preço visível LoteQA", price:null, position:4},
+        ],
+      }, extensionHeaders());
+      assert.equal(capture.status,200,capture.text);
+      assert.equal(capture.json.captured,3);
+      assert.equal(capture.json.comparable,2, "disco irrelevante não entra no recibo da busca");
+      const path = "/api/market/items?scope=all&q=" + encodeURIComponent("linha encerada loteqa");
+      const r = await req(path, cookieA);
+      assert.equal(r.status,200,r.text);
+      assert.deepEqual(r.json.items.map(({id,price})=>[id,price]).sort(), [
+        ["MLB222333446",null],
+        ["MLB2663269027",30.79],
+        ["MLB7412327376",27.55],
+      ]);
+      const other = await req(path, cookieB);
+      assert.equal(other.status,200,other.text);
+      assert.ok(!other.json.items.some(row=>row.id==="MLB2663269027"));
+    } finally {
+      await db.query('UPDATE "MercadoLivreAccount" SET "tokenExpiresAt"=$2, "accessTokenEncrypted"=$3, "refreshTokenEncrypted"=$4 WHERE id=$1', [accounts[0], old.tokenExpiresAt, old.accessTokenEncrypted, old.refreshTokenEncrypted]);
+    }
+  });
   await check(
     "page monitoring saves without private API access and stays isolated",
     async () => {

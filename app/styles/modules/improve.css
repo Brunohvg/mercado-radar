@@ -66,3 +66,35 @@
 .voice-fix { margin: 0; color: var(--ink-900); font-weight: 550; }
 .voice-examples { margin: 0; padding-left: 16px; color: var(--ink-500); font-size: 13px; display: grid; gap: 2px; }
 
+
+/* Comparable text is read-only until the seller intentionally copies it into the editor. */
+.improve-page, .improve-page .improve-grid, .improve-page .clean-panel { min-width: 0; }
+.improve-page .improve-picker select { max-width: 100%; min-width: 0; }
+.improve-page .improve-summary-main > strong { white-space: normal; overflow-wrap: anywhere; }
+.improve-page .improve-ai > header h2, .improve-page .improve-field-head h3 { margin: 0; font-size: var(--fs-16, 16px); }
+.improve-page .improve-ai > header h2 { font-size: 19px; }
+.improve-page .improve-field { gap: 10px; padding: 16px 0; }
+.improve-page .improve-field-head { gap: 8px; }
+.improve-page .improve-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.improve-page .improve-read { display: grid; align-content: start; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2, #f6f8fb); min-width: 0; }
+.improve-page .improve-proposal { background: var(--brand-tint, #e8efff); }
+.improve-page .improve-read > strong, .improve-page .improve-editor > span { font-size: var(--fs-13, 13px); }
+.improve-page .improve-read p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-13, 13px); }
+.improve-page .improve-read details p { margin-top: 8px; }
+.improve-page .improve-read > button, .improve-page .improve-refresh, .improve-page .improve-state button { justify-self: start; }
+.improve-page .improve-editor, .improve-page .improve-state { display: grid; gap: 8px; }
+.improve-page .improve-field:has(input[readonly], textarea[readonly]) .improve-editor { padding: 10px; border: 1px solid var(--brand, #1263ff); border-radius: 10px; }
+.improve-page .improve-state p { margin: 0; overflow-wrap: anywhere; }
+.improve-page .improve-facts { margin: 12px 0; }
+.improve-page .improve-facts dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 8px; margin: 8px 0; }
+.improve-page .improve-facts dl > div { min-width: 0; padding: 8px; background: var(--surface-2, #f6f8fb); border-radius: 8px; }
+.improve-page .improve-facts dt { font-size: var(--fs-12, 12px); color: var(--ink-500); }
+.improve-page .improve-facts dd { margin: 0; overflow-wrap: anywhere; }
+.improve-page .improve-read summary, .improve-page .improve-facts summary { cursor: pointer; }
+.improve-page .improve-attr-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
+
+@media (max-width: 600px) {
+  .improve-page .improve-compare { grid-template-columns: 1fr; }
+  .improve-page .improve-summary .improve-score-wrap { grid-column: 1 / -1; justify-items: start; }
+  .improve-page .improve-summary img, .improve-page .improve-summary .clean-product-thumb { width: 48px; height: 48px; }
+}

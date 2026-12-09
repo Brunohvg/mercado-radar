@@ -98,7 +98,10 @@ try {
             if (message.path === "/api/extension/watchlist")
               return ok({ note: "Salvo. Atualiza por novas leituras." });
             if (message.path === "/api/extension/observations") {
+              if (message.body.page === "search" && qa.captureFails)
+                return {ok:false,status:503};
               const result = {
+                captured: message.body.items.filter(item => Number(item.price) > 0).length,
                 items: message.body.items.map((item) => {
                   const rate = Object.hasOwn(qa.rates || {}, item.id)
                     ? qa.rates[item.id]
@@ -128,7 +131,7 @@ try {
                 await new Promise((resolve) => {
                   qa.releaseObservations = resolve;
                 });
-              return ok(result);
+              return {...ok(result),origin:"https://radar.optarys.com.br"};
             }
             if (message.path.startsWith("/api/extension/item?"))
               return ok({
@@ -787,6 +790,31 @@ try {
       assert.equal(await calls(), 2);
     },
   );
+  await check("search confirms saved prices and can retry an upload of the same cards", async () => {
+    const bar = searchPage.locator('[data-radar-owned="search"]');
+    await bar.getByText(/ofertas com preço enviadas ao Radar/).waitFor();
+    const link = bar.getByRole("link", {name:/Ver no Radar/});
+    const url = new URL(await link.getAttribute("href"));
+    assert.equal(url.origin, "https://radar.optarys.com.br");
+    assert.equal(url.pathname, "/oportunidades");
+    const query = await searchPage.locator("input[name=as_word], #cb1-edit").first().inputValue();
+    assert.equal(url.searchParams.get("q"), query);
+    await searchPage.evaluate(() => {
+      window.__hostQa.captureFails = true;
+      const price = document.querySelector(".poly-price__current .andes-money-amount__fraction");
+      price.textContent = String(Number(price.textContent) + 1);
+    });
+    await bar.getByText(/Não consegui enviar as ofertas/).waitFor();
+    assert.equal(await link.count(), 0);
+    await searchPage.evaluate(() => { window.__hostQa.captureFails = false; });
+    await bar.getByRole("button", {name:"Enviar ofertas ao Radar",exact:true}).click();
+    await bar.getByText(/ofertas com preço enviadas ao Radar/).waitFor();
+    // Restore the native price for the remaining comparison tests.
+    await searchPage.evaluate(() => {
+      const price = document.querySelector(".poly-price__current .andes-money-amount__fraction");
+      price.textContent = String(Number(price.textContent) - 1);
+    });
+  });
   await check(
     "reviewed selection computes only its sample and opens comparison with those IDs",
     async () => {
@@ -1077,6 +1105,7 @@ try {
                 ? {
                     id: "MLB999000001",
                     isOwn: true,
+                    price: 100,
                     listingTypeId: "gold_special",
                     logisticType: "drop_off",
                     categoryId: "MLB1234",
@@ -1288,6 +1317,22 @@ try {
     },
   );
   await check(
+    "first use explains the price and offers a single keyboard-accessible next step",
+    async () => {
+      const starter = page.locator("#startProduct");
+      await starter.waitFor();
+      assert.match(await starter.locator("#startPrice").innerText(), /R\$/);
+      assert.equal(await starter.getByRole("button").count(), 1);
+      const start = starter.getByRole("button", { name: /Simular meu lucro/ });
+      await start.focus();
+      await start.press("Enter");
+      assert.equal(await page.locator('[data-tab="calculator"]').getAttribute("aria-current"), "page");
+      assert.equal(await page.locator("#supplierPrice").evaluate(input => input === document.activeElement), true);
+      assert.equal(await page.locator("#startHere").isVisible(), false);
+      await page.locator('[data-tab="summary"]').click();
+    },
+  );
+  await check(
     "without a sales period the panel shows a labelled visits × conversion range with its formula",
     async () => {
       const show = (visitSales, id) =>
@@ -1417,6 +1462,24 @@ try {
       await page.locator("#editSalePrice").click();
       await page.locator("#salePrice").fill("18,00");
       assert.equal(await page.locator("#calcResult").isVisible(), false);
+    },
+  );
+  await check(
+    "same-product observation updates preserve manual calculator inputs",
+    async () => {
+      await page.evaluate(() => {
+        const obs = { ...__qa.obs, price: 25.5, soldLabel: "+999 vendidos" };
+        __qa.activate({ ...__qa.context, items: [obs], updatedAt: new Date().toISOString() });
+      });
+      await page.locator("#pageFacts").filter({ hasText: "+999 vendidos" }).waitFor({ state: "attached" });
+      assert.equal(await page.locator("#supplierPrice").inputValue(), "10,90");
+      assert.equal(await page.locator("#shippingCost").inputValue(), "0");
+      assert.equal(await page.locator("#salePrice").inputValue(), "18,00");
+      assert.equal(await page.locator("#manualFees").isChecked(), true);
+      await page.evaluate(() => {
+        __qa.activate({ ...__qa.context, items: [__qa.obs], updatedAt: new Date().toISOString() });
+      });
+      await page.locator("#pageFacts").filter({ hasNotText: "+999 vendidos" }).waitFor({ state: "attached" });
     },
   );
   await check(
@@ -1743,6 +1806,12 @@ try {
         .locator("#productTitle")
         .filter({ hasText: "Abra um anúncio" })
         .waitFor();
+      const start = page.locator("#startEmpty");
+      assert.equal(await start.isVisible(), true);
+      assert.match(await start.getByRole("link").getAttribute("href"), /mercadolivre\.com\.br/);
+      await start.locator("summary").click();
+      await start.getByText(/Exemplo fictício/).waitFor();
+      if (artifacts) await page.screenshot({ path: artifacts + "/extension-first-use.png", fullPage: true });
       assert.equal(await page.locator("#candidates .candidate").count(), 0);
       assert.equal(await page.locator("#calculatorForm").isVisible(), false);
     },
@@ -1810,7 +1879,7 @@ try {
         __qa.autoItem = true;
         __qa.context = {
           page: "product",
-          items: [{ ...__qa.obs, price: 100 }],
+          items: [{ ...__qa.obs, price: 99.5 }],
           tabId: 1,
           updatedAt: new Date().toISOString(),
         };
@@ -1821,14 +1890,21 @@ try {
       );
       await page.locator('[data-tab="calculator"]').click();
       await page.locator("#profit").filter({ hasText: "31,15" }).waitFor();
+      assert.match(await page.locator("#calcPriceSource").innerText(), /seu anúncio/);
       assert.equal(await page.locator("#supplierPrice").inputValue(), "40");
       assert.match(await page.locator("#priceFloorValue").innerText(), /82,02/);
       assert.equal(
         await page.locator("#calculatorForm input:visible").count(),
-        1,
+        0,
+        "a loja já preencheu os custos conhecidos",
       );
+      assert.equal(await page.locator("#calcPartialPayout").isVisible(), false);
       const feeFacts = page.locator("#calcAutoFacts .calc-fact");
-      assert.equal(await feeFacts.count(), 3);
+      assert.equal(await feeFacts.count(), 4);
+      assert.match(await feeFacts.nth(3).innerText(), /Custo cadastrado neste anúncio/);
+      await page.locator("#editCostInputs").click();
+      assert.equal(await page.locator("#supplierPrice").isVisible(), true);
+      await page.locator("#editCostInputs").click();
       assert.match(await feeFacts.nth(0).innerText(), /Clássico/);
       assert.match(await feeFacts.nth(1).innerText(), /6,85/);
       assert.match(await feeFacts.nth(1).innerText(), /50% de desconto aplicado/);

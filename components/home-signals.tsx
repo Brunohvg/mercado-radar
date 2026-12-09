@@ -2,11 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { AccountHealth } from "@/components/account-health";
+import { formatReputationPercent } from "@/lib/account-health";
 
 type Tile = { key: string; label: string; value: string; sub: string; tone: "good" | "warn" | "risk" | "muted"; href?: string };
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const get = (url: string) => fetch(url, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const unavailable = (key: string, label: string, href?: string): Tile => ({
+  key, label, value: "Não conferido", sub: "Dados indisponíveis nesta consulta", tone: "muted", href,
+});
 const LEVEL: Record<number, string> = { 1: "Vermelha", 2: "Laranja", 3: "Amarela", 4: "Verde-claro", 5: "Verde" };
 
 /** Faixa de sinais da loja: reputação, MEI, dinheiro parado e devoluções. Cada um leva à tela certa. */
@@ -19,17 +23,26 @@ export function HomeSignals() {
     const set = (t: Tile) => alive && setTiles((s) => ({ ...s, [t.key]: t }));
     void get("/api/ml/account-health").then((b) => {
       const h = b?.health;
-      if (!h) return set({ key: "rep", label: "Reputação", value: "—", sub: "não consegui ler agora", tone: "muted" });
+      if (!h) return set(unavailable("rep", "Reputação"));
+      const positive = h.ratings?.positivePercent;
+      const rates = new Map<string, number | null>(
+        Array.isArray(h.metrics) ? h.metrics.map((m: { key: string; ratePercent: number | null }) => [m.key, m.ratePercent]) : [],
+      );
+      const noIssues = ["claims", "cancellations", "delayed"].every((key) => rates.get(key) === 0);
+      const neutralOnly = positive === 0 && h.ratings?.neutralPercent === 100 && h.ratings?.negativePercent === 0;
       set({
         key: "rep",
         label: "Reputação",
-        value: h.level ? LEVEL[h.level] : "Sem cor ainda",
-        sub: h.weakest && h.tone !== "good" ? h.weakest.message : h.medal ? String(h.medal) : "tudo dentro do limite",
+        value: typeof h.levelLabel === "string" ? h.levelLabel : LEVEL[h.level] ?? "Não informada",
+        sub: noIssues ? "0% em reclamações, cancelamentos e atrasos"
+          : !neutralOnly && typeof positive === "number" && Number.isFinite(positive) && positive >= 0 && positive <= 100
+            ? `${formatReputationPercent(positive)} de avaliações positivas`
+            : h.level == null && h.levelLabel !== "Sem cor ainda" ? "Sem dado oficial nesta consulta" : "Cor informada pelo Mercado Livre",
         tone: h.tone ?? "muted",
       });
     });
     void get("/api/ml/mei").then((b) => {
-      if (!b || typeof b.usedPercent !== "number") return;
+      if (!b || typeof b.usedPercent !== "number") return set(unavailable("mei", "Teto do MEI", "/vendas#mei-title"));
       set({
         key: "mei",
         label: "Teto do MEI",
@@ -40,7 +53,7 @@ export function HomeSignals() {
       });
     });
     void get("/api/ml/stock-money").then((b) => {
-      if (!b?.capital) return;
+      if (!Number.isFinite(b?.capital?.stuck) || !Array.isArray(b?.rows)) return set(unavailable("stock", "Dinheiro parado", "/estoque"));
       const stuck = b.capital.stuck as number;
       const n = (b.rows as Array<{ flag: string | null }>).filter((r) => r.flag === "PARADO").length;
       set({
@@ -53,7 +66,7 @@ export function HomeSignals() {
       });
     });
     void get("/api/ml/returns-impact?days=90").then((b) => {
-      if (!b || !Array.isArray(b.products)) return;
+      if (!b || !Array.isArray(b.products)) return set(unavailable("ret", "Devoluções", "/vendas#returns-title"));
       const list = b.products as Array<{ causes?: Record<string, number> }>;
       const sum = (k: string) => list.reduce((s, p) => s + (p.causes?.[k] ?? 0), 0);
       const seller = sum("seller");

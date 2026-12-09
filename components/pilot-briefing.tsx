@@ -3,29 +3,20 @@
 import { useEffect, useState } from "react";
 import { parseNumber } from "@/components/sourcing/format";
 import type { PilotAction } from "@/lib/pilot/briefing";
+import { canSayNoPriorities, homePriorities } from "@/lib/home-priorities";
 
 type Briefing = {
   generatedAt: string;
   actions: PilotAction[];
   totalStake: number;
+  historyComplete?: boolean;
   assumptions: string[];
   error?: string;
 };
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
-const KIND: Record<PilotAction["kind"], { label: string; tone: string }> = {
-  LOSS: { label: "Prejuízo", tone: "risk" },
-  RESTOCK: { label: "Reposição", tone: "info" },
-  BELOW_FLOOR: { label: "Margem baixa", tone: "warn" },
-  ADD_COST: { label: "Custo faltando", tone: "warn" },
-  QUESTION: { label: "Pergunta", tone: "info" },
-  IDLE_STOCK: { label: "Estoque parado", tone: "muted" },
-  BUYBOX: { label: "Destaque do catálogo", tone: "warn" },
-  SALES_DROP: { label: "Vendas caindo", tone: "risk" },
-};
-
-export function PilotBriefing() {
+export function PilotBriefing({ historyComplete = true }: { historyComplete?: boolean }) {
   const [data, setData] = useState<Briefing | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -39,7 +30,7 @@ export function PilotBriefing() {
       .then(async (r) => {
         if (r.status === 409) { if (active) setDisconnected(true); return null; }
         const body = (await r.json().catch(() => ({}))) as Briefing;
-        if (!r.ok || !Array.isArray(body.actions)) throw new Error(body.error || "Não foi possível montar o briefing.");
+        if (!r.ok || !Array.isArray(body.actions)) throw new Error("Não foi possível carregar as prioridades.");
         // O aviso de imposto já aparece no topo do Início; não repete aqui.
         return { ...body, assumptions: Array.isArray(body.assumptions) ? body.assumptions.filter((a: string) => !a.startsWith("Imposto")) : [] };
       })
@@ -48,7 +39,13 @@ export function PilotBriefing() {
     return () => { active = false; };
   }, [attempt]);
 
-  if (disconnected) return null;
+  if (disconnected) return (
+    <section className="clean-panel pilot" aria-labelledby="pilot-title">
+      <h2 id="pilot-title">Confira sua conexão</h2>
+      <p className="pilot-sub">O Radar não conseguiu consultar sua conta do Mercado Livre.</p>
+      <a className="vr-btn vr-btn--small" href="/integracoes">Ver conexão</a>
+    </section>
+  );
   if (error) return (
     <section className="clean-panel pilot" aria-label="Prioridades">
       <h2>Não foi possível carregar as prioridades</h2>
@@ -63,69 +60,68 @@ export function PilotBriefing() {
       </section>
     );
 
-  const visible = showAll ? data.actions : data.actions.slice(0, 3);
+  const complete = historyComplete && data.historyComplete === true;
+  const priorities = homePriorities(data.actions, complete);
+  const featured = priorities.filter(priority => !priority.repeated).slice(0, 3);
+  const more = priorities.length - featured.length;
+  const visible = showAll ? priorities : featured;
+  const trustworthyEmpty = canSayNoPriorities({
+    dashboardHistoryComplete: historyComplete,
+    briefingHistoryComplete: data.historyComplete,
+    omitted: data.actions.length - priorities.length,
+    assumptions: data.assumptions,
+  });
   return (
     <section className="clean-panel pilot" aria-labelledby="pilot-title">
       <header className="pilot-head">
         <div>
-          <p className="vr-eyebrow">O que fazer hoje</p>
-          <h2 id="pilot-title">
-            {data.actions.length
-              ? `${data.actions.length} ${data.actions.length === 1 ? "coisa vale" : "coisas valem"} a sua atenção`
-              : "Nada urgente hoje"}
-          </h2>
-          {!!data.actions.length && <p className="pilot-sub">Em ordem do dinheiro em jogo. Cada ação mostra o motivo.</p>}
-
+          <p className="vr-eyebrow">PRÓXIMAS AÇÕES</p>
+          <h2 id="pilot-title">O que merece atenção</h2>
+          <p className="pilot-sub">
+            {priorities.length ? "Veja o motivo e o próximo passo para cada anúncio."
+              : trustworthyEmpty ? "Nenhuma pendência encontrada nos dados conferidos."
+              : "Ainda não há uma prioridade confirmada. Parte dos dados pode estar faltando."}
+          </p>
         </div>
       </header>
-
-      {!!data.actions.length && (
-        <ol className="pilot-list">
-          {visible.map((action) => (
-            <li key={action.id} className={`pilot-item pilot-item--${KIND[action.kind].tone}`}>
+      {!complete && priorities.length > 0 && <p className="home-note">Histórico incompleto. As sugestões de reposição ficam ocultas até a conferência.</p>}
+      {!!visible.length && (
+        <ol className="pilot-list" id="home-priority-list">
+          {visible.map(({ action, title, reason, label, tone, href, inline, plainDetail }) => (
+            <li key={action.id} className={`pilot-item pilot-item--${tone}`}>
               <div className="pilot-item-main">
-                <span className={`pilot-kind pilot-kind--${KIND[action.kind].tone}`}>{KIND[action.kind].label}</span>
-                <strong className="pilot-product" title={action.title}>{action.title}</strong>
-                <p className="pilot-headline">{action.headline}</p>
-                <details className="pilot-formula"><summary>Por que agir?</summary>
-                  <p>{action.detail}</p>{action.formula && <p>{action.formula}</p>}
-                </details>
-                {done[action.id] ? (
-                  <p className="pilot-done" role="status">{done[action.id]}</p>
-                ) : action.execute ? (
-                  <PilotExecute
-                    action={action}
-                    onDone={(message) => setDone((d) => ({ ...d, [action.id]: message }))}
-                  />
-                ) : null}
+                <strong className="pilot-headline">{title}</strong>
+                <p className="pilot-product" title={action.title}>{action.title}</p>
+                <p className="pilot-plain-reason">{reason}</p>
+                {plainDetail && (
+                  <details className="pilot-formula"><summary>Ver detalhe</summary><p>{action.detail}</p></details>
+                )}
+                {done[action.id] && <p className="pilot-done" role="status">{done[action.id]}</p>}
               </div>
               <div className="pilot-item-side">
-                <span className="pilot-stake">{action.stakeLabel}</span>
-                {!action.execute && <a
-                  className="vr-btn vr-btn--small"
-                  href={action.cta.href}
-                  {...(action.cta.href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}
-                >
-                  {action.cta.label}
-                </a>}
+                {!done[action.id] && (inline ? (
+                  <details className="pilot-inline-action">
+                    <summary>{label}</summary>
+                    <PilotExecute action={action} onDone={(message) => setDone((d) => ({ ...d, [action.id]: message }))} />
+                  </details>
+                ) : (
+                  <a className="vr-btn vr-btn--small" href={href} {...(/^https?:/.test(href) ? { target: "_blank", rel: "noreferrer" } : {})}>{label}</a>
+                ))}
               </div>
             </li>
           ))}
         </ol>
       )}
-
-      {data.actions.length > 3 && (
-        <button type="button" className="secondary pilot-more" onClick={() => setShowAll((v) => !v)}>
-          {showAll ? "Mostrar as 3 principais" : `Ver todas as ${data.actions.length} ações`}
+      {more > 0 && (
+        <button type="button" className="secondary pilot-more" aria-expanded={showAll} aria-controls="home-priority-list" onClick={() => setShowAll((v) => !v)}>
+          {showAll ? "Mostrar só as principais" : `Ver mais ${more} ${more === 1 ? "ação" : "ações"}`}
         </button>
       )}
-
       {!!data.assumptions.length && (
-        <ul className="pilot-notes">
-          {data.assumptions.map((text) => <li key={text}>{text}</li>)}
-        </ul>
+        <details className="pilot-formula pilot-coverage"><summary>O que o Radar conseguiu conferir</summary>
+          <ul className="pilot-notes">{data.assumptions.map((item, i) => <li key={i}>{item}</li>)}</ul>
+        </details>
       )}
-
     </section>
   );
 }
@@ -142,13 +138,12 @@ async function post<T>(url: string, body: unknown): Promise<T> {
 }
 
 function PilotExecute({ action, onDone }: { action: PilotAction; onDone: (message: string) => void }) {
-  const exec = action.execute!;
-  const [open, setOpen] = useState(false);
+  const exec = action.execute;
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [text, setText] = useState("");
-  const [price, setPrice] = useState(exec.type === "PRICE" ? exec.suggested.toFixed(2).replace(".", ",") : "");
+  if (!exec || exec.type === "PRICE") return null;
 
   if (exec.type === "COST") {
     const value = parseNumber(text) ?? NaN;
@@ -161,23 +156,17 @@ function PilotExecute({ action, onDone }: { action: PilotAction; onDone: (messag
           body: JSON.stringify({ mlItemId: action.mlItemId, supplierPrice: value }),
         });
         const body = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(body.error ?? "Não salvou.");
-        onDone(`Custo de ${money.format(value)} salvo. O lucro deste produto já entra nas contas.`);
-      } catch (e) { setError(e instanceof Error ? e.message : "Não salvou."); }
+        if (!r.ok) throw new Error(body.error ?? "Não foi possível salvar.");
+        onDone(`Custo de ${money.format(value)} salvo.`);
+      } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível salvar."); }
       finally { setBusy(false); }
     };
     return (
       <div className="pilot-exec pilot-exec--inline">
         <div className="pilot-exec-row">
-          <input
-            aria-label={`Custo por unidade de ${action.title}`}
-            inputMode="decimal"
-            placeholder="R$ por un."
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
+          <input aria-label={`Custo por unidade de ${action.title}`} inputMode="decimal" placeholder="R$ por unidade" value={text} onChange={(e) => setText(e.target.value)} />
           <button type="button" className="vr-btn vr-btn--small" disabled={busy || !(value > 0)} onClick={() => void save()}>
-            {busy ? "Salvando..." : "Salvar custo"}
+            {busy ? "Salvando…" : "Salvar custo"}
           </button>
         </div>
         {error && <p className="pilot-exec-error" role="alert">{error}</p>}
@@ -185,106 +174,40 @@ function PilotExecute({ action, onDone }: { action: PilotAction; onDone: (messag
     );
   }
 
-  if (!open)
-    return (
-      <button type="button" className="vr-btn vr-btn--small pilot-exec-open" onClick={() => setOpen(true)}>
-        {exec.type === "ANSWER" ? "Responder aqui" : `Ajustar preço para ${money.format(exec.suggested)}`}
-      </button>
-    );
-
+  const question = exec;
   async function draft() {
-    if (exec.type !== "ANSWER") return;
     setBusy(true); setError("");
     try {
-      const r = await post<{ draft: string; problems: string[] }>(`/api/pilot/questions/${exec.questionId}/draft`, {});
+      const r = await post<{ draft: string; problems: string[] }>(`/api/pilot/questions/${question.questionId}/draft`, {});
       setText(r.draft);
+      setConfirming(false);
       if (r.problems.length) setError(r.problems.join(" "));
-    } catch (e) { setError(e instanceof Error ? e.message : "Falha no rascunho."); }
+    } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível preparar o texto."); }
     finally { setBusy(false); }
   }
 
   async function apply() {
     setBusy(true); setError("");
     try {
-      if (exec.type === "ANSWER") {
-        await post(`/api/pilot/questions/${exec.questionId}/answer`, { text, confirm: true });
-        onDone("Resposta publicada no Mercado Livre.");
-      } else if (exec.type === "PRICE") {
-        const value = parseNumber(price) ?? NaN;
-        const r = await post<{ before: number; after: number }>("/api/pilot/price", {
-          mlItemId: action.mlItemId, price: value, expectedCurrent: exec.current, confirm: true,
-        });
-        onDone(`Preço alterado de ${money.format(r.before)} para ${money.format(r.after)} no Mercado Livre.`);
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Não foi possível concluir.");
-      setConfirming(false);
-    } finally { setBusy(false); }
+      await post(`/api/pilot/questions/${question.questionId}/answer`, { text, confirm: true });
+      onDone("Resposta publicada no Mercado Livre.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível responder."); }
+    finally { setBusy(false); }
   }
 
-  const priceValue = parseNumber(price) ?? NaN;
   return (
     <div className="pilot-exec">
-      {exec.type === "ANSWER" ? (
-        <>
-          <label className="pilot-exec-label" htmlFor={`answer-${exec.questionId}`}>Sua resposta</label>
-          <textarea
-            id={`answer-${exec.questionId}`}
-            rows={3}
-            maxLength={2000}
-            value={text}
-            onChange={(e) => { setText(e.target.value); setConfirming(false); }}
-            placeholder="Escreva ou gere um rascunho com a IA"
-          />
-          <div className="pilot-exec-row">
-            <button type="button" className="vr-btn vr-btn--ghost vr-btn--small" disabled={busy} onClick={() => void draft()}>
-              {busy && !confirming ? "Gerando..." : "Rascunho com IA"}
-            </button>
-            {!confirming ? (
-              <button type="button" className="vr-btn vr-btn--small" disabled={busy || text.trim().length < 2} onClick={() => setConfirming(true)}>
-                Enviar resposta
-              </button>
-            ) : (
-              <>
-                <span className="pilot-exec-warn">Vai publicar no Mercado Livre. Confirma?</span>
-                <button type="button" className="vr-btn vr-btn--small" disabled={busy} onClick={() => void apply()}>
-                  {busy ? "Publicando..." : "Sim, publicar"}
-                </button>
-                <button type="button" className="vr-btn vr-btn--ghost vr-btn--small" disabled={busy} onClick={() => setConfirming(false)}>Voltar</button>
-              </>
-            )}
-          </div>
-        </>
-      ) : (
-        <>
-          <label className="pilot-exec-label" htmlFor={`price-${action.mlItemId}`}>
-            Novo preço (atual {money.format(exec.current)}, piso {money.format(exec.suggested)})
-          </label>
-          <div className="pilot-exec-row">
-            <input
-              id={`price-${action.mlItemId}`}
-              inputMode="decimal"
-              value={price}
-              onChange={(e) => { setPrice(e.target.value); setConfirming(false); }}
-            />
-            {!confirming ? (
-              <button type="button" className="vr-btn vr-btn--small" disabled={busy || !(priceValue > 0)} onClick={() => setConfirming(true)}>
-                Aplicar
-              </button>
-            ) : (
-              <>
-                <span className="pilot-exec-warn">
-                  Mudar de {money.format(exec.current)} para {money.format(priceValue)} no Mercado Livre?
-                </span>
-                <button type="button" className="vr-btn vr-btn--small" disabled={busy} onClick={() => void apply()}>
-                  {busy ? "Aplicando..." : "Sim, mudar preço"}
-                </button>
-                <button type="button" className="vr-btn vr-btn--ghost vr-btn--small" disabled={busy} onClick={() => setConfirming(false)}>Voltar</button>
-              </>
-            )}
-          </div>
-        </>
-      )}
+      <label className="pilot-exec-label" htmlFor={`reply-${question.questionId}`}>Sua resposta</label>
+      <textarea id={`reply-${question.questionId}`} rows={3} value={text} maxLength={1000} onChange={(e) => { setText(e.target.value); setConfirming(false); }} />
+      <div className="pilot-exec-row">
+        <button type="button" className="secondary" disabled={busy} onClick={() => void draft()}>Sugerir resposta</button>
+        {!confirming && <button type="button" className="vr-btn vr-btn--small" disabled={busy || !text.trim()} onClick={() => setConfirming(true)}>Revisar envio</button>}
+      </div>
+      {confirming && <div className="pilot-exec-confirm">
+        <p>Enviar esta resposta ao comprador pelo Mercado Livre?</p>
+        <button type="button" className="secondary" disabled={busy} onClick={() => setConfirming(false)}>Voltar</button>
+        <button type="button" className="vr-btn vr-btn--small" disabled={busy || !text.trim()} onClick={() => void apply()}>Confirmar resposta</button>
+      </div>}
       {error && <p className="pilot-exec-error" role="alert">{error}</p>}
     </div>
   );

@@ -23,6 +23,7 @@ export async function runBrowserChecks({ base, cookie }) {
   const routes = [
     "/",
     "/onboarding",
+    "/pedidos",
     "/integracoes",
     "/configuracoes",
     "/mercado",
@@ -36,9 +37,11 @@ export async function runBrowserChecks({ base, cookie }) {
     "/vendas",
     "/publicidade",
     "/reposicao",
+    "/estoque",
     "/promocoes",
     "/melhorar-anuncio",
     "/assistente-anuncios",
+    "/assistente-anuncios/catalogo",
     "/fornecedores",
     "/onde-comprar",
     "/extensao",
@@ -47,17 +50,20 @@ export async function runBrowserChecks({ base, cookie }) {
   ];
   let checks = 0;
   try {
-    for (const width of [1366, 1024, 768, 360, 390]) {
+    for (const width of [1366, 1024, 768, 320, 360, 390]) {
       await page.setViewportSize({ width, height: 960 });
       for (const path of routes) {
         const response = await page.goto(base + path, {
           waitUntil: "domcontentloaded",
         });
         assert.equal(response.status(), 200, path);
-        await page.waitForLoadState("networkidle");
-        // Wait for a usable page heading before checking layout.
+        // Account data and polling can continue after the UI is ready. Wait
+        // for content/layout, not global network silence.
         await page.locator(".content h1, .content h2").first().waitFor();
+        if (path === "/") await page.getByRole("navigation", { name: "Atalhos de vendedor" }).waitFor();
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         assert.equal(await page.locator(".sidebar").count(), 1, path);
+        assert.equal(await page.getByRole("navigation", { name: "Acesso rápido no celular" }).isVisible(), width <= 720, `atalhos: ${path} em ${width}px`);
         assert.doesNotMatch(
           await page.locator("body").innerText(),
           /Application error:|Internal Server Error/,
@@ -78,10 +84,20 @@ export async function runBrowserChecks({ base, cookie }) {
         console.log(`PASS app-browser ${path} at ${width}`);
       }
     }
+    // The RESTOCK fixture above has confirmed seller-scoped sales history.
+    // Test the Ads incomplete-history CTA with an explicit independent scenario.
+    const adsRecommendation = "**/api/ml/ads/recommendations";
+    await page.route(adsRecommendation, (route) => route.fulfill({ json: { items: [{
+      id: "MLB999000001", title: "Anúncio de teste", action: "Aguardar dados",
+      reason: "Sincronize os pedidos dos últimos 30 dias para avaliar", daily: 0,
+    }] } }));
     await page.goto(base + "/publicidade");
+    await page.getByRole("heading", { name: "Como os anúncios evoluíram" }).waitFor();
+    await page.getByRole("button", { name: /O que fazer/ }).click();
     await page.getByRole("button", {name:"Sincronizar 30 dias e avaliar"}).waitFor();
+    await page.unroute(adsRecommendation);
     assert.equal(await page.locator(".ads-review-budget:visible").count(), 0);
-    await page.getByText("Como o Radar decide?").waitFor();
+    await page.getByRole("heading", { name: "O que revisar nos anúncios" }).waitFor();
     checks++;
     await page.goto(base + "/analisar");
     await page.getByRole("button", {name:/Produto novo ou kit/}).click();
@@ -93,7 +109,19 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.getByRole("button", {name:"Calcular",exact:true}).click();
     assert.equal((await calculatorRequest).postDataJSON().supplierPrice,3.96);
     checks++;
+    const dock = page.getByRole("navigation", { name: "Acesso rápido no celular" });
+    await dock.getByRole("link", { name: "Anúncios" }).click();
+    await page.waitForURL("**/anuncios");
+    await dock.locator('a[href="/anuncios"][aria-current="page"]').waitFor();
     const menuButton = page.getByRole("button", { name: "Abrir menu" });
+    await menuButton.click();
+    const drawer = page.getByRole("dialog", { name: "Menu do Radar" });
+    const close = drawer.getByRole("button", { name: "Fechar menu" });
+    await close.waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Fechar menu");
+    await page.keyboard.press("Escape");
+    await drawer.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Abrir menu");
     await menuButton.click();
     await page.getByRole("navigation", { name: "Navegação principal" }).getByRole("link", { name: "Reposição" }).click();
     await page.waitForURL("**/reposicao");
@@ -117,7 +145,8 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.getByRole("heading", { name: "Não foi possível carregar as prioridades" }).waitFor();
     offline = false;
     await page.getByRole("button", { name: "Tentar novamente" }).click();
-    await page.getByRole("heading", { name: "Nada urgente hoje" }).waitFor();
+    await page.getByRole("heading", { name: "O que merece atenção" }).waitFor();
+    await page.getByText(/Ainda não há uma prioridade confirmada/).waitFor();
     await page.unroute("**/api/pilot/briefing");
     checks++;
     await page.goto(base + "/reposicao");
@@ -125,10 +154,12 @@ export async function runBrowserChecks({ base, cookie }) {
     await criteria.click();
     await page.getByRole("link", { name: "Ajustar prazos" }).waitFor();
     const order = page.locator("details.po-card").first();
-    await order.locator("summary").first().click();
+    // Com poucos pedidos o card já abre sozinho; só clica se estiver fechado.
+    await order.waitFor();
+    if (!(await order.evaluate((el) => el.open))) await order.locator("summary").first().click();
     const quantity = order.getByRole("textbox", { name: /^Quantidade de/ }).first();
     await quantity.waitFor();
-    await order.getByText("Vincule um fornecedor ao produto", { exact: false }).first().waitFor();
+    await order.getByText("Atualize os anúncios para confirmar estoque e preço", { exact: false }).first().waitFor();
     assert.equal(await order.getByRole("button", { name: "Copiar mensagem" }).isDisabled(), true);
     assert.match(await order.getByRole("link", { name: "Vincular fornecedor" }).getAttribute("href"), /^\/produtos\?item=.+/);
     const originalQuantity = await quantity.inputValue();
@@ -148,7 +179,7 @@ export async function runBrowserChecks({ base, cookie }) {
       route.fulfill({ status: 503, json: { error: "Análise temporariamente indisponível" } }));
     const createListing = page.getByRole("link", { name: "Criar anúncio", exact: true }).filter({ visible: true }).last();
     assert.equal(await createListing.getAttribute("href"), "/assistente-anuncios");
-    await page.getByRole("button", { name: "Editar", exact: true }).first().click();
+    await page.getByRole("button", { name: /^Editar / }).first().click();
     const editor = page.getByRole("region", { name: "Editar anúncio" });
     const stock = editor.getByLabel("Estoque", { exact: true });
     await stock.fill("");
@@ -178,7 +209,7 @@ export async function runBrowserChecks({ base, cookie }) {
     for (const width of [390, 1366]) {
       await page.setViewportSize({ width, height: 960 });
       await page.getByLabel("Nome do produto", { exact: true }).waitFor();
-      await page.getByRole("button", { name: "Publicar no Mercado Livre", exact: true }).waitFor();
+      await page.getByRole("button", { name: "Preparar publicação", exact: true }).waitFor();
       assert.equal(await page.getByText("Custos e frete", { exact: true }).count(), 0);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       if (artifacts) await page.screenshot({ path: artifacts + "/criar-anuncio-" + width + ".png", fullPage: true });
@@ -186,6 +217,11 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.getByLabel("Nome do produto", { exact: true }).fill("Ilhós grafite teste");
     await page.getByRole("button", { name: "Salvar rascunho", exact: true }).click();
     await page.getByText(/Rascunho salvo com sucesso/).waitFor();
+    const savedCatalogHref = new URL(await page.getByRole("link", { name: /Encontrar produto no catálogo/ }).getAttribute("href"), base);
+    assert.equal(savedCatalogHref.pathname, "/assistente-anuncios/catalogo");
+    assert.equal(savedCatalogHref.searchParams.get("modo"), "completo");
+    assert.match(savedCatalogHref.searchParams.get("rascunho") ?? "", /^c[a-z0-9]{20,30}$/);
+    assert.equal(savedCatalogHref.searchParams.get("produto"), "Ilhós grafite teste");
     await page.getByRole("button", { name: "Continuar para publicação" }).click();
     await page.getByRole("heading", { name: "Custos e frete" }).waitFor();
     assert.equal(await page.getByLabel("Nome ou EAN do produto").inputValue(), "Ilhós grafite teste");
@@ -230,15 +266,39 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.getByRole("heading", { name: "Encontre fornecedores para um produto" }).waitFor();
     const discovery = page.getByRole("link", {name:/Descobrir produtos para revender/});
     await discovery.click();
-    await page.getByRole("heading", {name:"Produtos nas categorias da sua loja"}).waitFor();
-    await page.getByRole("button", {name:"Estudar fornecedores"}).first().waitFor();
-    await page.goBack();
+    await page.waitForURL("**/oportunidades");
+    await page.getByRole("heading", {name:"O que vale testar na sua loja?"}).waitFor();
+    assert.equal(await page.getByRole("link", {name:"Comparar preços já observados",exact:true}).count(), 0);
+    const idea = page.locator(".store-idea").filter({hasText:"Teste um kit de ilhós com matriz"});
+    const buyComponent = idea.getByRole("link", {name:"Buscar a matriz separadamente"});
+    assert.match(await buyComponent.getAttribute("href"), /^\/onde-comprar\?q=matriz/);
+    await idea.getByText("Calcular teto de compra", {exact:true}).click();
+    await idea.getByLabel("Preço de venda do kit (R$)").fill("59,90");
+    await idea.getByLabel("Tarifa total do Mercado Livre (R$)").fill("12,50");
+    await idea.getByText(/Informe preço, tarifa e frete/).waitFor();
+    await idea.getByLabel("Frete pago por você (R$)").fill("7,00");
+    await idea.getByText(/de custo máximo para os produtos do kit/).waitFor();
+    await idea.getByText(/Simulação antes de publicidade/).waitFor();
+    await idea.getByLabel("Tarifa total do Mercado Livre (R$)").fill("59,00");
+    await idea.getByText(/Não sobra valor/).waitFor();
+    await page.goto(base + "/oportunidades?q=linha+encerada");
+    await page.waitForURL(url => url.pathname === "/mercado" && url.searchParams.get("q") === "linha encerada");
+    await page.getByRole("heading", {name:"Preços do mercado",exact:true}).waitFor();
+    const savedSearch = page.getByRole("searchbox", {name:"Buscar nos anúncios salvos"});
+    await savedSearch.waitFor();
+    await page.waitForFunction(() => document.querySelector(".market-search input")?.value === "linha encerada");
+    assert.equal(await page.getByRole("searchbox", {name:"Pesquisar oportunidade",exact:true}).count(), 0);
+    await page.goto(base + "/onde-comprar");
     const capitalTool = page.locator("#vr-capital-tool");
     assert.equal(await capitalTool.evaluate((element) => element.open), false);
     await page.getByLabel("Link do anúncio ou nome do produto").fill("Ilhós Baxmann Nº 54, 1000 unidades");
     await page.getByText("Orçamento e preço de venda (opcionais)").click();
     await page.getByLabel("Quanto pode investir?").fill("500");
     await page.getByRole("button", { name: "Buscar fornecedores", exact: true }).click();
+    await page.getByRole("heading", {name:/Resultados para .*Ilhós Baxmann/}).waitFor();
+    await page.getByText(/Nenhum estudo é criado só por pesquisar/).waitFor();
+    await page.getByText(/Busca automática desligada/).waitFor();
+    await page.getByRole("button", {name:"Salvar estudo e registrar cotações"}).click();
     await page.waitForURL(/\/onde-comprar\/[^/]+/);
     await page.getByRole("heading", { name: "Fornecedores para este produto" }).waitFor();
     const summary = page.getByRole("region", { name: "Resumo do estudo" });
@@ -320,7 +380,11 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.getByRole("tab", { name: "Comparar cotações" }).click();
     await page.getByRole("link", { name: "Criar rascunho com esta cotação" }).click();
     await page.getByText(/Referência de compra:.*18,00 por pacote entregue/).waitFor();
-    await page.getByRole("button", { name: "Publicar no Mercado Livre", exact: true }).click();
+    const quoteHref = new URL(page.url());
+    const quoteCatalogHref = new URL(await page.getByRole("link", { name: /Encontrar produto no catálogo/ }).getAttribute("href"), base);
+    assert.equal(quoteCatalogHref.searchParams.get("estudo"), quoteHref.searchParams.get("estudo"));
+    assert.equal(quoteCatalogHref.searchParams.get("cotacao"), quoteHref.searchParams.get("cotacao"));
+    await page.getByRole("button", { name: "Preparar publicação", exact: true }).click();
     assert.equal(await page.getByLabel("Custo de compra por unidade (R$)").inputValue(), "18");
     console.log("PASS app-browser budget, delivered package cost and explicit publication review");
     checks++;

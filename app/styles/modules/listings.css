@@ -853,8 +853,12 @@
   }
 
   .listings-page .listings-toolbar-actions select {
-    flex: 1 1 0;
+    flex: 1 1 calc(50% - var(--s-2));
     min-width: 0;
+  }
+
+  .listings-page .listings-toolbar-actions .listing-group-toggle {
+    flex: 1 1 100%;
   }
 
   .listings-page .listings-table th:first-child,

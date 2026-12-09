@@ -1,6 +1,7 @@
 import { getWorkspaceId } from "@/lib/workspace-auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { matchesOpportunitySearch, opportunityTitleHints } from "@/lib/opportunity-relevance";
 import { getCalibration, getMarketInsights } from "@/lib/market-intel";
 
 import { getWorkspaceSettings } from "@/lib/workspace-settings";
@@ -16,7 +17,10 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const q = (url.searchParams.get("q") ?? "").trim().slice(0, 120);
   const scope = url.searchParams.get("scope") ?? "market";
-  const limit = Math.min(200, Math.max(10, Number(url.searchParams.get("limit")) || 120));
+  const limit = Math.min(200, Math.max(10, Math.floor(Number(url.searchParams.get("limit")) || 120)));
+  const term = q.toLocaleLowerCase("pt-BR");
+  const itemId = /^MLB-?\d+$/i.test(q) ? q.replace("-", "").toUpperCase() : null;
+  const hints = q.includes(" ") ? opportunityTitleHints(q).filter((word) => word.length > 2).slice(0, 10) : [];
 
   try {
     const workspaceId = await getWorkspaceId();
@@ -27,7 +31,8 @@ export async function GET(request: Request) {
         ? {
             OR: [
               { title: { contains: q, mode: "insensitive" as const } },
-              { id: { equals: q.toUpperCase() } },
+              { id: { equals: itemId ?? q.toUpperCase() } },
+              ...hints.map(hint => ({ title: { contains: hint, mode: "insensitive" as const } })),
             ],
           }
         : {}),
@@ -37,15 +42,18 @@ export async function GET(request: Request) {
       prisma.marketItem.findMany({
         where,
         orderBy: { lastSeenAt: "desc" },
-        take: limit,
-        select: { id: true },
+        take: hints.length ? 800 : limit,
+        select: { id: true, title: true },
       }),
       prisma.marketItem.groupBy({ where: { workspaceId }, by: ["isOwn"], _count: { _all: true } }),
       getCalibration(workspaceId),
       prisma.marketItemSnapshot.count({ where: { workspaceId } }),
     ]);
 
-    const ids = rows.map(r => r.id);
+    const ids = rows.filter(row => !q || row.id === (itemId ?? q.toUpperCase())
+      || row.title.toLocaleLowerCase("pt-BR").includes(term)
+      || (hints.length > 0 && matchesOpportunitySearch(q, row.title)))
+      .slice(0, limit).map(row => row.id);
     const [items, studies, settings] = await Promise.all([
       getMarketInsights(workspaceId, ids),
       prisma.sourcingOpportunity.findMany({

@@ -61,9 +61,10 @@ test("rascunho pode ser salvo sem resposta do Mercado Livre e ficha tecnica e pr
   const preflight = await readFile(new URL("../app/api/listing-drafts/publication/route.ts", import.meta.url), "utf8");
   assert.ok(drafts.includes("Saving must never depend on a remote Mercado Livre response."));
   assert.ok(drafts.includes("factsReviewed: z.boolean().default(false)"));
-  assert.ok(preflight.includes('status: { in: ["DRAFT", "REVIEW", "VALIDATED"] }'));
+  assert.ok(preflight.includes('status: { in: reviewable }'));
+  assert.ok(preflight.includes('const reviewable = ["DRAFT", "REVIEW", "VALIDATED", "ME2_PREVIEW_READY"]'));
   assert.ok(preflight.includes("loadSellerShippingProfile(token, sellerId)"));
-  assert.ok(preflight.includes("const effectiveFreeShipping = data.suggestedPrice >= 79"));
+  assert.ok(preflight.includes("const effectiveFreeShipping = effectiveMarketplaceFreight(freightPolicy, data.freeShipping)"));
 });
 
 test("opcoes de logistica da conta e categorias verificadas sem lista inventada", async () => {

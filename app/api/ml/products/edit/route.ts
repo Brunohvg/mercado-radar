@@ -5,7 +5,8 @@ import { getItemsBulk, updateItem } from "@/lib/mercado-livre";
 import { floorFor } from "@/lib/pilot/briefing";
 import { loadPilotData, PILOT_DAYS } from "@/lib/pilot/load";
 import { logPilotAction, pilotSession } from "@/lib/pilot/actions";
-import { planListingEdit } from "@/lib/listing-edit";
+import { planListingEdit, readBulkListingVariationIds } from "@/lib/listing-edit";
+import { checkNativeListing, readNativeListing, sameDescription, type NativeListingExpectation } from "@/lib/ml-native-publication";
 
 export const dynamic = "force-dynamic";
 
@@ -32,10 +33,45 @@ export async function POST(request: Request) {
   }
   const { mlItemId, expected } = parsed.data;
   try {
+    // New Radar-created listings must be reconciled with the official record
+    // before activation, even if called outside the creation UI.
+    let expectation: NativeListingExpectation | null = null;
+    if (parsed.data.status === "active") {
+      const draft = await prisma.listingDraft.findFirst({
+        where: { workspaceId: s.workspaceId, mlItemId },
+        select: { validation: true, content: true },
+      });
+      const validation = draft?.validation as { preflight?: unknown; productExpectation?: NativeListingExpectation; publicationResult?: { paused?: boolean; detailsVerified?: boolean; descriptionAdded?: boolean; shippingVerified?: boolean } } | null;
+      if (validation?.preflight === "VALIDATED" || validation?.preflight === "ME2_WARNING_ONLY") {
+        const r = validation.publicationResult;
+        expectation = validation.productExpectation ?? null;
+        if (!expectation || expectation.itemId !== mlItemId || expectation.sellerId !== s.sellerId || r?.paused !== true ||
+            r.detailsVerified !== true || r.descriptionAdded !== true || r.shippingVerified !== true) {
+          return NextResponse.json({ error: "O Radar ainda não confirmou os dados do anúncio criado. A ativação foi bloqueada." }, { status: 409 });
+        }
+        if (parsed.data.price != null || parsed.data.availableQuantity != null)
+          return NextResponse.json({ error: "Ative separadamente. Mudanças de preço e estoque precisam de nova revisão." }, { status: 422 });
+        const [item, desc] = await Promise.all([
+          readNativeListing({ accessToken: s.ml.accessToken, itemId: mlItemId }),
+          readNativeListing({ accessToken: s.ml.accessToken, itemId: mlItemId, description: true }),
+        ]);
+        const verified = checkNativeListing(item, expectation);
+        const description = (draft?.content as { description?: unknown } | null)?.description;
+        if (!verified.paused || !verified.detailsVerified || !verified.shippingVerified ||
+            typeof description !== "string" || !sameDescription(desc, description)) {
+          return NextResponse.json({ error: "O Mercado Livre não confirmou a oferta, o envio ou a descrição revisados. Nenhum anúncio foi ativado." }, { status: 409 });
+        }
+      }
+    }
     const live = (await getItemsBulk({ accessToken: s.ml.accessToken, itemIds: [mlItemId] }))[0];
     if (!live || live.sellerId !== s.sellerId) return NextResponse.json({ error: "Anúncio não encontrado nesta conta." }, { status: 404 });
     if (Math.abs(live.currentPrice - expected.price) >= 0.005 || live.availableQuantity !== expected.availableQuantity || live.status !== expected.status)
       return NextResponse.json({ error: "O anúncio mudou no Mercado Livre desde que você abriu a tela. Atualize e tente de novo.", live: { price: live.currentPrice, availableQuantity: live.availableQuantity, status: live.status } }, { status: 409 });
+
+    const variationIds = readBulkListingVariationIds(live.raw);
+    if (variationIds === null && (parsed.data.price != null || parsed.data.availableQuantity != null))
+      return NextResponse.json({ error: "O Mercado Livre não confirmou as variações deste anúncio. Nenhum preço ou estoque foi alterado." }, { status: 409 });
+    const variations = variationIds ?? [];
 
     let floor: number | null = null;
     if (parsed.data.price != null) {
@@ -43,8 +79,6 @@ export async function POST(request: Request) {
       const product = data.products[0];
       if (product) floor = floorFor({ product: { ...product, price: live.currentPrice }, sales: data.sales, settings: data.settings, days: PILOT_DAYS });
     }
-    const variations = ((live.raw as { variations?: Array<{ id?: string | number }> })?.variations ?? [])
-      .map((v) => v.id).filter((id): id is string | number => id != null);
     if (parsed.data.price != null && variations.length && !parsed.data.confirmVariationPrice)
       return NextResponse.json({
         error: `O novo preço será aplicado às ${variations.length} variações deste anúncio.`,
@@ -88,6 +122,15 @@ export async function POST(request: Request) {
           ...(parsed.data.availableQuantity != null ? { availableQuantity: parsed.data.availableQuantity } : {}),
         } : undefined,
       }, { status: 502 });
+    }
+    if (expectation && status === "active") {
+      const item = await readNativeListing({ accessToken: s.ml.accessToken, itemId: mlItemId });
+      const result = checkNativeListing(item, expectation);
+      if (!result.active || !result.detailsVerified || !result.shippingVerified) {
+        const error = "O Mercado Livre recebeu o pedido de ativação, mas a situação final não foi confirmada. Consulte o anúncio antes de tentar novamente.";
+        await logPilotAction({ ...base, status: "FAILED", error });
+        return NextResponse.json({ error, activationUncertain: true, mlItemId }, { status: 502 });
+      }
     }
     await saveLocal(true);
     await logPilotAction({ ...base, status: "DONE" });

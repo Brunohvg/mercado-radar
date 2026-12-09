@@ -1,3 +1,5 @@
+import { readAdsOrigin } from "@/lib/ads-origin";
+import { adsDate } from "@/lib/ads-daily";
 import { ECONOMICS_VERSION } from "@/lib/sales-economics";
 import { evaluateAdsMargin } from "@/lib/ads-margin";
 import { NextResponse } from "next/server";
@@ -12,10 +14,6 @@ import {
 
 export const dynamic = "force-dynamic";
 
-function dateOnly(date: Date) {
-  return date.toISOString().slice(0, 10);
-}
-
 function numberValue(
   source: Record<string, any> | null | undefined,
   key: string,
@@ -25,6 +23,13 @@ function numberValue(
   const value = direct ?? nested ?? 0;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function hasSpendAndRevenue(source: Record<string, any> | null | undefined) {
+  return ["cost", "total_amount"].every((key) => {
+    const value = source?.[key] ?? source?.metrics?.[key];
+    return typeof value === "number" && Number.isFinite(value) && value >= 0;
+  });
 }
 
 function summarizeRows(rows: Array<Record<string, any>>) {
@@ -116,7 +121,7 @@ export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
     const days = Math.min(
-      Math.max(Number(url.searchParams.get("days") ?? 7) || 7, 1),
+      Math.max(Math.floor(Number(url.searchParams.get("days") ?? 7)) || 7, 1),
       90,
     );
 
@@ -160,10 +165,9 @@ export async function GET(request: Request) {
     }
 
     const now = new Date();
-    const from = new Date(now.getTime() - (days - 1) * 24 * 60 * 60 * 1000);
-    from.setUTCHours(0, 0, 0, 0);
-    const dateFrom = dateOnly(from);
-    const dateTo = dateOnly(now);
+    const dateFrom = adsDate(1 - days, now);
+    const dateTo = adsDate(0, now);
+    const from = new Date(dateFrom + "T00:00:00-03:00");
 
     const [campaignResult, adGroupResult, orders, orderItems, products] =
       await Promise.all([
@@ -272,10 +276,19 @@ export async function GET(request: Request) {
       } => Boolean(issue),
     );
 
-    const metrics = normalizeSummary(
-      campaignPayload?.metrics_summary ?? adGroupPayload?.metrics_summary,
-      campaignRows.length > 0 ? campaignRows : adGroupRows,
-    );
+    if ((campaignPayload?.paging?.total ?? 0) > campaignRows.length) {
+      issues.push({ source: "CAMPAIGNS", message: "Lista de campanhas incompleta." });
+    }
+    if ((adGroupPayload?.paging?.total ?? 0) > adGroupRows.length) {
+      issues.push({ source: "AD_GROUPS", message: "Lista de anúncios pagos incompleta." });
+    }
+    const aggregate = campaignPayload?.metrics_summary ?? adGroupPayload?.metrics_summary;
+    const countedRows = campaignRows.length > 0 ? campaignRows : adGroupRows;
+    if ((campaignResult.ok || adGroupResult.ok) && !hasSpendAndRevenue(aggregate) &&
+        (!countedRows.length || !countedRows.every(hasSpendAndRevenue))) {
+      issues.push({ source: "TOTALS", message: "Gasto ou vendas atribuídas não confirmados." });
+    }
+    const metrics = normalizeSummary(aggregate, countedRows);
 
     const validOrders = orders;
     const profitReadyOrders = validOrders.filter(
@@ -357,6 +370,8 @@ export async function GET(request: Request) {
           ? null
           : Number(row.budget ?? row.daily_budget),
       roasTarget: row.roas_target == null ? null : Number(row.roas_target),
+      metricsConfirmed: hasSpendAndRevenue(row),
+      saleOrigins: readAdsOrigin(row),
       metrics: {
         cost: numberValue(row, "cost"),
         roas: numberValue(row, "roas"),
@@ -505,10 +520,14 @@ export async function GET(request: Request) {
       advertiser,
       advertisers,
       dataStatus:
-        issues.length === 0 ? "OK" : issues.length === 2 ? "ERROR" : "PARTIAL",
+        issues.length === 0 ? "OK" : !campaignResult.ok && !adGroupResult.ok ? "ERROR" : "PARTIAL",
       issues,
+      totalsConfirmed: !issues.some((item) => item.source === "TOTALS"),
       summary: {
         ...metrics,
+        // Only the provider’s campaign summary can speak for the account. Do not
+        // add potentially overlapping groups or reuse the zero-filled metrics.
+        saleOrigins: readAdsOrigin(campaignPayload?.metrics_summary),
         realizedProfitBeforeAds,
         realizedProfitAfterAds,
         realizedMarginAfterAds,

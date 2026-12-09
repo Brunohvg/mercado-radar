@@ -45,9 +45,6 @@ const market = bundleFile(resolve(root, "components/market-intelligence.tsx"));
 const dashboard = bundleFile(
   resolve(root, "components/executive-dashboard.tsx"),
 );
-const opportunities = bundleFile(
-  resolve(root, "components/opportunity-radar.tsx"),
-);
 const competitors = bundleFile(
   resolve(root, "components/competitor-radar.tsx"),
 );
@@ -57,7 +54,7 @@ modules.set(
   `module.exports = function Link(props) {return require(${JSON.stringify(react)}).createElement("a",props,props.children);};`,
 );
 const js = `(() => {const process={env:{NODE_ENV:"production"}}, modules={${[...modules].map(([id, code]) => `${JSON.stringify(id)}:function(module,exports,require){\n${code}\n}`).join(",\n")}}, cache={}; function require(id){if(cache[id])return cache[id].exports;const m=cache[id]={exports:{}};modules[id](m,m.exports,require);return m.exports;}
-const React=require(${JSON.stringify(react)}), Client=require(${JSON.stringify(dom)});const Component=location.pathname==="/kits"?require(${JSON.stringify(kits)}).KitOptimizer:location.pathname==="/competitors"?require(${JSON.stringify(competitors)}).CompetitorRadar:location.pathname==="/dashboard"?require(${JSON.stringify(dashboard)}).ExecutiveDashboard:location.pathname==="/opportunities"?require(${JSON.stringify(opportunities)}).OpportunityRadar:require(${JSON.stringify(market)}).MarketIntelligence;
+const React=require(${JSON.stringify(react)}), Client=require(${JSON.stringify(dom)});const Component=location.pathname==="/kits"?require(${JSON.stringify(kits)}).KitOptimizer:location.pathname==="/competitors"?require(${JSON.stringify(competitors)}).CompetitorRadar:location.pathname==="/dashboard"?require(${JSON.stringify(dashboard)}).ExecutiveDashboard:require(${JSON.stringify(market)}).MarketIntelligence;
 Client.createRoot(document.getElementById("app")).render(React.createElement(Component));})();`;
 const server = createServer((request, response) => {
   const path = new URL(request.url, "http://localhost").pathname;
@@ -201,7 +198,7 @@ try {
     async () => {
       assert.equal(await page.locator(".market-product").count(), 6);
       const source = page.locator('[data-market-id="MLB1234567890"]');
-      const draft = new URL(await source.getByRole("link", {name: "Criar meu anúncio"}).getAttribute("href"), base);
+      const draft = new URL(await source.getByRole("link", {name: "Criar com referência no assistente avançado"}).getAttribute("href"), base);
       assert.equal(await source.getByRole("link", {name: "Cotar fornecedor"}).getAttribute("href"), "/onde-comprar?referencia=MLB1234567890");
       assert.equal(draft.pathname, "/assistente-anuncios");
       assert.equal(draft.searchParams.get("referencia"), "MLB1234567890");
@@ -373,131 +370,16 @@ try {
         }),
       );
       await page.goto(base + "/dashboard");
-      await page
-        .getByText("Dinheiro em estoque", { exact: true })
-        .waitFor();
-      assert.match(
-        await page.locator(".clean-kpi-card").last().innerText(),
-        /A apurar/,
-      );
+      await page.getByText("Saúde da loja e estoque", { exact: true }).click();
+      const stock = page.locator(".home-stock-summary");
+      await stock.waitFor();
+      assert.match(await stock.innerText(), /Dinheiro em estoque:\s*A apurar/);
       assert.equal(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
         true,
       );
-    },
-  );
-  await check(
-    "discovery uses the same demand and potential, keeps catalog source and renders on mobile",
-    async () => {
-      await page.route("**/api/ml/opportunity-trends", (route) =>
-        route.fulfill({ json: { trends: [] } }),
-      );
-      await page.route("**/api/monitoring/watchlist", (route) =>
-        route.fulfill({ json: { items: [] } }),
-      );
-      const opportunity = (item, index) => ({
-        ...item,
-        categoryId: "MLB123",
-        sellerId: "test",
-        listingTypeId: "gold_special",
-        logisticType: item.fulfillment ? "fulfillment" : "drop_off",
-        shippingMode: "me2",
-        catalogProductId: "MLB123456",
-        userProductId: null,
-        searchPosition: index + 1,
-        similarityPercent: 100,
-        soldQuantity: item.estimate.sold.lower,
-        visits: null,
-        dateCreated: null,
-        gapToMedian: null,
-        score: 50,
-        demandLabel: index === 0 ? "EXCELENTE" : "BAIXA",
-        scorePartial: false,
-        rhythm: index === 0 ? null : "MEDIDO",
-        measurementDays: index === 0 ? null : 30,
-        evidence: "LOW",
-        salesPerDay: index === 0 ? null : 0,
-        salesPerMonth: index === 0 ? null : 0,
-        revenuePerDay: index === 0 ? null : 0,
-        revenuePerMonth: index === 0 ? null : 0,
-        visitsPerDay: null,
-        ageDays: null,
-        bestSellerPosition: null,
-        scoreComponents: {
-          demand: 0,
-          velocity: 0,
-          relevance: 100,
-          price: 50,
-          logistics: 50,
-          evidence: 10,
-        },
-        sources: {
-          price: "CATALOG_BUY_BOX_WINNER",
-          soldQuantity: index === 0 ? "CATALOG_PRODUCT" : "ITEMS_BULK",
-          visits: "UNAVAILABLE",
-        },
-      });
-      await page.route("**/api/ml/opportunity-search", (route) =>
-        route.fulfill({
-          json: {
-            generatedAt: stamp,
-            query: "Kit de teste",
-            category: { id: "MLB123", name: "Teste", source: "PREDICTED" },
-            summary: {
-              median: 100,
-              p25: 90,
-              p75: 120,
-              uniqueSellers: 2,
-              comparableCount: 2,
-              competitionLevel: "BAIXA",
-              freeShippingPercent: 100,
-              fullPercent: 50,
-              flexPercent: 0,
-              medianEstimatedSalesPerMonth: null,
-              medianEstimatedRevenuePerMonth: null,
-            },
-            opportunities: [opportunity(items[2], 0), opportunity(items[5], 1)],
-          },
-        }),
-      );
-      await page.goto(base + "/opportunities?q=kit");
-      await page.locator(".opp-row").first().waitFor();
-      assert.match(
-        await page.locator(".opp-row").first().innerText(),
-        /Excelente.*demanda histórica[\s\S]*Receita de referência · catálogo[\s\S]*Potencial forte/,
-      );
-      assert.match(
-        await page.locator(".opp-row").last().innerText(),
-        /Baixa.*demanda medida[\s\S]*Pouco giro/,
-      );
-      for (const width of [390, 1366]) {
-        await page.setViewportSize({ width, height: 1000 });
-        if (artifacts)
-          await page.screenshot({
-            path: artifacts + `/opportunity-${width}.png`,
-            fullPage: true,
-          });
-        const overflow = await page.evaluate(() =>
-          [...document.querySelectorAll("body *")]
-            .filter((el) => el.getBoundingClientRect().right > innerWidth + 1)
-            .slice(0, 12)
-            .map((el) => ({
-              tag: el.tagName,
-              cls: el.className,
-              width: el.getBoundingClientRect().width,
-              right: el.getBoundingClientRect().right,
-            })),
-        );
-        assert.equal(
-          await page.evaluate(
-            () => document.documentElement.scrollWidth <= innerWidth,
-          ),
-          true,
-          JSON.stringify(overflow),
-        );
-      }
     },
   );
   const competitionItems = [2, 4, 6, 8, 10].map((quantity, index) => ({

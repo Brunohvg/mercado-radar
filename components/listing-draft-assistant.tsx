@@ -96,23 +96,29 @@ async function postJson<T>(url: string, data: unknown): Promise<T> {
   return body as T;
 }
 
+import { catalogReviewHref, type ListingContext } from "@/lib/catalog-navigation";
 import type { ListingReference } from "@/lib/listing-reference";
 
 export function ListingDraftAssistant({
   publishingEnabled, quotation, marketReference,
   initialName = "",
   initialReference = "",
+  initialDraftId = "",
   fromExtension = false,
+  catalogContext = {},
 }: {
   publishingEnabled: boolean;
   quotation?: { supplier: string; packageCost: number };
   marketReference?: ListingReference | null;
   initialName?: string;
   initialReference?: string;
+  initialDraftId?: string;
   fromExtension?: boolean;
+  catalogContext?: ListingContext;
 }) {
   const [attributes, setAttributes] = useState<Record<string, string>>({});
-  const [preparing, setPreparing] = useState(false);
+  const [catalogDraftId, setCatalogDraftId] = useState(initialDraftId);
+  const [preparing, setPreparing] = useState(Boolean(initialDraftId));
   const [usingQuote, setUsingQuote] = useState(Boolean(quotation));
   const [referenceOpen, setReferenceOpen] = useState(true);
   const [selectedFacts, setSelectedFacts] = useState<string[]>([]);
@@ -150,6 +156,7 @@ export function ListingDraftAssistant({
   const [price, setPrice] = useState<PriceResponse | null>(null);
   const [loading, setLoading] = useState<"discover" | "price" | null>(null);
   const [error, setError] = useState("");
+  const [errorStage, setErrorStage] = useState<"product" | "cost" | "copy">("product");
   const [aiConfig, setAiConfig] = useState<AiConfig | null>(null);
   const [sellerModel, setSellerModel] = useState<"LEGACY" | "USER_PRODUCTS" | null>(null);
   const [sellerCanWrite, setSellerCanWrite] = useState<boolean | null>(null);
@@ -159,6 +166,7 @@ export function ListingDraftAssistant({
   const [savedTitle, setSavedTitle] = useState("");
   const [savedDescription, setSavedDescription] = useState("");
   const shippingDetails = useRef<HTMLDetailsElement>(null);
+  const costOptionsDetails = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
     if (!preparing) return;
@@ -236,6 +244,7 @@ export function ListingDraftAssistant({
   }, [effectiveName, brand]);
 
   async function generateAiDraft() {
+    setErrorStage("copy");
     if (unresolvedBarcode) {
       setError("O EAN sozinho não identifica o produto. Informe o nome comercial ou confirme um resultado do catálogo antes de gerar.");
       return;
@@ -267,6 +276,7 @@ export function ListingDraftAssistant({
   }
 
   async function identify(event: FormEvent<HTMLFormElement>) {
+    setErrorStage("product");
     event.preventDefault();
     if (name.trim().length < 3) {
       setError("Descreva o produto com pelo menos 3 caracteres.");
@@ -376,6 +386,7 @@ export function ListingDraftAssistant({
   }
 
   async function simulatePrice() {
+    setErrorStage("cost");
     setError("");
     setPrice(null);
     const cost = positiveNumber(purchaseCost);
@@ -388,11 +399,16 @@ export function ListingDraftAssistant({
     const lengthCm = positiveNumber(length);
     const userShipping = manualShippingCost.trim() ? nonnegativeNumber(manualShippingCost) : null;
     if (manualShippingCost.trim() && userShipping === null) {
+      shippingDetails.current?.setAttribute("open", "");
+      costOptionsDetails.current?.setAttribute("open", "");
       setError("O frete manual precisa ser um valor positivo ou zero confirmado.");
       return;
     }
     if (!categoryId || !cost || !kitQuantity || !Number.isInteger(kitQuantity) || operating === null || discountPercent === null) {
-      shippingDetails.current?.setAttribute("open", "");
+      if (operating === null || discountPercent === null) {
+        shippingDetails.current?.setAttribute("open", "");
+        costOptionsDetails.current?.setAttribute("open", "");
+      }
       setError("Confirme categoria, custo por unidade, unidades do kit e custos. O custo operacional já inicia em R$ 0,00.");
       return;
     }
@@ -434,22 +450,39 @@ export function ListingDraftAssistant({
     }
   }
 
-  const label = (text: string, value: string, onChange: (v: string) => void, placeholder = "", required = false) =>
+  const label = (text: string, value: string, onChange: (v: string) => void, placeholder = "", required = false, inputMode?: "decimal" | "numeric") =>
     <label className="field listing-assistant__field">
       <span>{text}</span>
-      <input value={value} onChange={(event) => { onChange(event.target.value); setPrice(null); }} placeholder={placeholder} required={required} />
+      <input inputMode={inputMode} value={value} onChange={(event) => { onChange(event.target.value); setPrice(null); }} placeholder={placeholder} required={required} />
     </label>;
 
   return (
     <div className={preparing ? "listing-assistant" : "listing-assistant listing-assistant--draft"}>
       <header className="listing-assistant__header">
-        <h1>Criar anúncio</h1>
+        <h1>Assistente avançado de anúncios</h1>
         {usingQuote && quotation && <p>Referência de compra: {quotation.supplier} · {money(quotation.packageCost)} por pacote entregue.</p>}
         <p>{preparing ? "Confira categoria, preço e envio antes de validar a publicação." : "Comece pelo nome do produto. Estoque e fotos podem ser adicionados depois."}</p>
         <button type="button" className={preparing ? "secondary" : "primary"} aria-expanded={preparing} onClick={() => setPreparing(!preparing)}>
-          {preparing ? "Voltar ao rascunho" : "Publicar no Mercado Livre"}
+          {preparing ? "Voltar ao rascunho" : "Preparar publicação"}
         </button>
       </header>
+      <nav className="listing-assistant__journey" aria-label="Etapas do assistente avançado">
+        <a href="#advanced-product"><b>1</b> Produto</a>
+        {preparing && <a href="#advanced-cost"><b>2</b> Custos e frete</a>}
+        <a href="#advanced-review"><b>{preparing ? "3" : "2"}</b> Seu rascunho</a>
+      </nav>
+      <div className="listing-assistant__next">
+        <div><strong>Próximo passo</strong>
+          <p>{!preparing
+            ? name.trim().length >= 3 ? "Revise o título, acrescente as fotos e salve quando estiver pronto." : "Informe o nome do produto. Depois você pode salvar mesmo que ainda faltem dados."
+            : !categoryId ? "Identifique o produto e confirme a categoria antes de cotar."
+              : !price ? "Informe custo, embalagem e frete. Calcule o preço antes de validar."
+                : "Confira o lucro e revise ficha, estoque e fotos. Publicar exige confirmação separada."}</p>
+        </div>
+        <a className="vr-btn vr-btn--ghost" href={!preparing ? (name.trim().length >= 3 ? "#advanced-review" : "#advanced-product") : !categoryId ? "#advanced-product" : !price ? "#advanced-cost" : "#advanced-review"}>
+          {!preparing ? name.trim().length >= 3 ? "Ir ao rascunho" : "Ir ao produto" : !categoryId ? "Ir ao produto" : !price ? "Ir aos custos" : "Ir para revisão"}
+        </a>
+      </div>
       {preparing && <p role="status">{publishingEnabled
         ? "Salve os dados e valide o anúncio. Você confirma o envio no último passo."
         : "Publicação desativada neste ambiente. Você pode preparar, salvar e validar o rascunho."}</p>}
@@ -488,20 +521,24 @@ export function ListingDraftAssistant({
       )}
       <div className="listing-assistant__layout">
         <div className="listing-assistant__main">
-      <section className="panel listing-assistant__section">
+      <section className="panel listing-assistant__section" id="advanced-product" tabIndex={-1}>
         <div className="listing-assistant__section-heading">
-          <h2>Produto</h2>
+          <span className="listing-assistant__step-number" aria-hidden="true">1</span>
+          <div><h2>Produto</h2><p>{preparing ? "Busque pelo nome ou EAN; confira se a ficha é do seu produto." : "Use o nome que o comprador procura."}</p></div>
         </div>
         <form onSubmit={event => { if (preparing) void identify(event); else event.preventDefault(); }} className="listing-assistant__form">
           {label(preparing ? "Nome ou EAN do produto" : "Nome do produto", name, (v) => { setName(v); if (usingQuote) { setUsingQuote(false); setPurchaseCost(""); } setAttributes({}); setReferenceOpen(false); setAiDraft(null); setSavedTitle(""); setSavedDescription(""); setRestoredMissingFacts([]); setDiscovery(null); setCategoryId(""); setCategoryName(""); setPrice(null); }, "Ex.: tinta pinta couro Shake Paint 37 ml", true)}
-          {preparing && <><div className="listing-assistant__grid">
+          {preparing && <><details className="listing-assistant__package">
+          <summary>Marca e SKU <small>Opcionais</small></summary>
+          <div className="listing-assistant__grid">
             {label("Marca confirmada (opcional)", brand, (v) => { setBrand(v); setAiDraft(null); }, "Ex.: Acrilex")}
             {label("SKU interno (opcional)", sku, setSku, "Seu código de estoque")}
-          </div>
+          </div></details>
           <button type="submit" className="primary listing-assistant__button" disabled={loading !== null}>
             {loading === "discover" ? "Consultando catálogo e mercado…" : "Identificar produto e categoria"}
           </button></>}
         </form>
+        {error && errorStage === "product" && <p role="alert" className="listing-assistant__error">{error}</p>}
         {preparing && discovery && (
           <div className="listing-assistant__discovery" role="status">
             <h3>Resultado da identificação</h3>
@@ -567,21 +604,19 @@ export function ListingDraftAssistant({
           </div>
         )}
       </section>
-      {preparing && <section className="panel listing-assistant__section">
+      {preparing && <section className="panel listing-assistant__section" id="advanced-cost" tabIndex={-1}>
         <div className="listing-assistant__section-heading">
-          <span className="listing-assistant__step-number">02</span>
-          <div><h2>Custos e frete</h2><p>Comece pelo custo. Abra os detalhes apenas quando for cotar.</p></div>
+          <span className="listing-assistant__step-number" aria-hidden="true">2</span>
+          <div><h2>Custos e frete</h2><p>Informe o custo de uma unidade e quantas vão em cada venda.</p></div>
         </div>
         <div className="listing-assistant__grid">
-          {label("Custo de compra por unidade (R$)", purchaseCost, setPurchaseCost, "Ex.: 7,50")}
-          {label("Unidades por kit", units, setUnits)}
+          {label("Custo de compra por unidade (R$)", purchaseCost, setPurchaseCost, "Ex.: 7,50", false, "decimal")}
+          {label("Unidades por kit", units, setUnits, "", false, "numeric")}
         </div>
         <details ref={shippingDetails} className="listing-assistant__package listing-assistant__advanced">
-          <summary>Frete, embalagem e custos adicionais <small>Obrigatórios para cotação</small></summary>
-          <p className="listing-assistant__helper">Preencha só os dados reais. A modalidade de logística deve corresponder à habilitada na sua conta; não é uma lista de opções garantidas. O valor do frete é uma estimativa pré-venda, não uma cobrança realizada.</p>
+          <summary>Envio e embalagem <small>Para cotar</small></summary>
+          <p className="listing-assistant__helper">Escolha um envio da sua conta e informe as medidas do pacote fechado. O custo calculado é uma estimativa.</p>
           <div className="listing-assistant__grid">
-          {label("Desconto do fornecedor (%)", discount, setDiscount)}
-          {label("Custo operacional por venda (R$)", operatingCost, setOperatingCost, "Informe inclusive 0")}
           <label className="field listing-assistant__field">Modalidade
             <select value={listingType} onChange={e => { setListingType(e.target.value as "CLASSIC" | "PREMIUM"); setPrice(null); }}>
               <option value="CLASSIC">Clássico</option>
@@ -607,6 +642,12 @@ export function ListingDraftAssistant({
           <p className="listing-assistant__helper" role="status">
             {shippingError || shippingPreferences?.notice || "Consultando as modalidades habilitadas do vendedor…"}
           </p>
+          <details ref={costOptionsDetails} className="listing-assistant__package listing-assistant__package--options">
+          <summary>Desconto, custos extras e frete manual <small>Opcionais</small></summary>
+          <div className="listing-assistant__grid">
+            {label("Desconto do fornecedor (%)", discount, setDiscount, "", false, "decimal")}
+            {label("Custo operacional por venda (R$)", operatingCost, setOperatingCost, "Informe inclusive 0", false, "decimal")}
+          </div>
           <label className="field listing-assistant__field">
             Frete do vendedor conferido (R$) — opcional
             <input inputMode="decimal" value={manualShippingCost} placeholder="Se a API negar a cotação, ex.: 12,95"
@@ -615,7 +656,7 @@ export function ListingDraftAssistant({
           <p className="listing-assistant__helper">
             Deixe vazio para cotar automaticamente pela API. Se preencher, o Radar gera apenas
             um cenário manual de lucro; esse valor não é uma tarifa oficial.
-          </p>
+          </p></details>
           <h3 className="listing-assistant__subheading">Medidas da embalagem para frete</h3>
           {dimensionEvidence && <p className="listing-assistant__identity-warning" role="status">
             {dimensionEvidence.source === "AI_ESTIMATE"
@@ -629,27 +670,69 @@ export function ListingDraftAssistant({
           <div className="listing-assistant__grid">
             {label("Peso embalado (g) — confirme", weight, v => {
               setWeight(v); setDimensionEvidence(null);
-            })}
+            }, "", false, "decimal")}
             {label("Altura em cm", height, v => {
               setHeight(v); setDimensionEvidence(null);
-            })}
+            }, "", false, "decimal")}
             {label("Largura em cm", width, v => {
               setWidth(v); setDimensionEvidence(null);
-            })}
+            }, "", false, "decimal")}
             {label("Comprimento em cm", length, v => {
               setLength(v); setDimensionEvidence(null);
-            })}
+            }, "", false, "decimal")}
           </div>
         </details>
         <button type="button" onClick={simulatePrice} className="primary listing-assistant__button" disabled={loading !== null || !categoryId}>
           {loading === "price" ? "Cotando tarifas e frete…" : "Calcular preço e lucro"}
         </button>
         {!categoryId && <p className="listing-assistant__helper">Identifique o produto na primeira etapa para liberar a cotação.</p>}
+        {error && errorStage === "cost" && <p role="alert" className="listing-assistant__error">{error}</p>}
+        {preparing && price?.analysis && (
+          <div className="listing-assistant__finance">
+            <div className="listing-assistant__finance-head">
+              <div><span>Preço sugerido</span><strong>{money(price.suggestedPrice)}</strong></div>
+              <div><span>Lucro estimado</span><strong>{money(price.analysis.profit)}</strong></div>
+              <div><span>Margem</span><strong>{price.analysis.marginPercent.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%</strong></div>
+              <div><span>ROI</span><strong>{price.analysis.roiPercent.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%</strong></div>
+            </div>
+            {price.quote?.mandatoryFreeShippingApplied && (
+              <p className="listing-assistant__identity-warning">A cotação aplicou frete grátis para este preço, conforme a regra do Mercado Livre.</p>
+            )}
+            <details className="listing-assistant__package listing-assistant__package--options">
+              <summary>Ver taxas, frete e comparação</summary>
+            <p>Mercadoria {money(price.analysis.purchaseCost)} · Tarifa total ML {money(price.quote?.saleFeeAmount)} (inclui tarifa fixa {money(price.quote?.fixedFee)}) · Frete {money(price.quote?.shippingCost)} · Imposto {money(price.analysis.taxAmount)} · Operação {money(price.analysis.operatingCost)}.</p>
+            <p>Cotação estimada para {price.quote?.logisticType || "logística informada"}, frete grátis {price.quote?.freeShipping ? "sim" : "não"}. O valor efetivo depende da venda e das regras da sua conta.</p>
+            {price.comparison ? (
+              <div className="listing-assistant__compare">
+                <strong>Clássico × Premium, mesmo preço {money(price.comparison.price)}</strong>
+                {[price.comparison.selected, price.comparison.alternative].map(x => (
+                  <p key={x.listingType}>
+                    <b>{x.listingType === "CLASSIC" ? "Clássico" : "Premium"}:</b>
+                    {" "}tarifa {money(x.saleFeeAmount)} · frete {money(x.shippingCost)} ·
+                    lucro {money(x.profit)}
+                  </p>
+                ))}
+                <small>{price.comparison.observation}</small>
+              </div>
+            ) : <p className="listing-assistant__helper">A comparação entre modalidades não ficou disponível na API; não foi estimada.</p>}
+            <p className="listing-assistant__helper">
+              {price.quote?.shippingSource === "USER_VERIFIED_MANUAL"
+                ? "Cenário com frete informado manualmente; não equivale a tarifa confirmada do Mercado Livre."
+                : "Tarifa: API de listing prices. Frete: cotação estimada por vendedor; custo efetivo só após a venda."}
+            </p>
+            </details>
+          </div>
+        )}
+        {price?.analysis && <a className="vr-btn vr-btn--ghost listing-assistant__button" href="#advanced-review">Continuar para revisão</a>}
       </section>}
         </div>
-        <aside className="listing-assistant__aside" aria-label="Prévia do anúncio">
-      {error && <p role="alert" className="listing-assistant__error">{error}</p>}
-      <section className="panel listing-assistant__section">
+        <aside className="listing-assistant__aside" aria-label="Revisão do anúncio">
+      <section className="panel listing-assistant__section" id="advanced-review" tabIndex={-1}>
+        <div className="listing-assistant__section-heading">
+          <span className="listing-assistant__step-number" aria-hidden="true">{preparing ? "3" : "2"}</span>
+          <div><h2>Seu rascunho</h2><p>{preparing ? "Confira os dados e salve antes de validar. Validar não publica." : "Salve o que já preencheu e retome quando quiser. Nada é publicado aqui."}</p></div>
+        </div>
+        {error && errorStage === "copy" && <p role="alert" className="listing-assistant__error">{error}</p>}
         {preparing && <details><summary>Gerar título e descrição com IA</summary>
         <label className="field listing-assistant__field">
           <span>Características confirmadas do produto (opcional)</span>
@@ -665,10 +748,13 @@ export function ListingDraftAssistant({
           <span className={"listing-assistant__status-dot" + (aiConfig?.configured ? " is-ready" : "")} aria-hidden="true" />
           <span>{aiConfig?.message ?? "Verificando Gemini no servidor…"}</span>
         </div>
+        <details className="listing-assistant__package listing-assistant__package--options">
+        <summary>Diagnóstico da IA</summary>
         <button type="button" className="secondary listing-assistant__button" onClick={testGemini} disabled={!aiConfig?.configured || aiTesting}>
           {aiTesting ? "Testando conexão…" : "Testar conexão Gemini"}
         </button>
         {aiTestStatus && <p className="listing-assistant__helper" role="status">{aiTestStatus}</p>}
+        </details>
         <button type="button" className="primary listing-assistant__button" disabled={aiLoading || loading !== null || effectiveName.trim().length < 3 || unresolvedBarcode || !aiConfig?.configured} onClick={generateAiDraft}>
           {aiLoading ? "Gerando título e descrição…" : "Gerar título e descrição com Gemini"}
         </button>
@@ -690,39 +776,9 @@ export function ListingDraftAssistant({
           <div><span>SKU</span><strong>{sku.trim() || "Não informado"}</strong></div>
           <div><span>Preço sugerido</span><strong>{money(price?.suggestedPrice)}</strong></div>
         </div>}
-        {preparing && price?.analysis && (
-          <div className="listing-assistant__finance">
-            <div className="listing-assistant__finance-head">
-              <div><span>Lucro estimado</span><strong>{money(price.analysis.profit)}</strong></div>
-              <div><span>Margem</span><strong>{price.analysis.marginPercent.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%</strong></div>
-              <div><span>ROI</span><strong>{price.analysis.roiPercent.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%</strong></div>
-            </div>
-            <p>Mercadoria {money(price.analysis.purchaseCost)} · Tarifa total ML {money(price.quote?.saleFeeAmount)} (inclui tarifa fixa {money(price.quote?.fixedFee)}) · Frete {money(price.quote?.shippingCost)} · Imposto {money(price.analysis.taxAmount)} · Operação {money(price.analysis.operatingCost)}.</p>
-            <p>Cotação estimada para {price.quote?.logisticType || "logística informada"}, frete grátis {price.quote?.freeShipping ? "sim" : "não"}. O valor efetivo depende da venda e das regras da sua conta.</p>
-            {price.quote?.mandatoryFreeShippingApplied && (
-              <p className="listing-assistant__identity-warning">O frete grátis foi aplicado automaticamente porque o preço sugerido atingiu a faixa de obrigação. A cotação é estimada, conforme regras e elegibilidade.</p>
-            )}
-            {price.comparison ? (
-              <div className="listing-assistant__compare">
-                <strong>Clássico × Premium, mesmo preço {money(price.comparison.price)}</strong>
-                {[price.comparison.selected, price.comparison.alternative].map(x => (
-                  <p key={x.listingType}>
-                    <b>{x.listingType === "CLASSIC" ? "Clássico" : "Premium"}:</b>
-                    {" "}tarifa {money(x.saleFeeAmount)} · frete {money(x.shippingCost)} ·
-                    lucro {money(x.profit)}
-                  </p>
-                ))}
-                <small>{price.comparison.observation}</small>
-              </div>
-            ) : <p className="listing-assistant__helper">A comparação entre modalidades não ficou disponível na API; não foi estimada.</p>}
-            <p className="listing-assistant__helper">
-              {price.quote?.shippingSource === "USER_VERIFIED_MANUAL"
-                ? "Cenário com frete informado manualmente; não equivale a tarifa confirmada do Mercado Livre."
-                : "Tarifa: API de listing prices. Frete: cotação estimada por vendedor; custo efetivo só após a venda."}
-            </p>
-          </div>
-        )}
         <ListingDraftManager
+          initialDraftId={initialDraftId}
+          onDraftSelected={setCatalogDraftId}
           publishingEnabled={publishingEnabled}
           preparing={preparing}
           onPrepare={() => { setPreparing(true); window.scrollTo(0, 0); }}
@@ -794,6 +850,13 @@ export function ListingDraftAssistant({
       </section>
         </aside>
       </div>
+      <nav className="wiz-pathways" aria-label="Caminhos para criar anúncio">
+        <a href="/assistente-anuncios"><strong>Começar um anúncio próprio</strong><small>Abre o assistente simples para outro anúncio.</small></a>
+        <a href={catalogReviewHref({ ...catalogContext, modo: "completo", rascunho: catalogDraftId, produto: name.trim() || initialName })}>
+          <strong>Encontrar produto no catálogo</strong><small>Consulte a ficha. Publicação no catálogo pelo Radar ainda indisponível.</small>
+        </a>
+      </nav>
+      <p className="listing-assistant__helper">Antes de abrir o catálogo, salve o rascunho para manter o preenchimento.</p>
     </div>
   );
 }

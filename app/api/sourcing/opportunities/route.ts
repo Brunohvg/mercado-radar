@@ -9,6 +9,8 @@ import {
   serializeOpportunity,
   noStore,
 } from "@/lib/sourcing/service";
+import { z } from "zod";
+import { supplierPreviewFor } from "@/lib/sourcing/preview-cache";
 import { createOpportunity } from "@/lib/sourcing/create";
 
 export const dynamic = "force-dynamic";
@@ -40,7 +42,9 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const user = await sourcingUser();
-    const input = await readJson(request, opportunitySchema);
+    const { previewId, ...input } = await readJson(request, opportunitySchema.extend({
+      previewId: z.string().uuid().nullish(),
+    }));
     let accessToken: string | null = null;
     if (input.mlItemId) {
       const account = await getWorkspaceMlAccount(user.workspaceId);
@@ -53,8 +57,16 @@ export async function POST(request: Request) {
       }
     }
     const result = await createOpportunity(user.workspaceId, input, accessToken);
+    const snapshot = previewId && supplierPreviewFor(previewId, user.workspaceId, result.opportunity.title, result.opportunity.mlItemId);
+    // An expired preview (or one on another process) never prevents saving.
+    const opportunity = snapshot && (!result.reused || !result.opportunity.searchSnapshot)
+      ? await prisma.sourcingOpportunity.update({
+        where: { id:result.opportunity.id, workspaceId:user.workspaceId },
+        data: { searchSnapshot: JSON.parse(JSON.stringify(snapshot)) },
+      })
+      : result.opportunity;
     return NextResponse.json(
-      { opportunity: serializeOpportunity(result.opportunity), reused: result.reused, notes: result.notes },
+      { opportunity: serializeOpportunity(opportunity), reused: result.reused, notes: result.notes },
       { status: result.reused ? 200 : 201, ...noStore },
     );
   } catch (error) {

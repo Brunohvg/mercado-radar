@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { ReturnCause, ReturnImpact } from "@/lib/returns-impact";
 
-type Payload = { days: number; ordersRead: number; products: ReturnImpact[] };
+type Payload = { days: number; period?: { key: string; label: string }; ordersRead: number; products: ReturnImpact[] };
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const pct = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%";
@@ -17,12 +17,13 @@ const CAUSE: Record<ReturnCause, string> = {
 const tone = (rate: number) => (rate >= 10 ? "is-risk" : rate >= 5 ? "is-warn" : "is-ok");
 
 /** Produtos com devolução ou reclamação e quanto isso tira do lucro de cada venda. */
-export function ReturnsPanel() {
+export function ReturnsPanel({ query = "days=90" }: { query?: string } = {}) {
   const [data, setData] = useState<Payload | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let alive = true;
-    fetch("/api/ml/returns-impact?days=90", { cache: "no-store" })
+    setFailed(false);
+    fetch("/api/ml/returns-impact?" + query, { cache: "no-store" })
       .then(async (r) => {
         const b = await r.json().catch(() => null);
         if (!r.ok || !b || !Array.isArray(b.products)) throw new Error();
@@ -32,7 +33,7 @@ export function ReturnsPanel() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [query]);
 
   if (failed || !data) return null;
   const lost = data.products.reduce((s, p) => s + p.shippingLost, 0);
@@ -42,7 +43,7 @@ export function ReturnsPanel() {
     <section className="clean-panel rc-panel" aria-labelledby="returns-title">
       <header className="rc-head">
         <div>
-          <p className="rc-kicker">Últimos {data.days} dias · {data.ordersRead} pedidos</p>
+          <p className="rc-kicker">{data.period?.label ?? `Últimos ${data.days} dias`} · {data.ordersRead} pedidos</p>
           <h3 id="returns-title">Devoluções e cancelamentos</h3>
           <p className="rc-sub">Quanto isso tira do lucro de cada venda. Cancelamento do comprador ou da transportadora não pesa na sua reputação: o Mercado Livre só conta o que foi causado pelo vendedor.</p>
         </div>

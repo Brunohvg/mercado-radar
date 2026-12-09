@@ -82,3 +82,98 @@
   .wiz-quote { grid-template-columns: 1fr; }
   .wiz-step { padding: 16px; }
 }
+
+.wiz-progress ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.wiz-progress li { font-size: 14px; color: var(--ink-700); }
+.wiz-progress a, .wiz-missing a, .wiz-publication-error a { text-decoration: underline; text-underline-offset: 3px; }
+.wiz [id^="wiz-"] { scroll-margin-top: 100px; }
+.wiz-missing progress { width: 100%; height: 8px; margin-bottom: 10px; accent-color: var(--brand); }
+.wiz-publication-error { border: 1px solid #f3b8b4; border-radius: 10px; padding: 14px; display: grid; gap: 8px; color: #751f25; background: #fff5f4; overflow-wrap: anywhere; }
+.wiz-publication-error p { margin: 0; }
+.wiz-publication-error summary { cursor: pointer; font-weight: 600; }
+.wiz-freight-notice { padding: 10px 12px; background: var(--brand-tint-2); border-radius: 10px; }
+
+/* Keep inputs, confirmation progress and review legible on a phone or desktop. */
+.wiz { grid-template-columns: minmax(0, 1fr); }
+.wiz-step { min-width: 0; }
+.wiz-progress ol { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.wiz-progress li > a, .wiz-progress-disabled {
+  display: flex; align-items: center; gap: 7px; min-width: 0; padding: 9px 10px; min-height: 44px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface); text-decoration: none;
+}
+.wiz-progress li.is-current > a { background: var(--brand-tint-2); border-color: var(--brand); font-weight: 650; }
+.wiz-progress li.is-complete > a { color: var(--ok); }
+.wiz-progress li b {
+  display: grid; place-items: center; flex: 0 0 20px; height: 20px; border-radius: 50%; font-size: 11px;
+  background: var(--surface-2); color: inherit;
+}
+.wiz-progress li:not(.is-current):not(.is-complete) { color: var(--ink-500); }
+.wiz-block { min-width: 0; display: grid; gap: 10px; border: 1px solid var(--line); border-radius: 12px; margin: 0; padding: 12px; }
+.wiz-block legend { font-weight: 650; font-size: 14px; color: var(--ink-900); padding: 0 6px; }
+.wiz-grid--kit { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.wiz-grid input, .wiz-grid select { width: 100%; min-width: 0; }
+.wiz-kit-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 9px 10px; border-radius: 8px; background: var(--surface-2); }
+.wiz-kit-strip strong { white-space: nowrap; font-size: 13px; color: var(--ink-900); }
+.wiz-inline-notice { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; font-size: 13px; color: var(--ink-700); }
+.wiz-review {
+  display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: 6px 12px;
+  border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--surface-2);
+}
+.wiz-review img { display: block; height: 52px; width: 52px; border-radius: 8px; object-fit: contain; border: 1px solid var(--line); background: var(--surface); }
+.wiz-review p { margin: 0; font-size: 13px; color: var(--ink-500); }
+.wiz-review strong { overflow-wrap: anywhere; }
+.wiz-review .wiz-review-price { justify-self: end; color: var(--ink-900); white-space: nowrap; }
+.wiz-review .wiz-review-note, .wiz-quote > .wiz-note { grid-column: 1 / -1; }
+.wiz-quote dd { flex: none; white-space: nowrap; }
+.wiz-refresh-inline { justify-self: start; }
+.wiz-caution { background: #fffaf0; border: 1px solid #f5d3a1; border-radius: 10px; display: grid; gap: 8px; padding: 12px; }
+.wiz-caution p { margin: 0; }
+@media (max-width: 640px) {
+  .wiz-progress ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wiz-grid--kit { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wiz-grid--kit label:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 390px) {
+  .wiz-review { grid-template-columns: 44px minmax(0, 1fr); }
+  .wiz-review img { width: 44px; height: 44px; }
+  .wiz-review .wiz-review-price { grid-column: 2; justify-self: start; }
+}
+
+/* Keep the long form intact on desktop. Phones display a single stage without unmounting form fields. */
+.wiz-phone-actions { display: none; }
+@media (max-width: 640px) {
+  .wiz > [data-wiz-step][data-phone-active="false"] { display: none; }
+  .wiz-phone-actions { display: grid; gap: 8px; padding-top: 8px; }
+  .wiz-phone-actions > .vr-btn, .wiz-step .wiz-actions > .vr-btn, .wiz-new > .vr-btn { min-height: 44px; justify-content: center; text-align: center; white-space: normal; }
+  .wiz-new { display: grid; min-width: 0; }
+  .wiz input:not([type="checkbox"]):not([type="file"]), .wiz select, .wiz textarea { font-size: 16px; min-width: 0; }
+  .wiz input:not([type="checkbox"]):not([type="file"]), .wiz select { min-height: 44px; }
+  .wiz [data-wiz-step], .wiz [id^="wiz-"] { scroll-margin-top: 84px; }
+  .wiz-progress li > a, .wiz-progress-disabled { min-height: 44px; }
+  .wiz-step .wiz-actions { display: grid; }
+  .wiz-price { display: grid; }
+  .wiz-price > .vr-btn { min-height: 44px; justify-content: center; white-space: normal; }
+}
+
+.wiz-pathways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-width: 980px; margin-block: 4px; }
+.wiz-pathways > * { min-width: 0; display: grid; align-content: start; gap: 4px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--surface); }
+.wiz-pathways > [aria-current] { border-color: var(--brand); background: var(--brand-tint-2); }
+.wiz-pathways > a { text-decoration: none; color: inherit; }
+.wiz-pathways > a strong { text-decoration: underline; text-underline-offset: 3px; }
+.wiz-pathways > a:hover { border-color: var(--brand); }
+.wiz-pathways small { color: var(--ink-500); }
+@media (max-width: 640px) {
+  .wiz-pathways { grid-template-columns: 1fr; }
+}
+
+.wiz-saved-drafts { display: grid; gap: .65rem; justify-items: start; }
+.wiz-saved-drafts button, .wiz-saved-drafts a { min-height: 44px; }
+.wiz-saved-panel { inline-size: 100%; min-inline-size: 0; }
+.wiz-saved-panel h2 { margin: 0; font-size: 1rem; }
+.wiz-saved-panel ul { list-style: none; padding: 0; margin: .5rem 0 0; }
+.wiz-saved-panel li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; border-top: 1px solid var(--line); padding: .45rem 0; }
+.wiz-saved-panel li > div { min-width: 0; overflow-wrap: anywhere; }
+.wiz-saved-panel li small { display: block; color: var(--ink-500); }
+.wiz-saved-panel li > :is(a,button,span) { flex: none; }
+.wiz-saved-confirm { padding-top: 8px; border-top: 1px solid var(--line); }
+.wiz-saved-confirm :is(a,button) { margin-inline-end: 8px; margin-block-end: 6px; }

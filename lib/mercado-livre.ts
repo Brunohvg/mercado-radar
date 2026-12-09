@@ -478,7 +478,7 @@ export async function getListingPriceQuote(input: {
     category_id: input.categoryId,
     listing_type_id: listingTypeId(input.listingType),
     logistic_type: input.logisticType ?? "drop_off",
-    shipping_modes: input.shippingMode ?? "me2",
+    shipping_mode: input.shippingMode ?? "me2",
   });
   if (input.billableWeightGrams && input.billableWeightGrams > 0)
     query.set("billable_weight", String(Math.round(input.billableWeightGrams)));
@@ -1084,6 +1084,9 @@ export async function getSellerOrders(input: {
     limit: String(Math.min(Math.max(input.limit ?? 50, 1), 50)),
     offset: String(Math.max(input.offset ?? 0, 0)),
     "order.date_created.from": from.toISOString(),
+    // Mais novos primeiro: se a conta tiver mais pedidos que o limite lido, o que fica
+    // de fora são os mais antigos, nunca as vendas de hoje e de ontem.
+    sort: "date_desc",
   });
 
   return jsonFetch<SellerOrderSearchResult>(
@@ -1723,14 +1726,16 @@ export async function getProductAdsCampaigns(input: {
   dateTo: string;
   limit?: number;
   offset?: number;
+  daily?: boolean;
 }) {
   const params = new URLSearchParams({
     limit: String(Math.min(Math.max(input.limit ?? 50, 1), 50)),
     offset: String(Math.max(input.offset ?? 0, 0)),
     date_from: input.dateFrom,
     date_to: input.dateTo,
-    metrics: PRODUCT_ADS_CAMPAIGN_METRICS,
-    metrics_summary: "true",
+    ...(input.daily
+      ? { metrics: "cost,total_amount", aggregation_type: "DAILY" }
+      : { metrics: PRODUCT_ADS_CAMPAIGN_METRICS, metrics_summary: "true" }),
   });
 
   return jsonFetch<{
@@ -1745,6 +1750,24 @@ export async function getProductAdsCampaigns(input: {
         "api-version": "2",
       },
     },
+  );
+}
+
+/** Call only after checking the campaign in the linked advertiser's campaign list. */
+export async function getProductAdsCampaignDaily(input: {
+  accessToken: string;
+  siteId: string;
+  campaignId: string;
+  dateFrom: string;
+  dateTo: string;
+}) {
+  const params = new URLSearchParams({
+    date_from: input.dateFrom, date_to: input.dateTo,
+    metrics: "cost,total_amount", aggregation_type: "DAILY",
+  });
+  return jsonFetch<unknown>(
+    `${API}/advertising/${input.siteId}/product_ads/campaigns/${encodeURIComponent(input.campaignId)}?${params.toString()}`,
+    { headers: { Authorization: `Bearer ${input.accessToken}`, "api-version": "2" } },
   );
 }
 

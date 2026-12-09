@@ -3,6 +3,7 @@ import { hasRefund, allocateCents } from "@/lib/sales-economics";
 import { recalculateOrder } from "@/lib/recalculate-order";
 import { prisma } from "@/lib/prisma";
 import { recordOwnListings } from "@/lib/market-intel";
+import { collectSellerCatalog, confirmedPrice, confirmedSellerListing, nonnegativeInt } from "@/lib/ml-catalog-sync-quality";
 import {
   getItemsBulk,
   getItemsCurrentPrices,
@@ -28,142 +29,137 @@ function toDate(value: unknown) {
 }
 
 /**
- * Confere no Mercado Livre os anúncios guardados que saíram da lista do vendedor.
- * Se o anúncio ainda existe e não está encerrado, atualiza o status real; se foi
- * apagado ou encerrado (ou não volta mais), marca como encerrado. Nada é apagado
- * do banco: vendas antigas continuam ligadas ao anúncio.
+ * Só marca encerrado com status/substatus oficial do mesmo vendedor.
+ * Ausência, restrição ou erro no multiget preserva o último estado conhecido.
  */
 async function reconcileUnlisted(accessToken: string, sellerUserId: string, listedIds: string[]) {
   const stale = await prisma.mercadoLivreProduct.findMany({
     where: { sellerUserId, status: { not: "closed" }, mlItemId: { notIn: listedIds } },
     select: { mlItemId: true },
   });
-  if (!stale.length) return 0;
-  let closed = 0;
+  let removed = 0;
+  let statusUnverified = 0;
   for (let i = 0; i < stale.length; i += 50) {
     const chunk = stale.slice(i, i + 50).map((s) => s.mlItemId);
-    const found = new Map((await getItemsBulk({ accessToken, itemIds: chunk })).map((d) => [d.id, d]));
+    const details = await getItemsBulk({ accessToken, itemIds: chunk }).catch(() => []);
+    const found = new Map(details.map((d) => [d.id, d]));
     for (const id of chunk) {
-      const detail = found.get(id);
-      const sub = (detail?.raw as { sub_status?: unknown } | undefined)?.sub_status;
-      const deleted = Array.isArray(sub) && sub.includes("deleted");
-      if (detail && detail.status !== "closed" && !deleted) {
-        await prisma.mercadoLivreProduct.update({ where: { mlItemId: id }, data: { status: detail.status, lastSyncedAt: new Date() } });
+      const listing = confirmedSellerListing(found.get(id), sellerUserId);
+      if (!listing) {
+        statusUnverified += 1;
         continue;
       }
-      await prisma.mercadoLivreProduct.update({ where: { mlItemId: id }, data: { status: "closed", availableQuantity: 0, lastSyncedAt: new Date() } });
-      closed += 1;
+      await prisma.mercadoLivreProduct.update({
+        where: { mlItemId: id, sellerUserId },
+        data: {
+          status: listing.status,
+          availableQuantity: listing.stock ?? undefined,
+          lastSyncedAt: new Date(),
+        },
+      });
+      if (listing.status === "closed") removed += 1;
     }
   }
-  return closed;
+  return { removed, statusUnverified };
 }
 
 export async function syncMercadoLivreProducts(accountId?: string) {
   const session = accountId ? await getMlSessionForAccount(accountId) : await getMlSession();
   const sellerUserId = session.account.mercadoLivreUserId;
   const syncRun = await prisma.syncRun.create({
-    data: { workspaceId: session.account.workspaceId, kind: "ML_PRODUCTS", status: "RUNNING" },
+    data: {
+      workspaceId: session.account.workspaceId,
+      kind: "ML_PRODUCTS",
+      status: "RUNNING",
+      metadata: { sellerUserId },
+    },
   });
+  let itemsRead = 0;
+  let itemsSaved = 0;
+  let total: number | null = null;
 
   try {
-    const ids: string[] = [];
-    let offset = 0;
-    let total = 0;
+    const { ids, total: expected, complete } = await collectSellerCatalog(async (offset) => {
+      const page = await getSellerItemIds({ accessToken: session.accessToken, userId: sellerUserId, limit: 50, offset });
+      if (page.seller_id != null && String(page.seller_id) !== sellerUserId) {
+        throw new Error("O Mercado Livre não confirmou o vendedor desta página.");
+      }
+      return page;
+    });
 
-    do {
-      const page = await getSellerItemIds({
-        accessToken: session.accessToken,
-        userId: sellerUserId,
-        limit: 50,
-        offset,
-      });
-
-      const pageIds = page.results ?? [];
-      ids.push(...pageIds);
-      total = Number(page.paging?.total ?? ids.length);
-      offset += pageIds.length;
-
-      if (pageIds.length === 0 || ids.length >= 200) break;
-    } while (offset < total);
-
-    let saved = 0;
-
+    itemsRead = ids.length;
+    total = expected;
+    let detailsUnavailable = 0;
+    let stockUnavailable = 0;
+    let pricesUnavailable = 0;
+    let visitsUnavailable = 0;
     for (let index = 0; index < ids.length; index += 50) {
       const batchIds = ids.slice(index, index + 50);
       const [details, prices, visits] = await Promise.all([
-        getItemsBulk({
-          accessToken: session.accessToken,
-          itemIds: batchIds,
-        }),
-        getItemsCurrentPrices({
-          accessToken: session.accessToken,
-          itemIds: batchIds,
-        }),
-        getItemsVisitTotals({
-          accessToken: session.accessToken,
-          itemIds: batchIds,
-        }).catch(() => ({} as Record<string, number>)),
+        getItemsBulk({ accessToken: session.accessToken, itemIds: batchIds }),
+        getItemsCurrentPrices({ accessToken: session.accessToken, itemIds: batchIds }),
+        getItemsVisitTotals({ accessToken: session.accessToken, itemIds: batchIds }).catch(() => ({} as Record<string, number>)),
       ]);
+      const byId = new Map(details.map((item) => [item.id, item]));
+      const confirmed = batchIds.flatMap((id) => {
+        const item = byId.get(id);
+        const listing = confirmedSellerListing(item, sellerUserId);
+        if (!item || !listing) return [];
+        return [{ item, listing, price: confirmedPrice(prices[id]), visitsTotal: nonnegativeInt(visits[id]) }];
+      });
+      detailsUnavailable += batchIds.length - confirmed.length;
 
-      for (const item of details) {
-        const price = prices[item.id];
-        await prisma.mercadoLivreProduct.upsert({
-          where: { mlItemId: item.id },
-          update: {
-            sellerUserId,
-            title: item.title,
-            sku: item.sellerSku,
-            categoryId: item.categoryId,
-            status: item.status,
-            listingTypeId: item.listingTypeId,
-            catalogProductId: item.catalogProductId,
-            userProductId: item.userProductId,
-            listingCreatedAt: item.dateCreated ? new Date(item.dateCreated) : null,
-            currentPrice: price,
-            availableQuantity: item.availableQuantity,
-            soldQuantity: apiSold(item.raw) ?? undefined,
-            visitsTotal: visits[item.id] ?? null,
-            permalink: item.permalink,
-            thumbnail: item.thumbnail,
-            freeShipping: item.freeShipping,
-            raw: item.raw as object,
-            lastSyncedAt: new Date(),
-          },
-          create: {
-            mlItemId: item.id,
-            sellerUserId,
-            title: item.title,
-            sku: item.sellerSku,
-            categoryId: item.categoryId,
-            status: item.status,
-            listingTypeId: item.listingTypeId,
-            catalogProductId: item.catalogProductId,
-            userProductId: item.userProductId,
-            listingCreatedAt: item.dateCreated ? new Date(item.dateCreated) : null,
-            currentPrice: price,
-            availableQuantity: item.availableQuantity,
-            soldQuantity: item.soldQuantity,
-            visitsTotal: visits[item.id] ?? null,
-            permalink: item.permalink,
-            thumbnail: item.thumbnail,
-            freeShipping: item.freeShipping,
-            raw: item.raw as object,
-            lastSyncedAt: new Date(),
-          },
-        });
-        saved += 1;
+      for (const { item, listing, price, visitsTotal } of confirmed) {
+        if (listing.status !== "closed") {
+          if (listing.stock === null) stockUnavailable += 1;
+          if (price === null) pricesUnavailable += 1;
+          if (visitsTotal === null) visitsUnavailable += 1;
+        }
+        // On a brand new row, do not present an invented stock of zero.
+        // Wait for a confirmed quantity; existing item keeps its prior stock.
+        if (listing.stock === null) {
+          const result = await prisma.mercadoLivreProduct.updateMany({
+            where: { mlItemId: item.id, sellerUserId },
+            data: {
+              status: listing.status, currentPrice: price ?? undefined,
+              visitsTotal: visitsTotal ?? undefined, soldQuantity: apiSold(item.raw) ?? undefined,
+            },
+          });
+          itemsSaved += result.count;
+          continue;
+        }
+        const data = {
+          sellerUserId,
+          title: item.title,
+          sku: item.sellerSku,
+          categoryId: item.categoryId,
+          status: listing.status,
+          listingTypeId: item.listingTypeId,
+          catalogProductId: item.catalogProductId,
+          userProductId: item.userProductId,
+          listingCreatedAt: item.dateCreated ? new Date(item.dateCreated) : null,
+          currentPrice: price ?? undefined,
+          availableQuantity: listing.stock,
+          soldQuantity: apiSold(item.raw) ?? undefined,
+          visitsTotal: visitsTotal ?? undefined,
+          permalink: item.permalink,
+          thumbnail: item.thumbnail,
+          freeShipping: item.freeShipping,
+          raw: item.raw as object,
+          lastSyncedAt: new Date(),
+        };
+        await prisma.mercadoLivreProduct.upsert({ where: { mlItemId: item.id }, update: data, create: { ...data, mlItemId: item.id } });
+        itemsSaved += 1;
       }
-
-      // Série oficial dos anúncios próprios (vendidos exatos + visitas da API):
-      // calibra a conversão e a idade usadas nas estimativas de terceiros.
+      // Série oficial: indisponibilidade não vira zero nem preço confirmado.
       await recordOwnListings(
         session.account.workspaceId,
-        details.map((item) => ({
+        confirmed.map(({ item, price, visitsTotal }) => ({
           id: item.id,
           title: item.title,
-          price: prices[item.id] ?? (item.currentPrice > 0 ? item.currentPrice : null),
+          price,
           soldQuantity: apiSold(item.raw),
-          visitsTotal: visits[item.id] ?? null,
+          visitsTotal,
           dateCreated: item.dateCreated,
           permalink: item.permalink,
           thumbnail: item.thumbnail,
@@ -173,39 +169,36 @@ export async function syncMercadoLivreProducts(accountId?: string) {
           freeShipping: item.freeShipping,
           fulfillment: item.logisticType === "fulfillment",
         })),
-      ).catch((error) => {
-        console.warn("[market-intel] falha ao registrar leitura oficial", error);
-      });
+      ).catch((error) => console.warn("[market-intel] falha ao registrar leitura oficial", error));
     }
 
-    // Anúncios que o Mercado Livre não lista mais (apagados ou encerrados) não podem
-    // continuar aparecendo como ativos. Só reconcilia com a lista completa em mãos.
-    const removed = ids.length >= total ? await reconcileUnlisted(session.accessToken, sellerUserId, ids) : 0;
-
+    const { removed, statusUnverified } = complete
+      ? await reconcileUnlisted(session.accessToken, sellerUserId, ids)
+      : { removed: 0, statusUnverified: 0 };
+    const truncated = !complete;
+    const partial = truncated || detailsUnavailable > 0 || stockUnavailable > 0 || pricesUnavailable > 0 || statusUnverified > 0;
+    const metadata = {
+      sellerUserId, total, truncated, removed, detailsUnavailable, stockUnavailable,
+      pricesUnavailable, visitsUnavailable, statusUnverified,
+    };
     await prisma.syncRun.update({
       where: { id: syncRun.id },
-      data: {
-        status: "SUCCESS",
-        finishedAt: new Date(),
-        itemsRead: ids.length,
-        itemsSaved: saved,
-        metadata: { total, truncated: ids.length < total, removed },
-      },
+      data: { status: partial ? "PARTIAL" : "SUCCESS", finishedAt: new Date(), itemsRead, itemsSaved, metadata },
     });
-
-    return { itemsRead: ids.length, itemsSaved: saved, total, truncated: ids.length < total, removed };
+    return { itemsRead, itemsSaved, total, truncated, removed, partial, detailsUnavailable, stockUnavailable, pricesUnavailable, visitsUnavailable, statusUnverified };
   } catch (error) {
     await prisma.syncRun.update({
       where: { id: syncRun.id },
       data: {
-        status: "ERROR",
-        finishedAt: new Date(),
+        status: "ERROR", finishedAt: new Date(), itemsRead, itemsSaved, metadata: { sellerUserId, total },
         error: error instanceof Error ? error.message : "Unknown sync error",
       },
     });
     throw error;
   }
 }
+
+const MAX_ORDERS_PER_SYNC = 5000;
 
 export async function syncMercadoLivreOrders(days = 30, accountId?: string) {
   const session = accountId ? await getMlSessionForAccount(accountId) : await getMlSession();
@@ -238,8 +231,17 @@ export async function syncMercadoLivreOrders(days = 30, accountId?: string) {
       total = Number(page.paging?.total ?? orders.length);
       offset += results.length;
 
-      if (results.length === 0 || orders.length >= 2000) break;
+      if (results.length === 0 || orders.length >= MAX_ORDERS_PER_SYNC) break;
     } while (offset < total);
+
+    // Pedido que não mudou desde a última leitura e já tem frete apurado não precisa
+    // de mais 3 consultas (envio, custo e itens do envio): reaproveita o que já foi lido.
+    const known = new Map(
+      (await prisma.mercadoLivreOrder.findMany({
+        where: { sellerUserId, mlOrderId: { in: orders.map((o) => String(o.id ?? "")) } },
+        select: { mlOrderId: true, shippingId: true, shippingCost: true, raw: true },
+      })).map((o) => [o.mlOrderId, o]),
+    );
 
     let saved = 0;
     const shipmentQuotes = new Map<string, Promise<{ cost: number | null; orderIds: string[] | null }>>();
@@ -279,10 +281,21 @@ export async function syncMercadoLivreOrders(days = 30, accountId?: string) {
       let resolvedShipmentId =
         raw.shipping?.id == null ? null : String(raw.shipping.id);
 
-      const orderShipment = await getOrderShipment({
-        accessToken: session.accessToken,
-        orderId: mlOrderId,
-      }).catch(() => null);
+      const previous = known.get(mlOrderId);
+      const previousUpdated = (previous?.raw as { last_updated?: unknown } | null)?.last_updated;
+      const unchanged =
+        previous != null &&
+        previous.shippingCost != null &&
+        raw.last_updated != null &&
+        previousUpdated === raw.last_updated;
+
+      const orderShipment = unchanged
+        ? null
+        : await getOrderShipment({
+            accessToken: session.accessToken,
+            orderId: mlOrderId,
+          }).catch(() => null);
+      if (unchanged) resolvedShipmentId = resolvedShipmentId ?? previous.shippingId;
 
       if (orderShipment) {
         resolvedShipmentId =
@@ -438,8 +451,8 @@ export async function syncMercadoLivreOrders(days = 30, accountId?: string) {
         (item) => item.unitCost == null,
       );
 
-      let realizedShippingCost: number | null = null;
-      if (order.shippingId) {
+      let realizedShippingCost: number | null = unchanged ? Number(previous.shippingCost) : null;
+      if (order.shippingId && !unchanged) {
         let quote = shipmentQuotes.get(order.shippingId);
         if (!quote) {
           quote = Promise.all([
@@ -479,6 +492,12 @@ export async function syncMercadoLivreOrders(days = 30, accountId?: string) {
       saved += 1;
     }
 
+    // Lidos do mais novo para o mais antigo: se o limite cortou a leitura, a janela
+    // completa vai de agora até o pedido mais antigo lido (dias inteiros).
+    const truncated = orders.length < total;
+    const oldest = orders.reduce((min, o) => Math.min(min, toDate(o.date_created)?.getTime() ?? min), Date.now());
+    const coveredDays = truncated ? Math.max(0, Math.floor((Date.now() - oldest) / 86_400_000)) : days;
+
     for (const [shipmentId, shipping] of sharedShipments) {
       const siblings = await prisma.mercadoLivreOrder.findMany({ where: { sellerUserId, shippingId: shipmentId, mlOrderId: { in: shipping.orderIds } }, orderBy: { mlOrderId: "asc" } });
       if (siblings.length !== shipping.orderIds.length || siblings.some((o) => o.status !== "paid" || o.refundDetected)) continue;
@@ -499,11 +518,11 @@ export async function syncMercadoLivreOrders(days = 30, accountId?: string) {
         itemsSaved: saved,
         // o Radar só trata vendas por anúncio como "oficiais" se a janela
         // tiver 30+ dias e nenhum pedido tiver ficado de fora
-        metadata: { sellerUserId, days, total, truncated: orders.length < total },
+        metadata: { sellerUserId, days: coveredDays, requestedDays: days, total, truncated: false, partial: truncated },
       },
     });
 
-    return { itemsRead: orders.length, itemsSaved: saved, total, truncated: orders.length < total };
+    return { itemsRead: orders.length, itemsSaved: saved, total, truncated: truncated && coveredDays < days, coveredDays };
   } catch (error) {
     await prisma.syncRun.update({
       where: { id: syncRun.id },

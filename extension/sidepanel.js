@@ -23,6 +23,7 @@
     edited: new Set(),
     automaticTimer: null,
     calculatorQuote: null,
+    calculatorCostSource: "",
     editCostInputs: false,
   };
   const brl = (n) =>
@@ -67,7 +68,10 @@
     $("autoAnalysis").hidden = !s.obs || s.obs.id !== obs?.id;
     if (!s.obs || s.obs.id !== obs?.id) return;
     const automaticIds = [
+      "salePrice",
       "supplierPrice",
+      "taxPercent",
+      "operatingCost",
       "listingType",
       "logisticType",
       "packageWeight",
@@ -82,7 +86,7 @@
     const d = A.demand(s.insight),
       o = A.decision(obs, s.insight, s.result),
       quote = s.quotes[s.listingType],
-      payout = A.receipt(quote, obs.price);
+      payout = A.receipt(quote, A.listingPrice(s.item, obs));
     const reading = globalThis.RadarMarketModel.assessMarket(obs, s.insight),
       card = A.cardMetrics(obs, s.insight);
     // Sem período de vendas: faixa estimada (visitas × conversão), rotulada e com a conta.
@@ -155,6 +159,13 @@
         (fee == null ? "" : " · " + pct(fee));
     }
     if (s.item) state.item = s.item;
+    if (s.item?.isOwn && s.item.price > 0 && !state.edited.has("salePrice"))
+      $("salePrice").value = Number(s.item.price).toFixed(2).replace(".", ",");
+    if (!state.edited.has("supplierPrice")) state.calculatorCostSource = s.costSource || "";
+    if (!state.edited.has("taxPercent") && s.auth?.authenticated && s.fields.tax !== "")
+      $("taxPercent").value = s.fields.tax;
+    if (!state.edited.has("operatingCost") && s.auth?.authenticated)
+      $("operatingCost").value = s.fields.operating;
     if (s.item?.shippingPackage) {
       for (const [id, key] of [
         ["packageWeight", "weightGrams"],
@@ -192,12 +203,13 @@
     ) {
       state.calcRevision++;
       state.result = null;
+      state.calculatorQuote = null;
       $("calcResult").hidden = true;
     }
     if (
       quote &&
       !$("manualFees").checked &&
-      M.money($("salePrice").value) === obs.price &&
+      M.money($("salePrice").value) === A.listingPrice(s.item, obs) &&
       $("listingType").value === s.listingType &&
       ![
         "salePrice",
@@ -232,6 +244,17 @@
           ? q.fees.shippingCost
           : null;
     $("salePriceReadout").textContent = brl(price);
+    $("calcTaxSettings").hidden = !state.auth?.authenticated || tax != null;
+    $("calcPriceSource").textContent = state.edited.has("salePrice")
+      ? "· valor simulado"
+      : state.item?.isOwn && state.item.price > 0
+        ? "· seu anúncio"
+        : price != null ? "· preço da página" : "";
+    $("editSalePrice").textContent = price == null ? "Informar preço" : "Alterar preço";
+    const cost = M.money($("supplierPrice").value);
+    if (!$("costField").contains(document.activeElement))
+      $("costField").hidden = !state.editCostInputs && !state.edited.has("supplierPrice") &&
+        !!state.calculatorCostSource && cost != null;
     for (const [id, known] of [
       ["shippingField", manualShipping != null || quotedShipping != null],
       ["taxField", tax != null && tax <= 50],
@@ -277,14 +300,22 @@
         tax == null ? "Confirme a alíquota da sua operação" : "Configuração da sua operação",
         tax == null ? "pending" : "confirmed",
       ],
+      ...(state.calculatorCostSource && !state.edited.has("supplierPrice") && cost != null
+        ? [["Custo do produto ou kit", brl(cost), state.calculatorCostSource, "confirmed"]]
+        : []),
     ]) {
       const fact = node("span", null, "calc-fact " + tone);
       fact.append(node("small", label), node("strong", value), node("small", source));
       facts.append(fact);
     }
     $("editCostInputs").textContent = state.editCostInputs
-      ? "Recolher custos confirmados"
-      : "Revisar frete e imposto";
+      ? "Recolher ajustes"
+      : "Ajustar custos";
+    const payout = A.receipt(q, price);
+    const partial = $("calcPartialPayout");
+    partial.hidden = !payout || !!state.result;
+    partial.textContent = !payout ? "" : payout.label + ": " + brl(payout.value) +
+      ". Ainda não é lucro.";
     renderCalculatorComparison();
   }
   function renderCalculatorComparison() {
@@ -397,6 +428,18 @@
       );
     return response?.body?.error || "O Radar não respondeu. Tente novamente.";
   }
+  function renderStart() {
+    const obs = current();
+    const search = state.context?.page === "search" && !obs;
+    const summary = !$("summary").hidden;
+    $("startHere").hidden = !summary || search;
+    $("startProduct").hidden = !obs;
+    $("startEmpty").hidden = Boolean(obs) || search;
+    $("startPrice").textContent = obs?.price != null ? brl(obs.price) : "Não informado";
+    $("publicDetails").hidden = !obs && !search;
+    $("evidenceDetails").hidden = !obs && !search;
+    $("prepareDraft").hidden = !obs;
+  }
   function showTab(name) {
     $("contextCard").classList.toggle("compact", name !== "summary");
     for (const section of document.querySelectorAll(".tab-page"))
@@ -406,6 +449,7 @@
         button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     }
+    renderStart();
     if (name === "calculator") {
       renderCalculatorFields();
       if (!state.result) scheduleCalculation();
@@ -421,6 +465,15 @@
     if (/^MLB(?:U)?\d{5,}$/.test(reference)) url.searchParams.set("referencia", reference);
     window.open(url.toString(), "_blank", "noopener,noreferrer");
   }
+  $("startCalculate").addEventListener("click", () => {
+    if (!current()) return;
+    showTab("calculator");
+    // Move a keyboard or screen-reader user straight to the one field
+    // needed to get started; the remaining controls keep their normal order.
+    const first = !$("priceField").hidden ? $("salePrice") :
+      !$("costField").hidden ? $("supplierPrice") : $("calculate");
+    first.focus();
+  });
   $("prepareDraft").addEventListener("click", openDraftAssistant);
   $("menuPrepareDraft").addEventListener("click", () => {
     $("toolMenu").open = false;
@@ -450,7 +503,7 @@
     el.append(text);
     return el;
   }
-  function renderPage() {
+  function renderPage(preserveDetails = false) {
     const obs = current(),
       search = state.context?.page === "search" && !obs;
     $("backToSearch").hidden = !(obs && state.context?.page === "search");
@@ -515,12 +568,14 @@
       : search
         ? "Selecione anúncios equivalentes em Preços. Você pode simular um produto sem sair da busca."
         : "O Radar não lê outras abas nem navega por anúncios automaticamente.";
+    renderStart();
     $("watchCard").hidden = !obs;
     $("autoAnalysis").hidden = !obs;
     $("searchActions").hidden = !search;
     $("calcEmpty").hidden = Boolean(obs);
     $("calculatorForm").hidden = !obs;
     $("retryApi").hidden = !obs;
+    if (preserveDetails) return;
     $("evidence").replaceChildren(
       evidenceLine(
         "Página aberta por você",
@@ -621,6 +676,7 @@
     state.server = "https://radar.optarys.com.br";
     $("dashboardLink").href = state.server;
     $("monitorLink").href = state.server + "/monitoramento";
+    $("calcTaxSettings").href = state.server + "/configuracoes";
     $("menuMonitorLink").href = state.server + "/monitoramento";
   }
   function resetAnalysis() {
@@ -634,6 +690,7 @@
     state.calcRevision++;
     state.result = null;
     state.calculatorQuote = null;
+    state.calculatorCostSource = "";
     state.editCostInputs = false;
     $("priceField").hidden = true;
     state.calcBusy = false;
@@ -663,7 +720,7 @@
     $("candidateTools").hidden = true;
     $("selectAll").hidden = true;
     $("clearSelection").hidden = true;
-    $("watchButton").textContent = "Monitorar por novas leituras";
+    $("watchButton").textContent = "Salvar para acompanhar";
     $("watchStatus").textContent = "";
     notice("calcStatus", "");
     notice("marketStatus", "");
@@ -677,6 +734,7 @@
             minimumFractionDigits: 2,
             maximumFractionDigits: 2,
           });
+    $("priceField").hidden = M.money($("salePrice").value) != null;
     $("supplierPrice").value = "";
     $("shippingCost").value = "";
     $("kitQuantity").value = "1";
@@ -770,6 +828,39 @@
     );
     showTab("market");
   });
+  function refreshObservedProduct(previous, obs) {
+    renderPage(true);
+    if (state.comparisonTarget?.id === obs.id) state.comparisonTarget = obs;
+
+    const priceChanged = previous.price !== obs.price && !state.edited.has("salePrice");
+    if (priceChanged)
+      $("salePrice").value = obs.price == null
+        ? ""
+        : Number(obs.price).toLocaleString("pt-BR", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          });
+
+    if (
+      priceChanged ||
+      previous.freeShipping !== obs.freeShipping ||
+      previous.fulfillment !== obs.fulfillment ||
+      previous.categoryId !== obs.categoryId
+    ) {
+      state.calcRevision++;
+      state.calculatorQuote = null;
+      state.result = null;
+      $("calcResult").hidden = true;
+      $("reverseResult").hidden = true;
+      if (state.pendingSnapshot) {
+        state.pendingSnapshot = null;
+        $("saveDialog").close();
+      }
+      renderCalculatorFields();
+      if (!$("calculator").hidden) scheduleCalculation();
+    }
+    void analysis.load(obs);
+  }
   async function loadContext(force = false) {
     const requestId = ++state.contextRequest;
     const context = await chrome.runtime
@@ -781,12 +872,20 @@
     );
     if (!force && key === state.key) return;
     state.key = key;
-    const keepFocus =
-      state.context?.tabId === context?.tabId &&
-      state.context?.url === context?.url &&
-      context?.items?.some((i) => i.id === state.focusedId);
+    const samePage =
+      context && state.context?.tabId === context.tabId &&
+      state.context?.url === context.url &&
+      state.context?.page === context.page;
+    const previousProduct = current();
+    const keepFocus = samePage &&
+      context.items?.some((i) => i.id === state.focusedId);
     if (!keepFocus) state.focusedId = null;
     state.context = context;
+    const nextProduct = current();
+    if (!force && samePage && nextProduct && previousProduct?.id === nextProduct.id) {
+      refreshObservedProduct(previousProduct, nextProduct);
+      return;
+    }
     resetAnalysis();
     if (context?.page === "search" && !current()) {
       const stored = await chrome.storage.session.get([
@@ -804,6 +903,7 @@
       showTab("market");
     } else {
       state.comparisonTarget = current();
+      if (!context) showTab("summary");
     }
     const intents = await chrome.storage.session.get(["radarPanelIntent"]);
     if (requestId !== state.contextRequest) return;
@@ -1031,8 +1131,9 @@
       $("manualFeeFields").hidden = false;
       $("calcOptions").open = true;
       $("advancedDetails").open = true;
+      $("commissionPercent").focus();
       notice("calcStatus",
-        "Modo público: informe comissão e tarifa fixa verificadas. O frete também precisa ser informado, mesmo quando for zero.",
+        "Sem login, digite as taxas que você conferiu e o frete pago por você. Se algum valor for zero, informe 0.",
         "warn");
       return;
     }
@@ -1133,6 +1234,7 @@
         return;
       }
       state.result = body;
+      renderCalculatorFields();
       const r = body.result;
       $("calcResult").hidden = false;
       const ads = body.adsSimulation;
@@ -1544,6 +1646,8 @@
         "packageHeight",
         "packageWidth",
         "packageLength",
+        "packageFreeShipping",
+        "shippingCost",
         "manualFees",
         "commissionPercent",
         "fixedFee",
@@ -1614,11 +1718,13 @@
       analysis.selectType(button.dataset.autoType),
     );
   $("usePagePrice").addEventListener("click", () => {
-    const price = current()?.price;
+    const price = A.listingPrice(state.item, current());
     if (!(price > 0)) return;
     $("salePrice").value = Number(price).toFixed(2).replace(".", ",");
     $("salePrice").dispatchEvent(new Event("input", { bubbles: true }));
+    state.edited.delete("salePrice");
     $("priceField").hidden = true;
+    renderCalculatorFields();
   });
   $("editSalePrice").addEventListener("click", () => {
     $("priceField").hidden = !$("priceField").hidden;
@@ -1746,7 +1852,19 @@
     }
   });
   $("logoutButton").addEventListener("click", async () => {
-    await chrome.runtime.sendMessage({ type: "RADAR_AUTH_LOGOUT" });
+    $("logoutButton").disabled = true;
+    let disconnected;
+    try {
+      disconnected = await chrome.runtime.sendMessage({ type: "RADAR_AUTH_LOGOUT" });
+    } catch {
+      disconnected = { error: "Não foi possível desconectar. Recarregue a extensão e tente novamente." };
+    } finally {
+      $("logoutButton").disabled = false;
+    }
+    if (!disconnected || disconnected.error) {
+      $("authStatus").textContent = disconnected?.error || "Não foi possível confirmar a desconexão.";
+      return;
+    }
     state.result = null;
     state.calculatorQuote = null;
     renderCalculatorFields();
@@ -1754,6 +1872,9 @@
     await authStatus();
     await preferences();
     await loadContext(true);
+    if (!disconnected.revokedRemotely) {
+      $("authStatus").textContent = "Conta desconectada neste navegador. Não foi possível confirmar a revogação no servidor.";
+    }
   });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (
@@ -1782,6 +1903,7 @@
         $(id).value = "";
       state.result = null;
       state.calculatorQuote = null;
+      state.calculatorCostSource = "";
       state.editCostInputs = false;
       renderCalculatorFields();
       state.calcRevision++;

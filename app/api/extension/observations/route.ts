@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getExtensionSession } from "@/lib/extension-auth";
+import { getExtensionRadarSession } from "@/lib/extension-auth";
 import { getMarketInsights, recordObservations } from "@/lib/market-intel";
+import { matchesOpportunitySearch } from "@/lib/opportunity-relevance";
 import { observationSchema } from "@/lib/extension-observation";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +21,7 @@ const schema = z.object({
 export async function POST(request: Request) {
   let session;
   try {
-    session = await getExtensionSession(request);
+    session = await getExtensionRadarSession(request);
   } catch (error) {
     return NextResponse.json(
       {
@@ -67,7 +68,7 @@ export async function POST(request: Request) {
       catalogProductId: item.catalogProductId?.toUpperCase() ?? null,
     }));
 
-    await recordObservations({
+    const { ownIds } = await recordObservations({
       workspaceId: session.account.workspaceId,
       sellerUserId: session.account.mercadoLivreUserId,
       source: page === "product" ? "PRODUCT_PAGE" : "SEARCH_CARD",
@@ -75,13 +76,24 @@ export async function POST(request: Request) {
       listings,
     });
 
+    // Saving prices is useful even when computing historical signals fails.
     const insights = await getMarketInsights(
       session.account.workspaceId,
       listings.map((l) => l.id),
-    );
+    ).catch(error => {
+      console.error("[observations/insights]", error);
+      return [];
+    });
 
+    const priced = listings.filter(l => l.price !== null);
+    const comparable = page === "search" && query
+      ? new Set(priced.filter(l => !ownIds.has(l.id) &&
+          matchesOpportunitySearch(query, l.title)).map(l => l.id)).size
+      : null;
     return NextResponse.json({
       items: insights,
+      captured: new Set(priced.map(l => l.id)).size,
+      comparable,
       generatedAt: new Date().toISOString(),
     });
   } catch (error) {

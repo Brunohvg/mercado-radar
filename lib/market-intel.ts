@@ -71,7 +71,7 @@ export async function recordObservations(input: {
   listings: ObservedListing[];
 }) {
   const listings = dedupeById(input.listings);
-  if (!listings.length) return { saved: 0 };
+  if (!listings.length) return { saved: 0, ownIds: new Set<string>() };
 
   const ids = listings.map((l) => l.id);
   const now = new Date();
@@ -209,7 +209,7 @@ export async function recordObservations(input: {
   for (const listing of listings)
     if (watched.has(listing.id))
       await savePageWatch(input.sellerUserId, listing);
-  return { saved: snapshots.length };
+  return { saved: snapshots.length, ownIds: ownSet };
 }
 
 function dedupeById(listings: ObservedListing[]) {

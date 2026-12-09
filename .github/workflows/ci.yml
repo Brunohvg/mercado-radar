@@ -64,19 +64,41 @@ jobs:
       - name: Chromium for extension regression
         run: npx playwright install --with-deps chromium
 
+      - name: Build and check the production ZIP in Chromium
+        run: |
+          node scripts/build-extension.mjs
+          unzip -t dist/mercado-radar-extension.zip
+          node tests/extension-installed-browser.mjs
+
       - name: Extension layout and interaction regression
         run: npm run test:extension
 
+      - name: Listing wizard AI and save-resume browser regression
+        run: node tests/listing-wizard-browser.mjs
+      - name: Advanced listing assistant browser regression
+        run: node tests/listing-advanced-browser.mjs
+      - name: Publicidade dashboard browser regression
+        run: node tests/ads-dashboard-browser.mjs
+
+      - name: Listing improvement live context and review UX
+        run: node tests/listing-improver-browser.mjs
+
+      - name: Listings mobile cards and confirmed editing
+        run: node tests/listings-browser.mjs
+
+      - name: Seller home priorities and mobile layout
+        run: node tests/seller-home-browser.mjs
+
       - name: Market dashboard layout and interaction regression
         run: npm run test:market
-
-      - name: Production extension package
-        run: node scripts/build-extension.mjs
 
       - name: Build
         run: npm run build
         env:
           APP_ENCRYPTION_KEY: build-only-key-not-for-production
+
+      - name: Catalog search and exact-ficha mobile browser regression
+        run: node tests/catalog-review-browser.mjs
 
       - name: Migrations on clean PostgreSQL
         run: npm run db:deploy
@@ -95,8 +117,8 @@ jobs:
       - name: Upload tested Chrome extension
         uses: actions/upload-artifact@v4
         with:
-          name: mercado-radar-extension-0.14.0
-          path: dist/extension-prod/
+          name: mercado-radar-chrome-package
+          path: dist/mercado-radar-extension.zip
           if-no-files-found: error
           retention-days: 14
 

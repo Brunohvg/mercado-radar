@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getMlSession } from "@/lib/mercado-livre";
+import { ordersHistoryCoverage } from "@/lib/order-sync-coverage";
+import { ECONOMICS_VERSION } from "@/lib/sales-economics";
 import { todayInBrazil } from "@/lib/digest-data";
 
 export const dynamic = "force-dynamic";
@@ -20,11 +22,11 @@ export async function GET(request: Request) {
   const seller = session.account.mercadoLivreUserId;
   const now = Date.now();
   const todayStart = new Date(`${todayInBrazil()}T00:00:00-03:00`);
-  const paid = { sellerUserId: seller, status: "paid", refundDetected: false };
+  const paid = { sellerUserId: seller, status: "paid", refundDetected: false, currencyId: "BRL" };
   const sum = async (from: Date, to: Date) => {
     const [all, withProfit] = await Promise.all([
       prisma.mercadoLivreOrder.aggregate({ where: { ...paid, dateCreated: { gte: from, lt: to } }, _sum: { totalAmount: true }, _count: true }),
-      prisma.mercadoLivreOrder.aggregate({ where: { ...paid, dateCreated: { gte: from, lt: to }, profit: { not: null } }, _sum: { profit: true }, _count: true }),
+      prisma.mercadoLivreOrder.aggregate({ where: { ...paid, dateCreated: { gte: from, lt: to }, profit: { not: null }, economicsVersion: ECONOMICS_VERSION, profitabilityStatus: "REALIZED" }, _sum: { profit: true }, _count: true }),
     ]);
     return {
       revenue: Number(all._sum.totalAmount ?? 0),
@@ -34,11 +36,16 @@ export async function GET(request: Request) {
     };
   };
   const end = new Date(now + 60_000);
-  const [current, previous, yesterday, today] = await Promise.all([
+  const coverage = (days: number) => ordersHistoryCoverage({
+    workspaceId: session.account.workspaceId, sellerUserId: seller, days, maxAgeMs: 36 * 3_600_000,
+  }).then((c) => c.complete).catch(() => false);
+  const [current, previous, yesterday, today, dailyCovered, comparisonCovered] = await Promise.all([
     sum(new Date(now - days * DAY), end),
     sum(new Date(now - 2 * days * DAY), new Date(now - days * DAY)),
     sum(new Date(todayStart.getTime() - DAY), todayStart),
     sum(todayStart, end),
+    coverage(2),
+    coverage(days * 2),
   ]);
-  return NextResponse.json({ days, current, previous, yesterday, today }, { headers: { "cache-control": "private, no-store" } });
+  return NextResponse.json({ days, current, previous, yesterday, today, dailyCovered, comparisonCovered }, { headers: { "cache-control": "private, no-store" } });
 }

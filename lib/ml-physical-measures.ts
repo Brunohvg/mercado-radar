@@ -5,6 +5,37 @@ export const DIMENSION_IDS = {
   weight: "SELLER_PACKAGE_WEIGHT",
 } as const;
 
+/** Marketplace ME2 accepts only whole centimeters and grams. Round up so we
+ * don't declare a smaller parcel than the measurements entered by the seller. */
+export function normalizeSellerPackage(input: {
+  heightCm: number;
+  widthCm: number;
+  lengthCm: number;
+  weightGrams: number;
+}) {
+  const { heightCm, widthCm, lengthCm, weightGrams } = input;
+  if (![heightCm, widthCm, lengthCm].every(n => Number.isFinite(n) && n > 0 && n <= 300) ||
+      !Number.isFinite(weightGrams) || weightGrams <= 0 || weightGrams > 100000) {
+    throw new Error("Revise o peso e as dimensões da embalagem de envio.");
+  }
+  return {
+    heightCm: Math.ceil(heightCm),
+    widthCm: Math.ceil(widthCm),
+    lengthCm: Math.ceil(lengthCm),
+    weightGrams: Math.ceil(weightGrams),
+  };
+}
+
+export function sellerPackageAttributes(input: Parameters<typeof normalizeSellerPackage>[0]) {
+  const parcel = normalizeSellerPackage(input);
+  return {
+    [DIMENSION_IDS.height]: `${parcel.heightCm} cm`,
+    [DIMENSION_IDS.width]: `${parcel.widthCm} cm`,
+    [DIMENSION_IDS.length]: `${parcel.lengthCm} cm`,
+    [DIMENSION_IDS.weight]: `${parcel.weightGrams} g`,
+  };
+}
+
 export function numberFromAttribute(
   attributes: Array<{
     id?: string;

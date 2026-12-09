@@ -29,7 +29,7 @@ try {
   await host.locator('[data-radar-owned="product"]').waitFor({ timeout: 10000 });
   const launcher = host.locator('[data-radar-owned="launcher"]');
   await launcher.locator(".launcher-button").click();
-  assert.equal(await launcher.getByText("Painel do Radar", { exact: true }).getAttribute("href"), "https://radar.optarys.com.br/");
+  assert.equal(await launcher.locator("a").filter({ hasText: /Painel do Radar/ }).getAttribute("href", { timeout: 5000 }), "https://radar.optarys.com.br/");
   await host.locator("#native-buy").click();
   assert.equal(await host.locator("#native-buy").getAttribute("data-clicked"), "yes");
   const panel = await browser.newPage();

@@ -591,6 +591,7 @@ export function OpportunityRadar() {
             <a className="clean-primary" href={directSearch} target="_blank" rel="noreferrer">Ver busca no Mercado Livre ↗</a>
             <button type="button" className="clean-secondary" aria-expanded={referenceOpen} aria-controls="opp-reference-links"
               onClick={() => setReferenceOpen(open => !open)}>Comparar por link</button>
+            <a className="clean-secondary" href="/oportunidades">Voltar aos testes da sua loja</a>
           </>}
           {offers > 0 && <details className="opp-more-actions">
             <summary>Mais opções</summary>

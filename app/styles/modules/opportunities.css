@@ -1270,3 +1270,4 @@
 .store-idea-result small { display: block; }
 .store-idea .vr-actions { margin-block-end: 0; }
 @media (max-width: 720px) { .store-idea-fields { grid-template-columns: minmax(0, 1fr); } }
+.store-idea-support { align-self: start; color: var(--ink-700); font-size: .9rem; text-underline-offset: .18em; text-decoration: underline; }

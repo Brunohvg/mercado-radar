@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { AccountHealth } from "@/components/account-health";
+import { formatReputationPercent } from "@/lib/account-health";
 
 type Tile = { key: string; label: string; value: string; sub: string; tone: "good" | "warn" | "risk" | "muted"; href?: string };
 
-const percent = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 2 });
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const get = (url: string) => fetch(url, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 const unavailable = (key: string, label: string, href?: string): Tile => ({
@@ -30,7 +30,7 @@ export function HomeSignals() {
         label: "Reputação",
         value: typeof h.levelLabel === "string" ? h.levelLabel : LEVEL[h.level] ?? "Não informada",
         sub: typeof positive === "number" && Number.isFinite(positive) && positive >= 0 && positive <= 100
-          ? `${percent.format(positive / 100)} de avaliações positivas`
+          ? `${formatReputationPercent(positive)} de avaliações positivas`
           : h.level == null && h.levelLabel !== "Sem cor ainda" ? "Sem dado oficial nesta consulta" : "Cor informada pelo Mercado Livre",
         tone: h.tone ?? "muted",
       });

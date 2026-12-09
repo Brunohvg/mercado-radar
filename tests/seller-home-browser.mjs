@@ -106,7 +106,7 @@ try {
       if (url.pathname === "/api/ml/sales") return reply({}, 502);
       if (url.pathname === "/api/ml/products") return reply({ catalogSync: { state: "PARTIAL" } });
       if (url.pathname === "/api/ml/account-health") return reply({ health: {
-        level: 5, levelLabel: "Verde", ratings: { positivePercent: 100 }, tone: "good",
+        level: 5, levelLabel: "Verde", ratings: { positivePercent: viewport.width === 390 ? 100 : 99.999999 }, tone: "good",
         weakest: { message: "No limite: mais 1 cancelamento" },
       } });
       if (url.pathname === "/api/pilot/briefing") return reply({ actions: [], assumptions: [] });
@@ -118,7 +118,10 @@ try {
     assert.equal(await page.getByRole("link", { name: /Consultar envio pendente/ }).getAttribute("href"), "/assistente-anuncios?rascunho=" + draftId);
     await page.getByRole("region", { name: "Indicadores do período" }).getByText("Não conferido", { exact: true }).waitFor();
     await page.getByRole("link", { name: /Devoluções Não conferido/ }).waitFor();
-    await page.getByRole("button", { name: /Reputação Verde 100% de avaliações positivas/ }).waitFor();
+    await page.getByRole("button", { name: viewport.width === 390
+      ? /Reputação Verde 100% de avaliações positivas/
+      : /Reputação Verde > 99,9999% de avaliações positivas/
+    }).waitFor();
     assert.equal(await page.getByText(/No limite: mais 1/).count(), 0);
     await page.getByRole("heading", { name: "Sem prioridade confirmada" }).waitFor();
     await page.getByText(/Histórico incompleto para os 30 dias/).waitFor();

@@ -25,6 +25,7 @@ type Quote = {
   targetMarginPercent: number;
 };
 type Cause = { code: string; message: string; type?: "error" | "warning"; causeId?: number; field?: string };
+type AiCopy = { title: string; description: string; missingFacts?: string[] };
 type Preflight = { valid: true; preflight?: "VALIDATED" } | { valid: false; preflight: "ME2_WARNING_ONLY" };
 type SavedPublication = { mlItemId: string | null; status: string; publicationResult?: Omit<Published, "mlItemId"> | null };
 type SavedWizard = SavedPublication & { id: string; data: {
@@ -34,7 +35,7 @@ type SavedWizard = SavedPublication & { id: string; data: {
   weightGrams: number | null; heightCm: number | null; widthCm: number | null; lengthCm: number | null;
   packageMeasurementsConfirmed: boolean; suggestedPrice: number | null;
   barcode?: string; sku?: string; publicationChannel?: string; catalogProductId?: string; discountPercent?: number;
-  operatingCost?: number; confirmedFacts?: string; missingFacts?: string[];
+  operatingCost?: number; confirmedFacts?: string; missingFacts?: string[]; factsReviewed?: boolean;
 } };
 type Published = { mlItemId: string; permalink: string | null; message: string; paused: boolean; active?: boolean; status?: "active" | "paused" | "other" | "unknown"; shippingVerified?: boolean; descriptionAdded?: boolean; detailsVerified?: boolean; warningFallback?: boolean };
 
@@ -67,6 +68,11 @@ const stockCount = (value: string, maximum?: number) => {
   return Number.isSafeInteger(quantity) && quantity >= 1 && (!maximum || quantity <= maximum) ? quantity : 0;
 };
 
+function aiReviewItems(items?: string[]) {
+  const valid = (items ?? []).filter((item) => typeof item === "string").map((item) => item.trim().slice(0, 180)).filter(Boolean).slice(0, 12);
+  return valid.length ? valid : ["Título e descrição sugeridos pela IA"];
+}
+
 const money = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const asText = (v: number | null | undefined) => (v == null ? "" : String(v).replace(".", ","));
 
@@ -84,8 +90,10 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 /** Confere o anúncio antes de publicar e oferece ativá-lo depois. */
-export function ListingWizard({ publishingEnabled, initialName = "", initialBase = "" }: { publishingEnabled: boolean; initialName?: string; initialBase?: string }) {
-  const [mode, setMode] = useState<"base" | "new" | null>(initialName ? "new" : null);
+export function ListingWizard({ publishingEnabled, initialName = "", initialBase = "", initialExtensionReference = "", fromExtension = false }: {
+  publishingEnabled: boolean; initialName?: string; initialBase?: string; initialExtensionReference?: string; fromExtension?: boolean;
+}) {
+  const [mode, setMode] = useState<"base" | "new">(initialBase ? "base" : "new");
   const [own, setOwn] = useState<Own[]>([]);
   const [q, setQ] = useState("");
   const [base, setBase] = useState<ListingBase | null>(null);
@@ -118,8 +126,12 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   const [publicationError, setPublicationError] = useState("");
   const [causes, setCauses] = useState<Cause[]>([]);
   const [aiReady, setAiReady] = useState(false);
+  const [aiNote, setAiNote] = useState("");
+  const [aiFacts, setAiFacts] = useState<string[] | null>(null);
+  const [aiReviewed, setAiReviewed] = useState(false);
   const [requestedDraftId, setRequestedDraftId] = useState("");
   const [draftId, setDraftId] = useState<string | null>(null);
+  const [draftNotice, setDraftNotice] = useState("");
   const [resumeState, setResumeState] = useState<"loading" | "none" | "restored" | "error">("loading");
   const [reviewed, setReviewed] = useState<{ fingerprint: string; kind: "validated" | "warning" } | null>(null);
   const [acceptMe2Warning, setAcceptMe2Warning] = useState(false);
@@ -176,7 +188,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
       // A draft with fields only the advanced editor supports must not be rewritten by this wizard.
       if (!d?.categoryId || (d.publicationChannel && d.publicationChannel !== "TRADITIONAL") ||
         d.barcode || d.catalogProductId || d.discountPercent || d.operatingCost ||
-        d.confirmedFacts || d.missingFacts?.length) {
+        d.confirmedFacts) {
         throw new Error("Este rascunho precisa ser aberto no assistente completo.");
       }
       setMode("new");
@@ -185,6 +197,10 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
       setTitle(d.title);
       setSku(d.sku ?? "");
       setDescription(d.description);
+      if (d.missingFacts?.length || (d.factsReviewed === false && d.description.trim())) {
+        setAiFacts(aiReviewItems(d.missingFacts));
+        setAiReviewed(d.factsReviewed === true);
+      }
       setPictures(d.imageUrls);
       setAttributes(d.attributes);
       setCategoryId(d.categoryId);
@@ -219,6 +235,9 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
     try {
       const { base: b } = await call<{ base: ListingBase }>(`/api/listing-drafts/from-item?id=${id}`);
       setBase(b);
+      setAiFacts(null);
+      setAiNote("");
+      setAiReviewed(false);
       setMode("base");
       setTitle(b.title);
       setSku("");
@@ -248,20 +267,39 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
     }
   }
 
-  async function findCategory() {
+  async function prepareDraft(withAi: boolean) {
     if (name.trim().length < 3) return setError("Escreva o nome do produto com pelo menos 3 letras.");
+    const productName = name.trim();
     setBusy("category");
     setError("");
+    setAiNote("");
     try {
-      const r = await call<{ suggestions: Array<{ categoryId: string; categoryName: string }> }>("/api/ml/category-predict", { method: "POST", body: JSON.stringify({ title: name.trim() }) });
+      const r = await call<{ suggestions: Array<{ categoryId: string; categoryName: string }> }>("/api/ml/category-predict", { method: "POST", body: JSON.stringify({ title: productName }) });
       setSuggestions(r.suggestions ?? []);
       const first = r.suggestions?.[0];
       if (!first) return setError("O Mercado Livre não sugeriu categoria para esse nome. Tente descrever o produto com outras palavras.");
       setCategoryId(first.categoryId);
       setCategoryName(first.categoryName);
       if (categoryId && first.categoryId !== categoryId) setAttributes({});
-      if (!title) setTitle(name.trim().slice(0, 120));
+      const initialTitle = productName.slice(0, 120);
+      setTitle((current) => current || initialTitle);
       await loadAttributes(first.categoryId);
+      if (!withAi) return;
+      if (description || (title && title !== productName)) {
+        setAiNote("A categoria foi organizada. Mantive seu título e sua descrição atuais.");
+        return;
+      }
+      setBusy("draft-ai");
+      try {
+        // For a new product only the seller's name is known. Don't copy category example values as facts.
+        const result = await requestAiCopy(productName, first.categoryName);
+        setTitle((current) => current === initialTitle ? result.title.slice(0, 120) : current);
+        setDescription((current) => current || result.description);
+        setAiFacts(aiReviewItems(result.missingFacts));
+        setAiReviewed(false);
+      } catch {
+        setAiNote("A categoria está pronta. A IA não completou o texto agora; escreva na etapa Produto ou tente de novo por lá.");
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não consegui achar a categoria.");
     } finally {
@@ -269,19 +307,25 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
     }
   }
 
+  function requestAiCopy(productName: string, category: string, brand = "", confirmedFacts = "") {
+    return call<AiCopy>("/api/ai/listing-draft", {
+      method: "POST",
+      body: JSON.stringify({ name: productName, brand, category, confirmedFacts: confirmedFacts.slice(0, 1500) }),
+    });
+  }
+
   async function writeWithAi() {
     setBusy("ai");
-    setError("");
+    setAiNote("");
     try {
       const facts = attrs.filter((a) => attributes[a.id]).map((a) => `${a.name}: ${attributes[a.id]}`).join("\n");
-      const r = await call<{ title: string; description: string }>("/api/ai/listing-draft", {
-        method: "POST",
-        body: JSON.stringify({ name: (title || name).trim(), brand: attributes.BRAND ?? "", category: categoryName, confirmedFacts: facts.slice(0, 1500) }),
-      });
-      setTitle(r.title.slice(0, 120));
-      setDescription(r.description);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "A IA não respondeu agora. Escreva à mão.");
+      const result = await requestAiCopy((title || name).trim(), categoryName, attributes.BRAND, facts);
+      setTitle((current) => current === title ? result.title.slice(0, 120) : current);
+      setDescription((current) => current === description ? result.description : current);
+      setAiFacts(aiReviewItems(result.missingFacts));
+      setAiReviewed(false);
+    } catch {
+      setAiNote("A IA não respondeu agora. Você pode editar o texto à mão sem perder o que já preencheu.");
     } finally {
       setBusy("");
     }
@@ -334,7 +378,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   const currentQuoteInputKey = useRef("");
   currentQuoteInputKey.current = quoteInputKey + "|" + price;
   const quote = priced?.inputKey === quoteInputKey && priced.value.price === num(price) ? priced.value : null;
-  const fingerprint = JSON.stringify([title, sku, description, categoryId, attributes, pictures, cost, kit, stock, listingType, logisticType, freeShipping, dims, measured, quote?.price]);
+  const fingerprint = JSON.stringify([title, sku, description, aiReviewed, categoryId, attributes, pictures, cost, kit, stock, listingType, logisticType, freeShipping, dims, measured, quote?.price]);
   // Qualquer mudança no que vai para o Mercado Livre invalida a conferência anterior.
 
   const lastFingerprint = useRef(fingerprint);
@@ -412,6 +456,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
     { label: !quote ? "Calcular o lucro do preço" : "Preço que dê lucro", id: "wiz-price", ready: Boolean(quote && quote.profit > 0) },
   ];
   const checks = [...productChecks, ...offerChecks];
+  if (aiFacts) checks.push({ label: "Revisar o texto sugerido pela IA", id: "wiz-ai-review", ready: aiReviewed });
   const missing = checks.filter((item) => !item.ready);
   const reviewKind = reviewed?.fingerprint === fingerprint ? reviewed.kind : null;
   const readyToPublish = reviewKind !== null && Boolean(quote);
@@ -424,33 +469,64 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
 
   function draftData() {
     return {
-      name: (name || title).trim().slice(0, 180),
+      name: (name.trim() || title.trim()).slice(0, 180),
       brand: (attributes.BRAND ?? "").slice(0, 90),
       sku: sku.trim().slice(0, 100),
       categoryId,
       categoryName,
       title: title.trim().slice(0, 120),
       description: description.trim(),
-      factsReviewed: true,
+      factsReviewed: !aiFacts || aiReviewed,
+      missingFacts: aiFacts ?? [],
       packageMeasurementsConfirmed: measured,
       imageUrls: pictures,
       attributes: Object.fromEntries(Object.entries(publishAttrs).filter(([, v]) => v.trim())),
       stock: stockN,
-      costPerUnit: costN,
-      kitQuantity: kitN,
+      costPerUnit: Number.isFinite(costN) ? costN : null,
+      kitQuantity: kitN || 1,
       discountPercent: 0,
       operatingCost: 0,
       listingType,
       logisticType,
       freeShipping: quote?.freeShipping ?? freeShipping,
       ...pkg,
-      suggestedPrice: quote?.price ?? null,
+      suggestedPrice: quote?.price ?? (num(price) > 0 ? num(price) : null),
       profit: quote?.profit ?? null,
       marginPercent: quote?.marginPercent ?? null,
     };
   }
 
+  async function persistDraft() {
+    const saved = await call<{ draft: { id: string } }>("/api/listing-drafts", {
+      method: "POST",
+      body: JSON.stringify({ id: draftId ?? undefined, data: draftData() }),
+    });
+    setDraftId(saved.draft.id);
+    const resumeUrl = new URL(window.location.href);
+    resumeUrl.searchParams.set("rascunho", saved.draft.id);
+    window.history.replaceState(null, "", resumeUrl);
+    return saved.draft.id;
+  }
+
+  async function saveDraft() {
+    if (needsStatusCheck || busy || !categoryId || (name.trim() || title.trim()).length < 3) return;
+    setBusy("save");
+    setError("");
+    setDraftNotice("");
+    setReviewed(null);
+    setAcceptMe2Warning(false);
+    try {
+      await persistDraft();
+      setDraftNotice("Rascunho salvo. Você pode voltar por este endereço. Nada foi enviado ao Mercado Livre.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não consegui salvar o rascunho.");
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function verify() {
+    if (missing.length) return;
     setBusy("validate");
     setError("");
     setPublicationError("");
@@ -458,12 +534,8 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
     setReviewed(null);
     setAcceptMe2Warning(false);
     try {
-      const saved = await call<{ draft: { id: string } }>("/api/listing-drafts", { method: "POST", body: JSON.stringify({ id: draftId ?? undefined, data: draftData() }) });
-      setDraftId(saved.draft.id);
-      const resumeUrl = new URL(window.location.href);
-      resumeUrl.searchParams.set("rascunho", saved.draft.id);
-      window.history.replaceState(null, "", resumeUrl);
-      const result = await call<Preflight>("/api/listing-drafts/publication", { method: "POST", body: JSON.stringify({ id: saved.draft.id, action: "validate" }) });
+      const id = await persistDraft();
+      const result = await call<Preflight>("/api/listing-drafts/publication", { method: "POST", body: JSON.stringify({ id, action: "validate" }) });
       if (lastFingerprint.current !== fingerprint) return;
       if (result.valid === true) setReviewed({ fingerprint, kind: "validated" });
       else if (result.valid === false && result.preflight === "ME2_WARNING_ONLY") setReviewed({ fingerprint, kind: "warning" });
@@ -579,7 +651,14 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   const filtered = own.filter((p) => p.status !== "closed" && (!q.trim() || (p.title + " " + p.mlItemId).toLowerCase().includes(q.trim().toLowerCase()))).slice(0, 8);
   const started = mode === "base" ? Boolean(base) : Boolean(categoryId);
   const currentDraftId = draftId ?? requestedDraftId;
-  const advancedHref = "/assistente-anuncios?modo=completo" + (currentDraftId ? "&rascunho=" + encodeURIComponent(currentDraftId) : "");
+  const advancedQuery = new URLSearchParams({ modo: "completo" });
+  if (currentDraftId) advancedQuery.set("rascunho", currentDraftId);
+  else if (fromExtension) {
+    advancedQuery.set("origem", "extensao");
+    if (name.trim()) advancedQuery.set("produto", name.trim());
+    if (initialExtensionReference) advancedQuery.set("referencia", initialExtensionReference);
+  }
+  const advancedHref = "/assistente-anuncios?" + advancedQuery.toString();
   const causeAction = (cause: Cause) => {
     if (cause.field === "sku") return { id: "wiz-sku", label: "Revisar SKU" };
     if (cause.field === "shipping.logisticType" && !modeConflict) return { id: "wiz-shipping", label: "Revisar envio" };
@@ -670,13 +749,13 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
       <section className="clean-panel wiz-step" id="wiz-start">
         <h2><span>1</span> De onde partir?</h2>
         <div className="wiz-start">
-          <button type="button" className={"wiz-tile" + (mode === "base" ? " is-on" : "")} onClick={() => setMode("base")}>
+          <button type="button" className={"wiz-tile" + (mode === "base" ? " is-on" : "")} disabled={busy !== ""} onClick={() => setMode("base")}>
             <strong>Parecido com um anúncio meu</strong>
             <small>Outra cor, outro tamanho de kit ou um produto da mesma linha. Copia categoria, ficha, fotos e medidas.</small>
           </button>
-          <button type="button" className={"wiz-tile" + (mode === "new" ? " is-on" : "")} onClick={() => { setMode("new"); setBase(null); }}>
+          <button type="button" className={"wiz-tile" + (mode === "new" ? " is-on" : "")} disabled={busy !== ""} onClick={() => { setMode("new"); setBase(null); }}>
             <strong>Produto novo</strong>
-            <small>Escreva o nome e o Radar acha a categoria e a ficha técnica.</small>
+            <small>Comece pelo nome. O Radar busca a categoria e prepara o preenchimento.</small>
           </button>
         </div>
 
@@ -686,7 +765,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
             <ul>
               {filtered.map((p) => (
                 <li key={p.mlItemId}>
-                  <button type="button" className={base?.sourceId === p.mlItemId ? "is-on" : ""} disabled={busy === "base"} onClick={() => void pickBase(p.mlItemId)}>
+                  <button type="button" className={base?.sourceId === p.mlItemId ? "is-on" : ""} disabled={busy !== ""} onClick={() => void pickBase(p.mlItemId)}>
                     {p.thumbnail ? <img src={p.thumbnail.replace(/^http:\/\//i, "https://")} alt="" /> : <span className="wiz-thumb">ML</span>}
                     <span>
                       <strong>{p.title}</strong>
@@ -702,10 +781,18 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
         )}
 
         {mode === "new" && (
-          <form className="wiz-new" onSubmit={(e) => { e.preventDefault(); void findCategory(); }}>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Ilhós nº 54 alumínio dourado 1000 peças" aria-label="Nome do produto" />
-            <button type="submit" className="vr-btn" disabled={busy !== ""}>{busy === "category" ? "Procurando…" : "Achar categoria"}</button>
-          </form>
+          <>
+            <form className="wiz-new" onSubmit={(e) => { e.preventDefault(); void prepareDraft(aiReady); }}>
+              <input value={name} maxLength={180} onChange={(e) => setName(e.target.value)} disabled={busy !== ""} placeholder="Ex.: Kit 4 fitas florais, 2 verdes e 2 marrons" aria-label="Nome do produto" aria-describedby="wiz-start-help" />
+              <button type="submit" className="vr-btn" disabled={busy !== "" || name.trim().length < 3}>
+                {busy === "category" ? "Buscando categoria…" : busy === "draft-ai" ? "Preparando texto…" : aiReady ? "Montar rascunho com IA" : "Começar rascunho"}
+              </button>
+              {aiReady && <button type="button" className="vr-btn vr-btn--ghost" disabled={busy !== "" || name.trim().length < 3} onClick={() => void prepareDraft(false)}>Começar sem IA</button>}
+            </form>
+            <p className="wiz-hint" id="wiz-start-help">{fromExtension
+              ? (initialExtensionReference ? "Referência pública " + initialExtensionReference + ". " : "") + "Confira se o nome descreve o seu produto; a extensão não confirmou marca, quantidade nem embalagem."
+              : "Inclua marca, modelo ou conteúdo do kit se souber. O Radar não publica nem preenche estoque, preço ou envio a partir desse nome."}</p>
+          </>
         )}
       </section>
 
@@ -716,7 +803,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
           <div className="wiz-field">
             <label htmlFor="wiz-cat">Categoria</label>
             {suggestions.length > 1 ? (
-              <select id="wiz-cat" value={categoryId} onChange={(e) => { const s = suggestions.find((x) => x.categoryId === e.target.value); setCategoryId(e.target.value); setCategoryName(s?.categoryName ?? ""); setAttributes({}); void loadAttributes(e.target.value); }}>
+              <select id="wiz-cat" value={categoryId} disabled={busy !== ""} onChange={(e) => { const s = suggestions.find((x) => x.categoryId === e.target.value); setCategoryId(e.target.value); setCategoryName(s?.categoryName ?? ""); setAttributes({}); void loadAttributes(e.target.value); }}>
                 {suggestions.map((s) => <option key={s.categoryId} value={s.categoryId}>{s.categoryName}</option>)}
               </select>
             ) : (
@@ -726,7 +813,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
 
           <div className="wiz-field">
             <label htmlFor="wiz-title">Título <small>{title.length}/60 recomendados</small></label>
-            <input id="wiz-title" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} placeholder="Produto + marca + modelo + característica principal" />
+            <input id="wiz-title" value={title} maxLength={120} onChange={(e) => { setTitle(e.target.value); setAiReviewed(false); }} placeholder="Produto + marca + modelo + característica principal" />
             {title.length > 60 && <small className="wiz-hint">Títulos até 60 letras aparecem inteiros na busca do Mercado Livre.</small>}
           </div>
 
@@ -774,13 +861,32 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
 
           <div className="wiz-field">
             <label htmlFor="wiz-desc">Descrição <small>{description.trim().length} letras</small></label>
-            <textarea id="wiz-desc" rows={6} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="O que vem na embalagem, medidas, material, para que serve." />
+            <textarea id="wiz-desc" rows={6} value={description} onChange={(e) => { setDescription(e.target.value); setAiReviewed(false); }} placeholder="O que vem na embalagem, medidas, material, para que serve." />
+            {aiNote && <p className="wiz-note" role="status">{aiNote}</p>}
+            {aiFacts && (
+              <div className="wiz-block">
+                <p className="wiz-hint">A IA sugeriu o texto. Mantenha só o que você confirmar no produto real.</p>
+                {aiFacts.length > 0 && <p className="wiz-hint">Sugestões do que conferir: {aiFacts.join("; ")}.</p>}
+                <label id="wiz-ai-review" className="wiz-check">
+                  <input type="checkbox" checked={aiReviewed} onChange={(e) => setAiReviewed(e.target.checked)} />
+                  <span>Revisei o título e a descrição e confirmei os dados do produto.</span>
+                </label>
+              </div>
+            )}
             {aiReady && (
               <button type="button" className="vr-btn vr-btn--ghost wiz-ai" disabled={busy !== ""} onClick={() => void writeWithAi()}>
                 {busy === "ai" ? "Escrevendo…" : "Escrever título e descrição com IA"}
               </button>
             )}
           </div>
+          {!needsStatusCheck && (
+            <div className="wiz-actions">
+              <button type="button" className="vr-btn vr-btn--ghost" disabled={busy !== ""} onClick={() => void saveDraft()}>
+                {busy === "save" ? "Salvando…" : "Salvar rascunho"}
+              </button>
+            </div>
+          )}
+          {draftNotice && <p role="status" className="wiz-ok">{draftNotice}</p>}
         </section>
       )}
 

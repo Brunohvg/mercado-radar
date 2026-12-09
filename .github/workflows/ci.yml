@@ -73,6 +73,9 @@ jobs:
       - name: Extension layout and interaction regression
         run: npm run test:extension
 
+      - name: Listing wizard AI and save-resume browser regression
+        run: node tests/listing-wizard-browser.mjs
+
       - name: Market dashboard layout and interaction regression
         run: npm run test:market
 

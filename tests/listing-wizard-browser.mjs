@@ -41,7 +41,8 @@ const dom = bundleFile(require.resolve("react-dom/client"));
 const wizard = bundleFile(resolve(root, "components/listing-wizard.tsx"));
 const js = `(() => {const process={env:{NODE_ENV:"production"}}, modules={${[...modules].map(([id, code]) => `${JSON.stringify(id)}:function(module,exports,require){\n${code}\n}`).join(",\n")}}, cache={}; function require(id){if(cache[id])return cache[id].exports;const m=cache[id]={exports:{}};modules[id](m,m.exports,require);return m.exports;}
 const React=require(${JSON.stringify(react)}), Client=require(${JSON.stringify(dom)});const Component=require(${JSON.stringify(wizard)}).ListingWizard;
-Client.createRoot(document.getElementById("app")).render(React.createElement(Component,{publishingEnabled:true,initialName:"Fita floral"}));})();`;
+const query = new URLSearchParams(location.search);
+Client.createRoot(document.getElementById("app")).render(React.createElement(Component,{publishingEnabled:true,initialName:query.get("produto")||"Fita floral",fromExtension:query.get("origem")==="extensao",initialExtensionReference:query.get("referencia")||""}));})();`;
 const server = createServer((request, response) => {
   const path = new URL(request.url, "http://localhost").pathname;
   if (path === "/test-client.js")
@@ -216,6 +217,90 @@ try {
   await page.setViewportSize({ width: 320, height: 720 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []);
+  const aiPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  aiPage.setDefaultTimeout(8000);
+  const modelRequests = [];
+  const writeRequests = [];
+  let modelFails = false;
+  let aiSaved;
+  await aiPage.route("**/api/**", async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    const respond = (json, status = 200) => route.fulfill({ status, json });
+    if (path === "/api/ml/products") return respond({ products: [] });
+    if (path === "/api/ml/seller-shipping") return respond({ choices: [], defaultType: null });
+    if (path === "/api/ai/status") return respond({ configured: true });
+    if (path === "/api/ml/category-predict") {
+      assert.equal(route.request().postDataJSON().title, "Kit 4 fitas florais");
+      return respond({ suggestions: [{ categoryId: "MLB1234", categoryName: "Fitas" }] });
+    }
+    if (path === "/api/ml/category-attributes") return respond({
+      required: [{ id: "BRAND", name: "Marca", required: true, values: [{ id: "1", name: "Apenas exemplo" }] }],
+      additional: [],
+    });
+    if (path === "/api/ai/listing-draft") {
+      modelRequests.push(route.request().postDataJSON());
+      if (modelFails) return respond({ error: "offline no fixture" }, 503);
+      return respond({ title: "Kit 4 Fitas Florais", description: "O kit tem quatro fitas florais. Confira a composição e as medidas na sua embalagem.", missingFacts: ["Composição", "Medidas"] });
+    }
+    if (path === "/api/listing-drafts" && route.request().method() === "POST") {
+      aiSaved = route.request().postDataJSON().data;
+      return respond({ draft: { id } });
+    }
+    if (path === "/api/listing-drafts" && url.searchParams.get("id") === id) {
+      return respond({ draft: { id, status: "DRAFT", data: aiSaved, mlItemId: null } });
+    }
+    writeRequests.push(path);
+    return respond({ error: "unexpected write" }, 404);
+  });
+  const entry = base + "?origem=extensao&produto=Kit+4+fitas+florais&referencia=MLB123456";
+  await aiPage.goto(entry);
+  assert.equal(await aiPage.getByLabel("Nome do produto").inputValue(), "Kit 4 fitas florais");
+  await aiPage.getByText(/Referência pública MLB123456/).waitFor();
+  await aiPage.getByRole("button", { name: "Montar rascunho com IA" }).click();
+  await aiPage.getByText(/Sugestões do que conferir: Composição; Medidas/).waitFor();
+  assert.equal(await aiPage.locator("#wiz-title").inputValue(), "Kit 4 Fitas Florais");
+  assert.match(await aiPage.locator("#wiz-desc").inputValue(), /quatro fitas florais/);
+  assert.equal(await aiPage.locator("#wiz-attr-BRAND").inputValue(), "");
+  assert.equal(await aiPage.locator("#wiz-stock").inputValue(), "");
+  assert.equal(await aiPage.locator("#wiz-cost").inputValue(), "");
+  assert.equal(await aiPage.getByLabel("Preço de venda").inputValue(), "");
+  assert.equal(await aiPage.getByLabel("Peso total (g)").inputValue(), "");
+  assert.deepEqual(modelRequests[0], { name: "Kit 4 fitas florais", brand: "", category: "Fitas", confirmedFacts: "" });
+  const review = aiPage.getByRole("checkbox", { name: /Revisei o título e a descrição/ });
+  assert.equal(await review.isChecked(), false);
+  assert.equal(await aiPage.getByRole("link", { name: "Revisar o texto sugerido pela IA" }).count(), 1);
+  await review.check();
+  assert.equal(await aiPage.getByRole("link", { name: "Revisar o texto sugerido pela IA" }).count(), 0);
+  await aiPage.locator("#wiz-desc").fill("Mudei o texto e preciso revisá-lo novamente.");
+  assert.equal(await review.isChecked(), false);
+  assert.equal(await aiPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await aiPage.getByRole("button", { name: "Salvar rascunho" }).click();
+  await aiPage.getByText(/Rascunho salvo. Você pode voltar/).waitFor();
+  assert.equal(aiSaved.factsReviewed, false);
+  assert.deepEqual(aiSaved.missingFacts, ["Composição", "Medidas"]);
+  assert.equal(aiSaved.costPerUnit, null);
+  assert.equal(aiSaved.stock, 0);
+  assert.equal(aiSaved.suggestedPrice, null);
+  await aiPage.reload();
+  await aiPage.getByText(/Rascunho recuperado/).waitFor();
+  assert.equal(await aiPage.locator("#wiz-desc").inputValue(), "Mudei o texto e preciso revisá-lo novamente.");
+  assert.equal(await review.isChecked(), false);
+
+  await aiPage.goto(entry);
+  await aiPage.getByRole("button", { name: "Começar sem IA" }).click();
+  assert.equal(await aiPage.locator("#wiz-title").inputValue(), "Kit 4 fitas florais");
+  assert.equal(modelRequests.length, 1);
+
+  modelFails = true;
+  await aiPage.goto(entry);
+  await aiPage.getByRole("button", { name: "Montar rascunho com IA" }).click();
+  await aiPage.getByText(/A categoria está pronta. A IA não completou o texto/).waitFor();
+  assert.equal(await aiPage.locator("#wiz-title").inputValue(), "Kit 4 fitas florais");
+  assert.equal(await aiPage.locator("#wiz-desc").isEditable(), true);
+  assert.equal(await aiPage.locator("#wiz-desc").inputValue(), "");
+  assert.equal(modelRequests.length, 2);
+  assert.deepEqual(writeRequests, []);
   console.log("Listing wizard browser fixture passed.");
 } finally {
   await browser.close();

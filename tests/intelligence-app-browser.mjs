@@ -290,6 +290,10 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.getByText("Orçamento e preço de venda (opcionais)").click();
     await page.getByLabel("Quanto pode investir?").fill("500");
     await page.getByRole("button", { name: "Buscar fornecedores", exact: true }).click();
+    await page.getByRole("heading", {name:/Resultados para .*Ilhós Baxmann/}).waitFor();
+    await page.getByText(/Nenhum estudo é criado só por pesquisar/).waitFor();
+    await page.getByText(/Busca automática desligada/).waitFor();
+    await page.getByRole("button", {name:"Salvar estudo e registrar cotações"}).click();
     await page.waitForURL(/\/onde-comprar\/[^/]+/);
     await page.getByRole("heading", { name: "Fornecedores para este produto" }).waitFor();
     const summary = page.getByRole("region", { name: "Resumo do estudo" });

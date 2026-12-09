@@ -534,6 +534,30 @@ try {
       }
     },
   );
+  await check("supplier preview is read-only; only explicit saving preserves its result", async () => {
+    const options = await req("/api/sourcing/opportunities", cookieA);
+    const query = "Matriz de teste para ilhós nº 54";
+    const preview = await req("/api/sourcing/preview", cookieA, "POST", {title:query});
+    assert.equal(preview.status,200,preview.text);
+    assert.equal(preview.json.search.status,"DESLIGADO");
+    assert.ok(preview.json.search.manualLinks.length > 0);
+    assert.ok(preview.json.previewId);
+    assert.equal((await req("/api/sourcing/opportunities", cookieA)).json.opportunities.length, options.json.opportunities.length);
+    assert.equal((await req("/api/sourcing/preview","", "POST",{title:query})).status,401);
+    assert.equal((await req("/api/sourcing/preview",cookieB,"POST",{title:"Anúncio MLBU888000012",mlItemId:"MLBU888000012"})).status,422);
+    const foreign = await req("/api/sourcing/opportunities",cookieB,"POST",{title:query,previewId:preview.json.previewId});
+    const saved = await req("/api/sourcing/opportunities",cookieA,"POST",{title:query,previewId:preview.json.previewId});
+    assert.equal(foreign.status,201,foreign.text);
+    assert.equal(saved.status,201,saved.text);
+    try {
+      const foreignStudy = await req("/api/sourcing/opportunities/" + foreign.json.opportunity.id,cookieB);
+      const ownStudy = await req("/api/sourcing/opportunities/" + saved.json.opportunity.id,cookieA);
+      assert.equal(foreignStudy.json.opportunity.searchSnapshot,null);
+      assert.equal(ownStudy.json.opportunity.searchSnapshot.status,"DESLIGADO");
+    } finally {
+      await db.query('DELETE FROM "SourcingOpportunity" WHERE id=ANY($1::text[])',[ [foreign.json.opportunity.id,saved.json.opportunity.id] ]);
+    }
+  });
   await check(
     "sourcing journey: product, supplier, CNPJ, quote, viability and isolation",
     async () => {

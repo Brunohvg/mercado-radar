@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { consumeIntelligenceRequest } from "@/lib/intelligence-access";
 import { sourcingUser, sourcingError, SourcingError, noStore } from "@/lib/sourcing/service";
 import { extractIdentity, isValidGtin, searchTermsFor, type ProductIdentity } from "@/lib/sourcing/identity";
-import { braveProvider, searchSuppliers, withAiResearch } from "@/lib/sourcing/search";
-import { aiSupplierSearchEnabled, runAiSupplierResearch } from "@/lib/sourcing/ai-research-run";
+import { searchSuppliers } from "@/lib/sourcing/search";
+import { searchWithConfiguredSources } from "@/lib/sourcing/provider-search";
 import type { ListingInsights } from "@/lib/marketplaces/types";
 import type { Prisma } from "@/generated/prisma/client";
 
@@ -50,25 +49,8 @@ export async function POST(_request: Request, { params }: Params) {
       select: {id:true, supplier:{select:{name:true}}, opportunityId:true, quotedAt:true, unitPrice:true, validUntil:true},
     });
     const previousQuotes = quotes.map(q => ({ id:q.id, name:q.supplier.name, unitPrice:Number(q.unitPrice), at:q.quotedAt, study:q.opportunityId, validUntil:q.validUntil }));
-    const key = process.env.BRAVE_SEARCH_API_KEY?.trim();
-    const useAi = aiSupplierSearchEnabled();
-    if (key || useAi) {
-      try {
-        await consumeIntelligenceRequest(user.workspaceId, user.workspace.dailyRequestLimit);
-      } catch (error) {
-        if (!(error instanceof Error) || !("code" in error) || error.code !== "QUOTA") throw error;
-        const fallback = await searchSuppliers(identity, null);
-        return NextResponse.json({ search: { ...fallback, previousQuotes, message: "Limite diário atingido. A pesquisa manual continua disponível." } }, noStore);
-      }
-    }
-    let outcome = await searchSuppliers(identity, key ? braveProvider(key) : null);
-    if (useAi) {
-      const insights = opportunity.marketInsights as ListingInsights | null;
-      const { research, candidates } = await runAiSupplierResearch(identity, {
-        categoryPath: insights?.category?.data?.path ?? [],
-      });
-      outcome = withAiResearch(outcome, research, candidates);
-    }
+    const insights = opportunity.marketInsights as ListingInsights | null;
+    const outcome = await searchWithConfiguredSources(user, identity, insights?.category?.data?.path);
     const search = { ...outcome, previousQuotes };
     if (outcome.status === "OK" || !opportunity.searchSnapshot) await prisma.sourcingOpportunity.updateMany({
       where: {

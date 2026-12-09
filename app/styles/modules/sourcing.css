@@ -342,3 +342,11 @@
   .vr-home-studies .vr-study { padding: 14px 16px; }
   .vr-home-studies .vr-study-next { grid-row: auto; white-space: normal; }
 }
+
+.vr-supplier-preview { min-width: 0; border-block-start: 1px solid var(--line); padding-block-start: .9rem; display: grid; gap: .55rem; overflow-wrap: anywhere; }
+.vr-supplier-preview :is(h3,p) { margin: 0; }
+.vr-supplier-preview > button { justify-self: start; }
+.vr-supplier-preview > small { color: var(--ink-700); }
+.vr-supplier-preview-list { list-style: none; padding: 0; margin: 0; }
+.vr-supplier-preview-list li { display: grid; padding-block: .5rem; border-block-start: 1px solid var(--line); gap: .25rem; }
+.vr-supplier-preview-actions { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-block: .25rem; }

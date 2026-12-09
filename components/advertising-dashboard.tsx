@@ -82,6 +82,7 @@ export function AdvertisingDashboard() {
   const [days, setDays] = useState<7 | 30>(30);
   const [overview, setOverview] = useState<{ days: number; data: AdsPayload | null }>();
   const [version, setVersion] = useState(0);
+  const [openCampaign, setOpenCampaign] = useState<string | null>(null);
   const [section, setSection] = useState<"overview" | "campaigns" | "decisions">("overview");
   const stats = days === 30 ? ads : overview?.days === days ? overview.data : null;
   const loadingStats = days === 30 ? loading : overview?.days !== days;
@@ -337,15 +338,19 @@ export function AdvertisingDashboard() {
         ) : <ul className="pub-campaign-grid">
           {campaignRows.map((c, i) => {
             const rate = c.metricsConfirmed && c.metrics.totalAmount > 0 ? pct(100 * c.metrics.cost / c.metrics.totalAmount) : "—";
-            return <li key={c.id ?? c.name + i}>
+            return <li key={c.id ?? c.name + i} className={openCampaign === c.id && c.id ? "pub-campaign-expanded" : undefined}>
               <header><h3>{c.name}</h3><span>{c.status === "active" ? "Ativa" : c.status === "paused" ? "Pausada" : "Outra situação"}</span></header>
               <dl className="pub-numbers">
                 <div><dt>Orçamento médio/dia</dt><dd>{c.budget == null || !Number.isFinite(c.budget) ? "—" : money.format(c.budget)}</dd></div>
                 <div><dt>Gasto</dt><dd>{c.metricsConfirmed ? money.format(c.metrics.cost) : "—"}</dd></div>
                 <div><dt>Vendas atribuídas</dt><dd>{c.metricsConfirmed ? money.format(c.metrics.totalAmount) : "—"}</dd></div>
-                <div><dt>Gasto / vendas (ACOS)</dt><dd>{rate}</dd></div>
+                <div><dt>Quanto da venda foi para Ads</dt><dd>{rate}</dd></div>
               </dl>
               {c.metricsConfirmed && c.metrics.cost > 0 && !c.metrics.totalAmount && <p className="pub-campaign-note">{partialAds ? "Vendas não confirmadas na consulta parcial." : "Houve gasto, mas nenhuma venda atribuída no período."}</p>}
+              {c.id && /^\d{1,20}$/.test(c.id) && <button type="button" className="clean-secondary pub-campaign-view" aria-expanded={openCampaign === c.id} onClick={() => setOpenCampaign(openCampaign === c.id ? null : c.id)}>
+                {openCampaign === c.id ? "Fechar gráficos" : "Ver gráficos da campanha"}
+              </button>}
+              {c.id && openCampaign === c.id && <AdsPerformance days={days} version={version} campaign={{ id: c.id, name: c.name }} />}
             </li>;
           })}
         </ul>}
@@ -378,7 +383,7 @@ async function sendAct(body: Act) {
 function planFor(item: PortfolioItem, groups: AdGroup[], allowPause: boolean) {
   const sponsored = groups.length === 1 ? groups[0] : null;
   if (allowPause && item.action === "Pausar e revisar" && sponsored?.status === "active")
-    return { label: "Pausar anúncio pago", text: "O anúncio pago deste produto para de gastar agora. As vendas normais continuam e você pode reativar depois.", step: { action: "PAUSE", mlItemId: item.id } as Act };
+    return { label: "Pausar anúncio pago", text: "O anúncio pago deste produto para de gastar agora. O anúncio continua à venda, sem patrocínio. Você pode reativar o patrocínio depois.", step: { action: "PAUSE", mlItemId: item.id } as Act };
   return null;
 }
 

@@ -301,6 +301,15 @@ globalThis.fetch = async (input, init) => {
         id === item ? 600 : [900, 700, 354, 326, 0][Number(id.at(-1)) - 1],
     });
   }
+  if (new Headers(init?.headers).get("authorization") === "Bearer test-campaign-detail-access") {
+    if (url.pathname === "/advertising/advertisers") return json({ advertisers: [{ advertiser_id: 123, site_id: "MLB" }] });
+    if (url.pathname === "/advertising/MLB/advertisers/123/product_ads/campaigns/search") {
+      return json({ paging: { total: 1 }, results: [{ id: 456 }] });
+    }
+    if (/^\/advertising\/MLB\/product_ads\/campaigns\/(456|999)$/.test(url.pathname)) {
+      return json([{ date: url.searchParams.get("date_to"), cost: 12, total_amount: 30 }]);
+    }
+  }
   if (
     url.pathname.startsWith("/user-products/") ||
     url.pathname.startsWith("/products") ||

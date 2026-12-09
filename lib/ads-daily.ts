@@ -25,3 +25,12 @@ export function readAdsDays(rows: unknown[], dateFrom: string, dateTo: string) {
   }
   return [...found.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
+
+export function advertiserListsCampaign(rows: unknown, campaignId: string) {
+  return Array.isArray(rows) && rows.some((row) => {
+    if (row == null || typeof row !== "object" || !Object.hasOwn(row, "id")) return false;
+    const id = (row as { id: unknown }).id;
+    return typeof id === "string" ? id === campaignId :
+      typeof id === "number" && Number.isSafeInteger(id) && String(id) === campaignId;
+  });
+}

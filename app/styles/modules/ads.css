@@ -485,3 +485,6 @@
   .pub-charts, .pub-campaign-grid { grid-template-columns: minmax(0, 1fr); }
   .pub-period > small { margin: 0; width: 100%; }
 }
+.pub-campaign-grid > .pub-campaign-expanded { grid-column: 1 / -1; }
+.pub-campaign-view { justify-self: start; min-height: 44px; }
+.pub-campaign-expanded .pub-performance { width: 100%; box-sizing: border-box; margin-top: 4px; }

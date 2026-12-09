@@ -1753,6 +1753,24 @@ export async function getProductAdsCampaigns(input: {
   );
 }
 
+/** Call only after checking the campaign in the linked advertiser's campaign list. */
+export async function getProductAdsCampaignDaily(input: {
+  accessToken: string;
+  siteId: string;
+  campaignId: string;
+  dateFrom: string;
+  dateTo: string;
+}) {
+  const params = new URLSearchParams({
+    date_from: input.dateFrom, date_to: input.dateTo,
+    metrics: "cost,total_amount", aggregation_type: "DAILY",
+  });
+  return jsonFetch<unknown>(
+    `${API}/advertising/${input.siteId}/product_ads/campaigns/${encodeURIComponent(input.campaignId)}?${params.toString()}`,
+    { headers: { Authorization: `Bearer ${input.accessToken}`, "api-version": "2" } },
+  );
+}
+
 export async function getProductAdsAdGroups(input: {
   accessToken: string;
   siteId: string;

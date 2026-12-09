@@ -344,6 +344,14 @@ try {
       await db.query('DELETE FROM "ListingDraft" WHERE id=$1 AND "workspaceId"=$2', [draft.json.draft.id, userA.workspaceId]);
     }
   });
+  await check("opportunity search does not replace the query with the category's popular listings", async () => {
+    const result = await req("/api/ml/opportunity-search", cookieA, "POST", { query: "fita floral", categoryId: "MLB1234" });
+    assert.equal(result.status, 200, result.text);
+    assert.deepEqual(result.json.bestSellers, []);
+    assert.deepEqual(result.json.opportunities, []);
+    assert.equal(result.json.summary, null);
+    assert.equal(result.json.category.id, null);
+  });
   await check("market observations match the query and stay within the workspace when catalog offers are missing", async () => {
     for (const user of [userA, userB]) await insert("MarketItem", {
       workspaceId:user.workspaceId, id:prefix+user.id, title:"Microfone condensador QA", lastPrice:87.5, updatedAt:now,

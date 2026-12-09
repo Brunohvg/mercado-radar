@@ -27,14 +27,17 @@ export default async function ListingAssistantPage({
   searchParams: Promise<Params>;
 }) {
   const params = await searchParams;
-  // Caminho simples por padrão; estudo de compra, concorrente, extensão e catálogo usam o assistente completo.
-  const advanced = params.modo === "completo" || Boolean(params.estudo || params.cotacao || params.origem || params.referencia);
+  // The extension hands off public context only. Studies, catalog and competitor analysis retain the complete flow.
+  const fromExtension = params.origem === "extensao";
+  const referenceId = single(params.referencia);
+  const extensionReference = fromExtension && /^MLBU?\d{5,15}$/.test(referenceId) ? referenceId : "";
+  const advanced = params.modo === "completo" || Boolean(params.estudo || params.cotacao || (!fromExtension && (params.origem || params.referencia)));
   if (!advanced) {
     return (
       <main className="shell">
         <AppNavigation />
         <section className="content routed-content">
-          <ListingWizard publishingEnabled={process.env.RADAR_ENABLE_PUBLISHING === "true"} initialName={single(params.produto)} initialBase={single(params.base)} />
+          <ListingWizard publishingEnabled={process.env.RADAR_ENABLE_PUBLISHING === "true"} initialName={single(params.produto)} initialBase={single(params.base)} initialExtensionReference={extensionReference} fromExtension={fromExtension} />
         </section>
       </main>
     );

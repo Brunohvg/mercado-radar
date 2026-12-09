@@ -507,15 +507,24 @@ try {
       trendCalls += 1;
       return route.fulfill({ json: { trends: [{ keyword: "iphone 15", position: 1 }] } });
     });
-    await page.route("**/api/ml/opportunity-search", (route) => route.fulfill({ json: {
-      generatedAt: stamp, query: "fita floral", category: { id: "MLB123", name: "Música", source: "PREDICTED" },
-      summary: null, observed: [], opportunities: [],
-      bestSellers: [{ id: "MLB12345678", title: "Disco de vinil", price: 90, position: 1 }],
-      message: "O catálogo não retornou fichas compatíveis.",
-    }}));
+    let requests = [];
+    await page.route("**/api/ml/opportunity-search", (route) => {
+      const request = route.request().postDataJSON();
+      requests.push(request);
+      const imported = request.referenceIds?.includes("MLB2016900886");
+      return route.fulfill({ json: {
+        generatedAt: stamp, query: "fita floral", category: { id: "MLB123", name: "Música", source: "PREDICTED" },
+        summary: null, marketStatus: "RESTRICTED", opportunities: [],
+        observed: imported ? [{id:"MLB2016900886", title:"Kit 2 Rolos Fita Floral", price:25.5, seller:null, source:"Link conferido no Mercado Livre",
+          at:stamp, daily:null, days:null, permalink:"https://produto.mercadolivre.com.br/MLB-2016900886_JM"}] : [],
+        manual: imported ? {requested:1,accepted:1} : {requested:0,accepted:0},
+        bestSellers: [{ id: "MLB12345678", title: "Disco de vinil", price: 90, position: 1 }],
+        message: "O catálogo não retornou fichas compatíveis.",
+      }});
+    });
     await page.setViewportSize({width: 320,height: 850});
     await page.goto(base + "/opportunities?q=fita+floral");
-    await page.getByRole("heading", {name:"Ainda não dá para decidir", exact:true}).waitFor();
+    await page.getByRole("heading", {name:"Nenhuma oferta confirmada no Radar", exact:true}).waitFor();
     assert.equal(await page.getByText("Disco de vinil", { exact: true }).count(), 0);
     assert.equal(await page.getByText("O que mais vende em Música", { exact: true }).count(), 0);
     assert.equal(await page.getByRole("link", { name:/Ver busca no Mercado Livre/ }).getAttribute("href"), "https://lista.mercadolivre.com.br/fita-floral");
@@ -527,6 +536,20 @@ try {
         .slice(0, 14).map((node) => [node.tagName, node.className, Math.round(node.getBoundingClientRect().right), node.clientWidth, node.scrollWidth]),
     }));
     assert.ok(layout.page <= layout.width, JSON.stringify(layout));
+    await page.getByRole("button", {name:"Comparar por link",exact:true}).click();
+    await page.locator("#opp-reference-text").fill("https://example.org/MLB2016900886");
+    await page.getByRole("button", {name:"Conferir ofertas",exact:true}).click();
+    await page.getByRole("alert").filter({hasText:/Use o link completo/}).waitFor();
+    assert.equal(requests.length, 1);
+    await page.locator("#opp-reference-text").fill("https://produto.mercadolivre.com.br/MLB-2016900886-kit-fita-floral-_JM?tracking=ignored");
+    await page.getByRole("button", {name:"Conferir ofertas",exact:true}).click();
+    await page.getByText("1 de 1 links entraram na comparação.", {exact:true}).waitFor();
+    assert.deepEqual(requests.at(-1).referenceIds, ["MLB2016900886"]);
+    await page.getByRole("link", {name:"Kit 2 Rolos Fita Floral",exact:true}).waitFor();
+    await page.getByRole("button", {name:"Atualizar ofertas",exact:true}).click();
+    await page.getByText("1 de 1 links entraram na comparação.", {exact:true}).waitFor();
+    assert.deepEqual(requests.at(-1).referenceIds, ["MLB2016900886"]);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.getByRole("button", {name:"Limpar busca",exact:true}).click();
     assert.equal(new URL(page.url()).searchParams.has("q"), false);
     await page.getByText("Explorar ideias sem um produto em mente", {exact:true}).click();

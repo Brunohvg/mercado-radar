@@ -327,3 +327,34 @@ export function classifyCompetitor(
     comparable: false,
   };
 }
+
+/** Extract a small set of listing IDs, never catalogue IDs or shortened URLs. */
+export function parseOpportunityReferenceIds(value: string) {
+  if (value.length > 12_000) throw new Error("Cole até 8 links ou códigos MLB.");
+  const ids = new Set<string>();
+  for (const line of value.trim().split(/\s+/).filter(Boolean)) {
+    let item: ReturnType<typeof parseCompetitorQuery>;
+    try {
+      // Typical shared links include tracking parameters. Keep the actual listing
+      // identifier but do not send the link or its tracking data to the server.
+      const text = /^https?:|^www\./i.test(line) ? safeMlLink(line.startsWith("www.") ? "https://" + line : line) : null;
+      if (text) {
+        const url = new URL(text);
+        for (const key of [...url.searchParams.keys()]) {
+          if (!["wid", "item_id", "pdp_filters"].includes(key)) url.searchParams.delete(key);
+        }
+        url.hash = "";
+        item = parseCompetitorQuery(url.href);
+      } else {
+        item = parseCompetitorQuery(line);
+      }
+    } catch {
+      throw new Error("Use o link completo de um anúncio do Mercado Livre ou seu código MLB. Links encurtados não funcionam aqui.");
+    }
+    if (!item.id || item.catalog) throw new Error("Use o link de uma oferta específica, não o link geral do catálogo.");
+    ids.add(item.id);
+    if (ids.size > 8) throw new Error("Compare até 8 anúncios por vez.");
+  }
+  if (!ids.size) throw new Error("Cole pelo menos um link de anúncio ou código MLB.");
+  return [...ids];
+}

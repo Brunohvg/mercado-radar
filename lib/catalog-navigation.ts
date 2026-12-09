@@ -12,8 +12,7 @@ export function catalogSearchSeed(context: ListingContext) {
   return value(context.produto).slice(0, 180);
 }
 
-/** Rebuild only our listing URL from validated context. No caller-supplied redirect destination. */
-function withContext(path: string, context: ListingContext) {
+function contextParams(context: ListingContext) {
   const params = new URLSearchParams();
   const cuid = /^c[a-z0-9]{20,30}$/;
   if (value(context.modo) === "completo") params.set("modo", "completo");
@@ -29,7 +28,31 @@ function withContext(path: string, context: ListingContext) {
   if (/^MLB\d{5,15}$/.test(base)) params.set("base", base);
   const product = catalogSearchSeed(context);
   if (product) params.set("produto", product);
-  const query = params.toString();
+  return params;
+}
+
+/** Old bookmarks and new links share an entry point. Unknown extras never open another interface. */
+export function listingAssistantEntry(input: ListingContext) {
+  const params = contextParams(input);
+  const origin = params.get("origem");
+  const referenceId = params.get("referencia") ?? "";
+  const fromExtension = origin === "extensao";
+  const market = origin === "concorrencia" && Boolean(referenceId);
+  const studyId = params.get("estudo") ?? "";
+  const quoteId = params.get("cotacao") ?? "";
+  const quoteContext = Boolean(studyId && quoteId);
+  return {
+    advanced: params.get("modo") === "completo" || (!fromExtension && (quoteContext || market)),
+    draftId: params.get("rascunho") ?? "",
+    product: params.get("produto") ?? "",
+    base: params.get("base") ?? "",
+    fromExtension, market, referenceId, studyId, quoteId, quoteContext,
+  };
+}
+
+/** Rebuild only our listing URL from validated context. No caller-supplied redirect destination. */
+function withContext(path: string, context: ListingContext) {
+  const query = contextParams(context).toString();
   return query ? path + "?" + query : path;
 }
 

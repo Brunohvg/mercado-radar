@@ -399,6 +399,9 @@
       if (searchAnalysis.key) resetSearchAnalysis();
       return;
     }
+    // A connection change clears this flag. Redrawing prices while signed out
+    // stays local and does not keep attempting an upload.
+    if (searchAnalysis.needsLogin) return;
     const key = JSON.stringify([value.url, value.items]);
     if (searchAnalysis.key === key && (!retry || searchAnalysis.status === "loading")) return;
     resetSearchAnalysis();

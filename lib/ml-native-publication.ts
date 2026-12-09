@@ -80,24 +80,69 @@ export type NativeListingExpectation = {
   model: "LEGACY" | "USER_PRODUCTS"; price: number; quantity: number;
   listingType: "CLASSIC" | "PREMIUM"; logisticType: string; freeShipping: boolean; sku?: string;
 };
+function normalizedNativeTitle(value: unknown) {
+  // Mercado Livre applies capitalization (for example "12 mm" → "12 Mm").
+  // Do not drop punctuation, accents, number tokens or words.
+  return typeof value === "string"
+    ? value.normalize("NFC").replace(/\s+/g, " ").trim().toLocaleLowerCase("pt-BR")
+    : null;
+}
+
+function nativeSkuMatches(data: ObjectRecord | null, expected: string | undefined) {
+  if (!expected) return true;
+  const observed: unknown[] = [data?.seller_custom_field];
+  if (Array.isArray(data?.attributes)) {
+    for (const value of data.attributes) {
+      const attr = record(value);
+      if (attr?.id !== "SELLER_SKU") continue;
+      observed.push(attr.value_name);
+      if (Array.isArray(attr.values)) observed.push(...attr.values.map(v => record(v)?.name));
+    }
+  }
+  // Require at least one confirmed value, and no conflicting value from
+  // either representation. Null/blank means the API didn't supply a value.
+  const present = observed.filter(v => v != null && (typeof v !== "string" || v.trim() !== ""));
+  return present.length > 0 && present.every(v => typeof v === "string" && skuKey(v) === skuKey(expected));
+}
+
 export function checkNativeListing(item: unknown, expected: NativeListingExpectation) {
   const data = record(item);
   const shipping = record(data?.shipping);
-  const expectedTitle = expected.title.normalize("NFC").replace(/\s+/g, " ").trim();
-  const candidateTitle = expected.model === "USER_PRODUCTS" ? data?.family_name : data?.title;
-  const titleMatches = typeof candidateTitle === "string" && candidateTitle.normalize("NFC").replace(/\s+/g, " ").trim() === expectedTitle;
+  const expectedTitle = normalizedNativeTitle(expected.title);
+  const marketplaceTitle = normalizedNativeTitle(data?.title);
+  const familyTitle = normalizedNativeTitle(data?.family_name);
+  const linkedNativeProduct = typeof data?.user_product_id === "string" && /^MLBU\d+$/.test(data.user_product_id);
+  const titleMatches = expectedTitle !== null && expectedTitle !== "" && (expected.model === "USER_PRODUCTS"
+    ? familyTitle === expectedTitle || (linkedNativeProduct && marketplaceTitle === expectedTitle)
+    : marketplaceTitle === expectedTitle);
   const owned = data?.id === expected.itemId && String(data.seller_id ?? "") === expected.sellerId;
   const paused = owned && data.status === "paused";
   const active = owned && data.status === "active";
+  const status = paused ? "paused" : active ? "active" : owned && typeof data.status === "string" && data.status.trim() ? "other" : "unknown";
   const shippingVerified = owned && shipping?.mode === "me2" &&
     shipping.logistic_type === expected.logisticType && shipping.free_shipping === expected.freeShipping;
-  const skuMatches = !expected.sku || skuKey(marketplaceAttributeValue(data, "SELLER_SKU") ?? "") === skuKey(expected.sku);
-  const detailsVerified = owned && titleMatches && skuMatches &&
-    data.category_id === expected.categoryId && typeof data.price === "number" &&
-    Math.round(data.price * 100) === Math.round(expected.price * 100) &&
-    data.available_quantity === expected.quantity && data.currency_id === "BRL" &&
-    data.listing_type_id === (expected.listingType === "CLASSIC" ? "gold_special" : "gold_pro");
-  return { owned, paused, active, shippingVerified, detailsVerified };
+  const conditions = {
+    title: titleMatches,
+    sku: nativeSkuMatches(data, expected.sku),
+    category: data?.category_id === expected.categoryId,
+    price: typeof data?.price === "number" && Math.round(data.price * 100) === Math.round(expected.price * 100),
+    quantity: data?.available_quantity === expected.quantity,
+    currency: data?.currency_id === "BRL",
+    listingType: data?.listing_type_id === (expected.listingType === "CLASSIC" ? "gold_special" : "gold_pro"),
+  };
+  const differences = owned ? Object.entries(conditions).filter(([, matches]) => !matches).map(([field]) => field) : [];
+  const detailsVerified = owned && differences.length === 0;
+  return { owned, paused, active, status, shippingVerified, detailsVerified, differences };
+}
+
+export function trustedNativeListingPermalink(item: unknown): string | null {
+  const raw = record(item)?.permalink;
+  if (typeof raw !== "string") return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" && !url.username && !url.password && !url.port &&
+      ["produto.mercadolivre.com.br", "www.mercadolivre.com.br"].includes(url.hostname) ? url.href : null;
+  } catch { return null; }
 }
 
 export async function readNativeListing(input: { accessToken: string; itemId: string; description?: boolean }, fetcher = fetch): Promise<unknown> {

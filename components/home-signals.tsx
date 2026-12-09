@@ -25,13 +25,19 @@ export function HomeSignals() {
       const h = b?.health;
       if (!h) return set(unavailable("rep", "Reputação"));
       const positive = h.ratings?.positivePercent;
+      const rates = new Map<string, number | null>(
+        Array.isArray(h.metrics) ? h.metrics.map((m: { key: string; ratePercent: number | null }) => [m.key, m.ratePercent]) : [],
+      );
+      const noIssues = ["claims", "cancellations", "delayed"].every((key) => rates.get(key) === 0);
+      const neutralOnly = positive === 0 && h.ratings?.neutralPercent === 100 && h.ratings?.negativePercent === 0;
       set({
         key: "rep",
         label: "Reputação",
         value: typeof h.levelLabel === "string" ? h.levelLabel : LEVEL[h.level] ?? "Não informada",
-        sub: typeof positive === "number" && Number.isFinite(positive) && positive >= 0 && positive <= 100
-          ? `${formatReputationPercent(positive)} de avaliações positivas`
-          : h.level == null && h.levelLabel !== "Sem cor ainda" ? "Sem dado oficial nesta consulta" : "Cor informada pelo Mercado Livre",
+        sub: noIssues ? "0% em reclamações, cancelamentos e atrasos"
+          : !neutralOnly && typeof positive === "number" && Number.isFinite(positive) && positive >= 0 && positive <= 100
+            ? `${formatReputationPercent(positive)} de avaliações positivas`
+            : h.level == null && h.levelLabel !== "Sem cor ainda" ? "Sem dado oficial nesta consulta" : "Cor informada pelo Mercado Livre",
         tone: h.tone ?? "muted",
       });
     });

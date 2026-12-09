@@ -304,7 +304,9 @@ export function answerQuestion(question: string, facts: StoreFacts): AssistantAn
     const rep = facts.reputation;
     if (!rep) return { intent, title: "Reputação", lines: ["Não consegui ler sua reputação no Mercado Livre agora. Tente de novo em alguns minutos."], link: null };
     const lines = [rep.headline];
-    if (rep.ratings.positivePercent !== null) lines.push(formatReputationPercent(rep.ratings.positivePercent) + " de avaliações positivas.");
+    const neutralOnly = rep.ratings.positivePercent === 0 && rep.ratings.neutralPercent === 100 && rep.ratings.negativePercent === 0;
+    if (!neutralOnly && rep.ratings.positivePercent !== null)
+      lines.push(formatReputationPercent(rep.ratings.positivePercent) + " de avaliações positivas (indicador separado do termômetro).");
     for (const m of rep.metrics) {
       const period = reputationPeriodLabel(m.period);
       const rate = m.ratePercent !== null ? formatReputationPercent(m.ratePercent) : "taxa não informada";

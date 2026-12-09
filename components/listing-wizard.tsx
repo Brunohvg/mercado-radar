@@ -36,7 +36,7 @@ type SavedWizard = SavedPublication & { id: string; data: {
   barcode?: string; sku?: string; publicationChannel?: string; catalogProductId?: string; discountPercent?: number;
   operatingCost?: number; confirmedFacts?: string; missingFacts?: string[];
 } };
-type Published = { mlItemId: string; permalink: string | null; message: string; paused: boolean; shippingVerified?: boolean; descriptionAdded?: boolean; detailsVerified?: boolean; warningFallback?: boolean };
+type Published = { mlItemId: string; permalink: string | null; message: string; paused: boolean; active?: boolean; status?: "active" | "paused" | "other" | "unknown"; shippingVerified?: boolean; descriptionAdded?: boolean; detailsVerified?: boolean; warningFallback?: boolean };
 
 function shippingCause(value: string) {
   return /shipping|logistic|package|dimension|measures|peso|embalagem|\bme[12]\b/i.test(value);
@@ -512,6 +512,8 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
           permalink: draft.publicationResult?.permalink ?? null,
           message: draft.publicationResult?.message ?? "Anúncio criado. Confira a situação no Mercado Livre.",
           paused: draft.publicationResult?.paused === true,
+          active: draft.publicationResult?.active === true,
+          status: draft.publicationResult?.status,
           shippingVerified: draft.publicationResult?.shippingVerified,
           descriptionAdded: draft.publicationResult?.descriptionAdded,
           detailsVerified: draft.publicationResult?.detailsVerified,
@@ -526,6 +528,24 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
       }
     } catch {
       setPublicationError("Não consegui consultar o rascunho agora. Não reenvie até confirmar a situação.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function reconcilePublished() {
+    if (!draftId || !published || busy) return;
+    setBusy("status");
+    setError("");
+    try {
+      const result = await call<Published>("/api/listing-drafts/publication", {
+        method: "POST", body: JSON.stringify({ id: draftId, action: "reconcile" }),
+      });
+      if (result.mlItemId !== published.mlItemId) throw new Error("O retorno não corresponde ao anúncio salvo.");
+      setPublished(result);
+      setActivated(result.active === true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não consegui confirmar a situação agora.");
     } finally {
       setBusy("");
     }
@@ -588,17 +608,20 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
     return (
       <section className="wiz">
         <div className="clean-panel wiz-done">
-          <p className="vr-eyebrow">Anúncio criado</p>
+          <p className="vr-eyebrow">{activated || published.active ? "Anúncio ativo" : published.paused ? "Anúncio criado, ainda pausado" : "Anúncio criado"}</p>
           <h1>{title}</h1>
           <p>
-            Código <strong>{published.mlItemId}</strong>. {activated ? "Já está ativo e aparecendo para os compradores." : published.message}
+            Código <strong>{published.mlItemId}</strong>. {activated || published.active ? "Status ativo confirmado no Mercado Livre." : published.message}
           </p>
           <div className="wiz-actions">
-            {!activated && publishedOfferVerified && activationPrice > 0 && stockN > 0 && (
+            {!activated && !published.active && publishedOfferVerified && activationPrice > 0 && stockN > 0 && (
               <button type="button" className="vr-btn" disabled={busy !== ""} onClick={() => void activate()}>
                 {busy === "activate" ? "Ativando…" : "Ativar agora"}
               </button>
             )}
+            <button type="button" className="vr-btn vr-btn--ghost" disabled={busy !== "" || !draftId} onClick={() => void reconcilePublished()}>
+              {busy === "status" ? "Consultando situação…" : "Consultar situação no Mercado Livre"}
+            </button>
             {published.permalink && (
               <a className="vr-btn vr-btn--ghost" href={published.permalink} target="_blank" rel="noreferrer">
                 Ver no Mercado Livre ↗

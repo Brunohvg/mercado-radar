@@ -43,7 +43,8 @@ const canonical = {
 
 function fixture(options = {}) {
   let row = {
-    id, status: "REVIEW", workspaceId: "store1", mlItemId: null, validation: {}, updatedAt: new Date(),
+    id, status: options.draftStatus ?? "REVIEW", workspaceId: "store1", mlItemId: options.draftItem ?? null,
+    validation: options.draftValidation ?? {}, updatedAt: new Date(),
     content: {
       name: "Fita Floral 2 + 2", title: canonical.family_name, description,
       packageMeasurementsConfirmed: true, categoryId: canonical.category_id, publicationChannel: "TRADITIONAL",
@@ -62,6 +63,7 @@ function fixture(options = {}) {
   const findDraft = async ({ where }) => where.id === row.id && where.workspaceId === row.workspaceId ? row : null;
   const updateDraft = async ({ where, data }) => {
     if (where.id !== row.id || where.workspaceId !== row.workspaceId ||
+        (where.mlItemId && where.mlItemId !== row.mlItemId) ||
         (where.updatedAt && where.updatedAt !== row.updatedAt) ||
         (typeof where.status === "string" && where.status !== row.status) ||
         (where.status?.in && !where.status.in.includes(row.status))) return { count: 0 };
@@ -124,7 +126,7 @@ function fixture(options = {}) {
     "@/lib/prisma": { prisma },
     "@/lib/workspace-auth": { requireUser: async () => ({ workspaceId: "store1" }) },
     "@/lib/mercado-livre": { getMlSession: async () => ({
-      accessToken: "synthetic", account: { workspaceId: "store1", mercadoLivreUserId: "123", scopes: "read write" },
+      accessToken: "synthetic", account: { workspaceId: options.accountWorkspace ?? "store1", mercadoLivreUserId: "123", scopes: options.scopes ?? "read write" },
     }) },
     "@/lib/ml-listing-cost-quote": { quoteMarketplaceListing: async () => ({
       fee: { commissionPercent: 12, fixedFee: 0, saleFeeAmount: 3.83 }, shipping: { shippingCost: 6.85 },
@@ -145,9 +147,10 @@ function fixture(options = {}) {
   const run = compileFunction(routeJs, ["require", "exports", "module", "fetch", "process", "console"]);
   run(name => Object.hasOwn(deps, name) ? deps[name] : requireReal(name), module.exports, module, fakeFetch,
     { env: { RADAR_ENABLE_PUBLISHING: "true" } }, { error() {} });
-  const request = async (action, data = {}) => {
+  const request = async (action, data = {}, origin) => {
     const r = await module.exports.POST(new Request("https://radar.example.com/api/listing-drafts/publication", {
       method: "POST", body: JSON.stringify({ action, id, ...data }),
+      ...(origin ? { headers: { Origin: origin } } : {}),
     }));
     return { status: r.status, data: await r.json() };
   };
@@ -274,4 +277,82 @@ test("a lost creation response locks the draft pending reconciliation, never rep
   assert.equal(f.row().status, "PUBLISHING");
   assert.equal((await f.request("publish", { confirmed: true })).status, 409);
   assert.equal(f.creates().length, 1);
+});
+
+test("normalizes capitalization only and verifies SKU in either field unless they conflict", async () => {
+  const { checkNativeListing } = helpers["@/lib/ml-native-publication"];
+  const expected = {
+    sellerId: "123", itemId, categoryId: canonical.category_id, model: "USER_PRODUCTS",
+    title: "Kit 4 Fitas Florais Verde e Marrom 12 mm para Arranjos", price: 31.9, quantity: 2,
+    listingType: "CLASSIC", logisticType: "xd_drop_off", freeShipping: false, sku: "VID-FLR-2V2M",
+  };
+  const title = "Kit 4 Fitas Florais Verde E Marrom 12 Mm Para Arranjos";
+  const linked = { ...canonical, family_name: null, title, user_product_id: "MLBU1234" };
+  assert.equal(checkNativeListing({ ...linked, seller_custom_field: "vid-flr-2v2m", attributes: [] }, expected).detailsVerified, true);
+  assert.equal(checkNativeListing(linked, expected).detailsVerified, true);
+  assert.equal(checkNativeListing({ ...linked, family_name: title }, expected).detailsVerified, true);
+  assert.equal(checkNativeListing({ ...linked, user_product_id: "otro" }, expected).detailsVerified, false);
+  assert.equal(checkNativeListing({ ...linked, title: "Kit 4 Fitas Florais Verde E Marrom, 12 Mm Para Arranjos" }, expected).detailsVerified, false);
+  assert.equal(checkNativeListing({ ...linked, title: "Kit 4 Fitas Florais Verde E Marrom 18 Mm Para Arranjos" }, expected).detailsVerified, false);
+  assert.deepEqual(checkNativeListing({ ...linked, seller_custom_field: "OUTRO" }, expected).differences, ["sku"]);
+  const duplicateValues = [...canonical.attributes, { id: "SELLER_SKU", values: [{ name: "OUTRO" }] }];
+  assert.deepEqual(checkNativeListing({ ...linked, attributes: duplicateValues }, expected).differences, ["sku"]);
+  assert.deepEqual(checkNativeListing({ ...linked, seller_id: "456", seller_custom_field: "OUTRO" }, expected).differences, []);
+});
+
+test("publish adds and verifies the description when the reported USER_PRODUCTS title was only capitalized", async () => {
+  const title = "Kit 4 Fitas Florais Verde e Marrom 12 mm para Arranjos";
+  const f = fixture({ warning: null, content: { title }, canonical: {
+    family_name: null, title: "Kit 4 Fitas Florais Verde E Marrom 12 Mm Para Arranjos", user_product_id: "MLBU1234",
+  } });
+  assert.equal((await f.request("validate")).status, 200);
+  const created = await f.request("publish", { confirmed: true });
+  assert.equal(created.status, 200);
+  assert.deepEqual([created.data.status, created.data.active, created.data.detailsVerified, created.data.descriptionAdded],
+    ["paused", false, true, true]);
+  assert.equal(f.calls.filter(c => c.path.endsWith("/description") && c.method === "POST").length, 1);
+});
+
+const reconciliation = {
+  draftStatus: "PUBLISHED", draftItem: itemId,
+  draftValidation: { preflight: "ME2_WARNING_ONLY", model: "USER_PRODUCTS", publicationResult: { detailsVerified: false } },
+  actualPause: false, scopes: "read",
+};
+
+test("reconcile an already active draft locally via only two authoritative GETs, preserving the preview history", async () => {
+  const f = fixture(reconciliation);
+  const ret = await f.request("reconcile");
+  assert.equal(ret.status, 200);
+  assert.deepEqual([ret.data.active, ret.data.paused, ret.data.status, ret.data.detailsVerified, ret.data.shippingVerified,
+    ret.data.descriptionAdded, ret.data.warningFallback], [true, false, "active", true, true, true, true]);
+  assert.equal(f.row().validation.publicationResult.status, "active");
+  assert.equal(f.row().validation.preflight, "ME2_WARNING_ONLY");
+  assert.equal(f.row().validation.productExpectation.itemId, itemId);
+  assert.deepEqual(f.calls.map(c => [c.method, c.path]), [["GET", "/items/" + itemId], ["GET", "/items/" + itemId + "/description"]]);
+});
+
+test("reconciliation never claims another seller, changes an active description, or creates a missing draft", async t => {
+  const f = fixture({ ...reconciliation, modifiedDescription: "O vendedor escolheu outra descrição" });
+  const ret = await f.request("reconcile");
+  assert.equal(ret.status, 200);
+  assert.equal(ret.data.active, true);
+  assert.equal(ret.data.descriptionAdded, false);
+  assert.deepEqual(ret.data.differences, ["description"]);
+  assert.ok(f.calls.every(c => c.method === "GET"));
+
+  for (const [options, status] of [
+    [{ ...reconciliation, draftItem: null }, 409],
+    [{ ...reconciliation, draftStatus: "PUBLISHING" }, 409],
+    [{ ...reconciliation, accountWorkspace: "other-space" }, 403],
+    [{ ...reconciliation, canonical: { seller_id: 456 } }, 404],
+  ]) await t.test(String(status), async () => {
+    const n = fixture(options);
+    const result = await n.request("reconcile");
+    assert.equal(result.status, status);
+    assert.ok(n.calls.every(c => c.method === "GET"));
+    assert.equal(n.row().validation.publicationResult?.detailsVerified, false);
+  });
+  const otherOrigin = fixture(reconciliation);
+  assert.equal((await otherOrigin.request("reconcile", {}, "https://different.example.com")).status, 403);
+  assert.equal(otherOrigin.calls.length, 0);
 });

@@ -56,6 +56,7 @@ export function AccountHealth() {
   if (!health) return <section className="clean-panel account-health" role="status">Consultando a reputação da loja…</section>;
   const period = reputationPeriodLabel(health.period);
   const ratingPeriod = reputationPeriodLabel(health.ratings.period);
+  const neutralOnly = health.ratings.positivePercent === 0 && health.ratings.neutralPercent === 100 && health.ratings.negativePercent === 0;
   return (
     <section className={"clean-panel account-health tone-" + health.tone} aria-labelledby="account-health-title">
       <div className="account-health-head">
@@ -66,12 +67,6 @@ export function AccountHealth() {
             {health.medal && <span className="health-medal">{health.medal}</span>}
           </h2>
           <p className="account-health-headline">{health.headline}</p>
-          <p>
-            {health.ratings.positivePercent !== null
-              ? <><strong>{formatReputationPercent(health.ratings.positivePercent)} de avaliações positivas</strong>
-                  {ratingPeriod && <> · {ratingPeriod.toLowerCase()}</>}</>
-              : "O percentual de avaliações positivas não veio nesta consulta."}
-          </p>
           {health.realLevel && (
             <p className="account-health-protect">
               No Programa de Proteção{health.protectedUntil ? " até " + new Date(health.protectedUntil).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : ""}, o Mercado Livre também informa a cor sem a proteção: {LEVEL_LABEL[health.realLevel].toLowerCase()}.
@@ -102,6 +97,14 @@ export function AccountHealth() {
           })}
         </div>
       </div>
+      <p className="account-health-note">
+        <strong>Avaliações de compradores, separadas da reputação: </strong>
+        {neutralOnly
+          ? "A API informou avaliações neutras no histórico. Isso não altera os indicadores da loja acima."
+          : health.ratings.positivePercent !== null
+            ? <>{formatReputationPercent(health.ratings.positivePercent)} de avaliações positivas{ratingPeriod && <> · {ratingPeriod.toLowerCase()}</>}</>
+            : "O percentual de avaliações positivas não veio nesta consulta."}
+      </p>
       <p className="account-health-note">
         A cor e os percentuais vêm da sua conta; o Radar não estima quando a reputação vai mudar.{" "}<a href={NATIVE_REPUTATION} target="_blank" rel="noreferrer">Conferir no Mercado Livre</a>
       </p>

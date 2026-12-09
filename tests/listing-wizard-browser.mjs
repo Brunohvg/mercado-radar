@@ -122,6 +122,12 @@ try {
     }
     if (url.pathname === "/api/listing-drafts/publication") {
       const body = route.request().postDataJSON();
+      if (body.action === "reconcile") return respond({
+        mlItemId: "MLB123456", active: true, paused: false, status: "active",
+        descriptionAdded: true, detailsVerified: true, shippingVerified: true,
+        permalink: "https://produto.mercadolivre.com.br/MLB-123456-exemplo-_JM",
+        message: "Anúncio ativo no Mercado Livre.",
+      });
       if (body.action === "validate") {
         if (++validations === 1) return respond({ error: "Mercado Livre recusou o envio.", causes: [{ code: "shipping.mode", causeId: 4053, message: "User has not mode me1" }] }, 422);
         if (validations === 2) return respond({ valid: true, preflight: "VALIDATED" });
@@ -204,6 +210,8 @@ try {
   await page.getByRole("button", { name: "Consultar situação do envio" }).click();
   await page.getByText("Envio precisa de revisão.", { exact: false }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Ativar agora" }).count(), 0);
+  await page.getByRole("button", { name: "Consultar situação no Mercado Livre", exact: true }).click();
+  await page.getByText("Status ativo confirmado no Mercado Livre.", { exact: false }).waitFor();
   assert.equal(publications, 1);
   await page.setViewportSize({ width: 320, height: 720 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

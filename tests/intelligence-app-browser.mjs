@@ -80,8 +80,16 @@ export async function runBrowserChecks({ base, cookie }) {
         console.log(`PASS app-browser ${path} at ${width}`);
       }
     }
+    // The RESTOCK fixture above has confirmed seller-scoped sales history.
+    // Test the Ads incomplete-history CTA with an explicit independent scenario.
+    const adsRecommendation = "**/api/ml/ads/recommendations";
+    await page.route(adsRecommendation, (route) => route.fulfill({ json: { items: [{
+      id: "MLB999000001", title: "Anúncio de teste", action: "Aguardar dados",
+      reason: "Sincronize os pedidos dos últimos 30 dias para avaliar", daily: 0,
+    }] } }));
     await page.goto(base + "/publicidade");
     await page.getByRole("button", {name:"Sincronizar 30 dias e avaliar"}).waitFor();
+    await page.unroute(adsRecommendation);
     assert.equal(await page.locator(".ads-review-budget:visible").count(), 0);
     await page.getByText("Como o Radar decide?").waitFor();
     checks++;

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getMlSession } from "@/lib/mercado-livre";
+import { isPublicationRequiredAttribute } from "@/lib/ml-publication-shipping";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,7 @@ export async function GET(request: Request) {
       .map((a) => ({
         id: String(a.id),
         name: String(a.name),
-        required: Boolean(a.tags?.required || a.tags?.new_required),
+        required: isPublicationRequiredAttribute(categoryId, a),
         values: (Array.isArray(a.values) ? a.values : [])
           .filter((v: unknown) => v && typeof v === "object")
           .slice(0, 40).map((v: { id?: string; name?: string }) => ({

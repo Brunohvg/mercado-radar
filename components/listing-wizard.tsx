@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ListingBase } from "@/lib/listing-base";
 import { parseListingNumber as num } from "@/lib/listing-number";
 
@@ -21,6 +21,29 @@ type Quote = {
   targetMarginPercent: number;
 };
 type Cause = { code: string; message: string };
+type SavedPublication = { mlItemId: string | null; status: string; publicationResult?: Omit<Published, "mlItemId"> | null };
+type SavedWizard = SavedPublication & { id: string; data: {
+  name: string; categoryId: string; categoryName: string; title: string; description: string;
+  imageUrls: string[]; attributes: Record<string, string>; stock: number; costPerUnit: number | null; kitQuantity: number;
+  listingType: "CLASSIC" | "PREMIUM"; logisticType: string; freeShipping: boolean | null;
+  weightGrams: number | null; heightCm: number | null; widthCm: number | null; lengthCm: number | null;
+  packageMeasurementsConfirmed: boolean; suggestedPrice: number | null;
+  barcode?: string; sku?: string; publicationChannel?: string; catalogProductId?: string; discountPercent?: number;
+  operatingCost?: number; confirmedFacts?: string; missingFacts?: string[];
+} };
+type Published = { mlItemId: string; permalink: string | null; message: string; paused: boolean; shippingVerified?: boolean; descriptionAdded?: boolean };
+
+function shippingCause(value: string) {
+  return /shipping|logistic|package|dimension|measures|peso|embalagem|\bme[12]\b/i.test(value);
+}
+
+function causeText(cause: Cause) {
+  if (/mandatory.*\bme1\b|\bme1\b.*mandatory/i.test(cause.message)) {
+    return "O Mercado Livre exige um tipo de envio que não está disponível na configuração usada. Não altere as medidas reais do pacote para contornar o aviso.";
+  }
+  return cause.message || cause.code;
+}
+
 
 const money = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const asText = (v: number | null | undefined) => (v == null ? "" : String(v).replace(".", ","));
@@ -29,15 +52,16 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, { cache: "no-store", ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
   const body = await r.json().catch(() => null);
   if (!r.ok) {
-    const err = new Error(body?.error || "Não foi possível concluir agora.") as Error & { causes?: Cause[]; needsTax?: boolean };
-    err.causes = body?.causes;
+    const err = new Error(body?.error || "Não foi possível concluir agora.") as Error & { causes?: Cause[]; needsTax?: boolean; publicationUncertain?: boolean };
+    err.causes = Array.isArray(body?.causes) ? body.causes : undefined;
     err.needsTax = body?.needsTax;
+    err.publicationUncertain = body?.publicationUncertain;
     throw err;
   }
   return body as T;
 }
 
-/** Criar anúncio em 3 passos: de onde partir, o anúncio, preço e lucro. Publica pausado e oferece ativar. */
+/** Confere o anúncio antes de publicar e oferece ativá-lo depois. */
 export function ListingWizard({ publishingEnabled, initialName = "", initialBase = "" }: { publishingEnabled: boolean; initialName?: string; initialBase?: string }) {
   const [mode, setMode] = useState<"base" | "new" | null>(initialName ? "new" : null);
   const [own, setOwn] = useState<Own[]>([]);
@@ -50,6 +74,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   const [attrs, setAttrs] = useState<Attr[]>([]);
   const [attributes, setAttributes] = useState<Record<string, string>>({});
   const [title, setTitle] = useState("");
+  const [sku, setSku] = useState("");
   const [description, setDescription] = useState("");
   const [pictures, setPictures] = useState<string[]>([]);
   const [cost, setCost] = useState("");
@@ -58,7 +83,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   const [listingType, setListingType] = useState<"CLASSIC" | "PREMIUM">("CLASSIC");
   const [choices, setChoices] = useState<Choice[]>([]);
   const [logisticType, setLogisticType] = useState("");
-  const [freeShipping, setFreeShipping] = useState(true);
+  const [freeShipping, setFreeShipping] = useState(false);
   const [dims, setDims] = useState({ weightGrams: "", heightCm: "", widthCm: "", lengthCm: "" });
   const [measured, setMeasured] = useState(false);
   const [price, setPrice] = useState("");
@@ -66,11 +91,14 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [needsTax, setNeedsTax] = useState(false);
+  const [publicationError, setPublicationError] = useState("");
   const [causes, setCauses] = useState<Cause[]>([]);
   const [aiReady, setAiReady] = useState(false);
   const [draftId, setDraftId] = useState<string | null>(null);
+  const [resumeState, setResumeState] = useState<"loading" | "none" | "restored" | "error">("loading");
   const [validated, setValidated] = useState(false);
-  const [published, setPublished] = useState<{ mlItemId: string; permalink: string | null; message: string; paused: boolean } | null>(null);
+  const [published, setPublished] = useState<Published | null>(null);
+  const [needsStatusCheck, setNeedsStatusCheck] = useState(false);
   const [activated, setActivated] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const baseLoaded = useRef(false);
@@ -87,13 +115,14 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   }, []);
 
   // Qualquer mudança no que vai para o Mercado Livre invalida a conferência anterior.
-  const fingerprint = JSON.stringify([title, description, categoryId, attributes, pictures, cost, kit, stock, listingType, logisticType, freeShipping, dims, measured, quote?.price]);
+  const fingerprint = JSON.stringify([title, sku, description, categoryId, attributes, pictures, cost, kit, stock, listingType, logisticType, freeShipping, dims, measured, quote?.price]);
   const lastFingerprint = useRef(fingerprint);
   useEffect(() => {
     if (lastFingerprint.current !== fingerprint) {
       lastFingerprint.current = fingerprint;
       setValidated(false);
       setCauses([]);
+      setPublicationError("");
     }
   }, [fingerprint]);
 
@@ -101,11 +130,58 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
     if (!id) return;
     try {
       const r = await call<{ required: Attr[]; additional: Attr[] }>(`/api/ml/category-attributes?categoryId=${id}`);
-      setAttrs([...r.required, ...r.additional.filter((a) => ["BRAND", "MODEL", "COLOR"].includes(a.id))]);
+      setAttrs([...r.required, ...r.additional.filter((a) => ["BRAND", "MODEL", "COLOR", "SALE_FORMAT", "UNITS_PER_PACK"].includes(a.id))]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não consegui ler a ficha técnica desta categoria.");
     }
   }, []);
+
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("rascunho");
+    if (!requested) { setResumeState("none"); return; }
+    let current = true;
+    void call<{ draft: SavedWizard }>("/api/listing-drafts?id=" + encodeURIComponent(requested)).then(async ({ draft }) => {
+      if (!current) return;
+      const d = draft.data;
+      // A draft with fields only the advanced editor supports must not be rewritten by this wizard.
+      if (!d?.categoryId || (d.publicationChannel && d.publicationChannel !== "TRADITIONAL") ||
+        d.barcode || d.catalogProductId || d.discountPercent || d.operatingCost ||
+        d.confirmedFacts || d.missingFacts?.length) {
+        throw new Error("Este rascunho precisa ser aberto no assistente completo.");
+      }
+      setMode("new");
+      setDraftId(draft.id);
+      setName(d.name);
+      setTitle(d.title);
+      setSku(d.sku ?? "");
+      setDescription(d.description);
+      setPictures(d.imageUrls);
+      setAttributes(d.attributes);
+      setCategoryId(d.categoryId);
+      setCategoryName(d.categoryName);
+      setCost(asText(d.costPerUnit));
+      setKit(asText(d.kitQuantity));
+      setStock(asText(d.stock));
+      setPrice(asText(d.suggestedPrice));
+      setListingType(d.listingType);
+      if (d.logisticType) setLogisticType(d.logisticType);
+      setFreeShipping(d.freeShipping === true);
+      setDims({ weightGrams: asText(d.weightGrams), heightCm: asText(d.heightCm), widthCm: asText(d.widthCm), lengthCm: asText(d.lengthCm) });
+      setMeasured(d.packageMeasurementsConfirmed);
+      if (draft.mlItemId) {
+        setPublished({ ...draft.publicationResult, mlItemId: draft.mlItemId,
+          permalink: draft.publicationResult?.permalink ?? null,
+          message: draft.publicationResult?.message ?? "Anúncio criado. Confira a situação no Mercado Livre.",
+          paused: draft.publicationResult?.paused === true,
+        });
+      } else if (draft.status === "PUBLISHING") {
+        setNeedsStatusCheck(true);
+      }
+      await loadAttributes(d.categoryId);
+      if (current) setResumeState("restored");
+    }).catch(() => { if (current) setResumeState("error"); });
+    return () => { current = false; };
+  }, [loadAttributes]);
 
   async function pickBase(id: string) {
     setBusy("base");
@@ -115,6 +191,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
       setBase(b);
       setMode("base");
       setTitle(b.title);
+      setSku("");
       setName(b.title);
       setDescription(b.description);
       setPictures(b.pictures);
@@ -211,7 +288,8 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
     freeShipping,
     ...pkg,
   });
-  const canPrice = categoryId && costN > 0 && kitN >= 1 && logisticType && pkgOk;
+  const shippingAvailable = choices.some((choice) => choice.type === logisticType);
+  const canPrice = categoryId && costN > 0 && kitN >= 1 && shippingAvailable && pkgOk;
 
   async function checkPrice(value: number) {
     setBusy("quote");
@@ -221,7 +299,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
       const r = await call<Quote>("/api/listing-drafts/price-check", { method: "POST", body: JSON.stringify({ ...priceInputs(), price: value }) });
       setQuote(r);
       setPrice(asText(r.price));
-      if (r.freeShipping) setFreeShipping(true);
+
     } catch (e) {
       setQuote(null);
       setNeedsTax(Boolean((e as { needsTax?: boolean }).needsTax));
@@ -249,28 +327,37 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
     }
   }
 
-  const required = attrs.filter((a) => a.required);
-  const missing = useMemo(() => {
-    const m: string[] = [];
-    if (!categoryId) m.push("Categoria");
-    if (title.trim().length < 5) m.push("Título");
-    if (!pictures.length) m.push("Pelo menos 1 foto");
-    const emptyAttrs = required.filter((a) => !attributes[a.id]?.trim());
-    if (emptyAttrs.length) m.push("Ficha técnica: " + emptyAttrs.slice(0, 4).map((a) => a.name).join(", ") + (emptyAttrs.length > 4 ? "…" : ""));
-    if (description.trim().length < 60) m.push("Descrição com pelo menos 60 letras");
-    if (!(costN > 0)) m.push("Custo do produto");
-    if (!(Math.round(num(stock)) >= 1)) m.push("Estoque");
-    if (!pkgOk || !measured) m.push("Medidas da embalagem conferidas");
-    if (!quote) m.push("Calcular o lucro do preço");
-    else if (quote.profit <= 0) m.push("Preço que dê lucro");
-    return m;
-  }, [categoryId, title, pictures, required, attributes, description, costN, stock, pkgOk, measured, quote]);
+  const emptyAttrs = attrs.filter((a) => a.required && !attributes[a.id]?.trim());
+  const productChecks = [
+    { label: "Categoria", id: "wiz-cat", ready: Boolean(categoryId) },
+    { label: "Título", id: "wiz-title", ready: title.trim().length >= 5 },
+    { label: "Pelo menos 1 foto", id: "wiz-photos", ready: pictures.length > 0 },
+    {
+      label: emptyAttrs.length
+        ? "Ficha técnica: " + emptyAttrs.slice(0, 4).map((a) => a.name).join(", ") + (emptyAttrs.length > 4 ? "…" : "")
+        : "Ficha técnica",
+      id: "wiz-attrs",
+      ready: Boolean(categoryId) && emptyAttrs.length === 0,
+    },
+    { label: "Descrição com pelo menos 60 caracteres", id: "wiz-desc", ready: description.trim().length >= 60 },
+  ];
+  const offerChecks = [
+    { label: "Custo do produto", id: "wiz-cost", ready: costN > 0 },
+    { label: "Unidades por kit e estoque em kits", id: "wiz-stock", ready: kitN >= 1 && Math.round(num(stock)) >= 1 },
+    { label: "Envio da conta", id: "wiz-shipping", ready: shippingAvailable },
+    { label: "Peso e tamanho do pacote conferidos", id: "wiz-package", ready: pkgOk && measured },
+    { label: !quote ? "Calcular o lucro do preço" : "Preço que dê lucro", id: "wiz-price", ready: Boolean(quote && quote.profit > 0) },
+  ];
+  const checks = [...productChecks, ...offerChecks];
+  const missing = checks.filter((item) => !item.ready);
+  const readyToPublish = validated && lastFingerprint.current === fingerprint && Boolean(quote);
+  const shippingIssue = shippingCause(publicationError) || causes.some((c) => shippingCause(c.code + " " + c.message));
 
   function draftData() {
     return {
       name: (name || title).trim().slice(0, 180),
       brand: (attributes.BRAND ?? "").slice(0, 90),
-      sku: "",
+      sku: sku.trim().slice(0, 100),
       categoryId,
       categoryName,
       title: title.trim().slice(0, 120),
@@ -297,15 +384,19 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   async function verify() {
     setBusy("validate");
     setError("");
+    setPublicationError("");
     setCauses([]);
     try {
       const saved = await call<{ draft: { id: string } }>("/api/listing-drafts", { method: "POST", body: JSON.stringify({ id: draftId ?? undefined, data: draftData() }) });
       setDraftId(saved.draft.id);
+      const resumeUrl = new URL(window.location.href);
+      resumeUrl.searchParams.set("rascunho", saved.draft.id);
+      window.history.replaceState(null, "", resumeUrl);
       await call("/api/listing-drafts/publication", { method: "POST", body: JSON.stringify({ id: saved.draft.id, action: "validate" }) });
       lastFingerprint.current = fingerprint;
       setValidated(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "O Mercado Livre não aceitou.");
+      setPublicationError(e instanceof Error ? e.message : "Não consegui conferir o anúncio.");
       setCauses((e as { causes?: Cause[] }).causes ?? []);
     } finally {
       setBusy("");
@@ -313,25 +404,59 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   }
 
   async function publish() {
-    if (!draftId) return;
+    if (!draftId || !readyToPublish || needsStatusCheck) return;
     setBusy("publish");
     setError("");
+    setPublicationError("");
+    setCauses([]);
     try {
-      const r = await call<{ mlItemId: string; permalink: string | null; message: string; paused: boolean }>("/api/listing-drafts/publication", {
+      const r = await call<Published>("/api/listing-drafts/publication", {
         method: "POST",
         body: JSON.stringify({ id: draftId, action: "publish", confirmed: true }),
       });
       setPublished(r);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Não consegui publicar.");
+      setValidated(false);
+      setNeedsStatusCheck((e as { publicationUncertain?: boolean }).publicationUncertain === true || e instanceof TypeError);
+      setPublicationError(e instanceof Error ? e.message : "Não consegui confirmar a publicação.");
       setCauses((e as { causes?: Cause[] }).causes ?? []);
     } finally {
       setBusy("");
     }
   }
 
+  async function checkPublicationStatus() {
+    if (!draftId) return;
+    setBusy("status");
+    try {
+      const { draft } = await call<{ draft: SavedPublication }>(
+        "/api/listing-drafts?id=" + encodeURIComponent(draftId),
+      );
+      if (draft.mlItemId) {
+        setPublished({
+          mlItemId: draft.mlItemId,
+          permalink: draft.publicationResult?.permalink ?? null,
+          message: draft.publicationResult?.message ?? "Anúncio criado. Confira a situação no Mercado Livre.",
+          paused: draft.publicationResult?.paused === true,
+          shippingVerified: draft.publicationResult?.shippingVerified,
+          descriptionAdded: draft.publicationResult?.descriptionAdded,
+        });
+        setPublicationError("");
+      } else if (draft.status === "PUBLISHING") {
+        setPublicationError("O envio segue sem confirmação. Confira seus anúncios no Mercado Livre antes de criar outro.");
+      } else {
+        setNeedsStatusCheck(false);
+        setPublicationError("O Radar não registrou uma publicação para este rascunho. Confira novamente antes de enviar.");
+      }
+    } catch {
+      setPublicationError("Não consegui consultar o rascunho agora. Não reenvie até confirmar a situação.");
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function activate() {
-    if (!published || !quote) return;
+    if (!published || !quote || !published.paused || published.shippingVerified === false || published.descriptionAdded === false) return;
     setBusy("activate");
     setError("");
     try {
@@ -349,14 +474,26 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
 
   // Atalho "Criar parecido" vindo da lista de anúncios.
   useEffect(() => {
-    if (baseLoaded.current || !/^MLB\d{5,}$/i.test(initialBase)) return;
+    if (resumeState !== "none" || baseLoaded.current || !/^MLB\d{5,}$/i.test(initialBase)) return;
     baseLoaded.current = true;
     void pickBase(initialBase.toUpperCase());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialBase]);
+  }, [initialBase, resumeState]);
 
   const filtered = own.filter((p) => p.status !== "closed" && (!q.trim() || (p.title + " " + p.mlItemId).toLowerCase().includes(q.trim().toLowerCase()))).slice(0, 8);
   const started = mode === "base" ? Boolean(base) : Boolean(categoryId);
+
+  if (resumeState === "loading") return <p role="status">Preparando o anúncio…</p>;
+  if (resumeState === "error") {
+    return <section className="clean-panel wiz-done">
+      <h1>Não consegui abrir o rascunho</h1>
+      <p>Confira se está na conta correta ou procure o rascunho no assistente completo.</p>
+      <div className="wiz-actions">
+        <a className="vr-btn vr-btn--ghost" href="/assistente-anuncios?modo=completo">Abrir assistente completo</a>
+        <a className="vr-btn vr-btn--ghost" href="/assistente-anuncios">Começar outro anúncio</a>
+      </div>
+    </section>;
+  }
 
   if (published) {
     return (
@@ -368,7 +505,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
             Código <strong>{published.mlItemId}</strong>. {activated ? "Já está ativo e aparecendo para os compradores." : published.message}
           </p>
           <div className="wiz-actions">
-            {!activated && published.paused && (
+            {!activated && quote && published.paused && published.shippingVerified !== false && published.descriptionAdded !== false && (
               <button type="button" className="vr-btn" disabled={busy !== ""} onClick={() => void activate()}>
                 {busy === "activate" ? "Ativando…" : "Ativar agora"}
               </button>
@@ -392,11 +529,25 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
         <div>
           <p className="vr-eyebrow">Criar anúncio</p>
           <h1>Do produto ao anúncio no ar</h1>
-          <p>O Radar escolhe a categoria, puxa a ficha técnica que o Mercado Livre exige e calcula o preço com tarifa, frete e imposto antes de publicar.</p>
+          <p>Confirme o produto, revise o lucro e confira tudo com o Mercado Livre antes de publicar.</p>
         </div>
       </header>
 
-      <section className="clean-panel wiz-step">
+      {resumeState === "restored" && (
+        <p className="wiz-ok" role="status">{needsStatusCheck
+          ? "Há um envio pendente de confirmação. Consulte a situação antes de tentar publicar."
+          : "Rascunho recuperado. Atualize o cálculo do lucro antes de conferir com o Mercado Livre."}</p>
+      )}
+      <nav className="wiz-progress" aria-label="Etapas do anúncio">
+        <ol>
+          <li><a href="#wiz-start">1. Início</a></li>
+          <li>{started ? <a href="#wiz-product">2. Produto</a> : <span>2. Produto</span>}</li>
+          <li>{started ? <a href="#wiz-offer">3. Preço e envio</a> : <span>3. Preço e envio</span>}</li>
+          <li>{started ? <a href="#wiz-publish">4. Publicar</a> : <span>4. Publicar</span>}</li>
+        </ol>
+      </nav>
+
+      <section className="clean-panel wiz-step" id="wiz-start">
         <h2><span>1</span> De onde partir?</h2>
         <div className="wiz-start">
           <button type="button" className={"wiz-tile" + (mode === "base" ? " is-on" : "")} onClick={() => setMode("base")}>
@@ -439,7 +590,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
       </section>
 
       {started && (
-        <section className="clean-panel wiz-step">
+        <section className="clean-panel wiz-step" id="wiz-product">
           <h2><span>2</span> O anúncio</h2>
 
           <div className="wiz-field">
@@ -449,7 +600,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
                 {suggestions.map((s) => <option key={s.categoryId} value={s.categoryId}>{s.categoryName}</option>)}
               </select>
             ) : (
-              <p id="wiz-cat" className="wiz-static">{categoryName || categoryId}</p>
+              <p id="wiz-cat" tabIndex={-1} className="wiz-static">{categoryName || categoryId}</p>
             )}
           </div>
 
@@ -461,7 +612,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
 
           <div className="wiz-field">
             <label>Fotos <small>{pictures.length}/12 · a primeira é a capa</small></label>
-            <div className="wiz-photos">
+            <div className="wiz-photos" id="wiz-photos" tabIndex={-1}>
               {pictures.map((p, i) => (
                 <figure key={p}>
                   <img src={p} alt={"Foto " + (i + 1)} />
@@ -478,7 +629,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
             </div>
           </div>
 
-          <fieldset className="wiz-attrs">
+          <fieldset className="wiz-attrs" id="wiz-attrs" tabIndex={-1}>
             <legend>Ficha técnica <small>o que o Mercado Livre exige nesta categoria</small></legend>
             {!attrs.length && <p className="wiz-muted">Carregando a ficha da categoria…</p>}
             <div className="wiz-grid">
@@ -509,12 +660,13 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
       )}
 
       {started && (
-        <section className="clean-panel wiz-step">
+        <section className="clean-panel wiz-step" id="wiz-offer">
           <h2><span>3</span> Preço e lucro</h2>
           <div className="wiz-grid">
-            <label><span>Quanto você paga (por unidade)</span><input inputMode="decimal" value={cost} onChange={(e) => { setCost(e.target.value); setQuote(null); }} placeholder="R$" /></label>
+            <label><span>Custo de compra por unidade</span><input id="wiz-cost" inputMode="decimal" value={cost} onChange={(e) => { setCost(e.target.value); setQuote(null); }} placeholder="R$" /></label>
             <label><span>Unidades em cada venda</span><input inputMode="numeric" value={kit} onChange={(e) => { setKit(e.target.value); setQuote(null); }} /></label>
-            <label><span>Estoque para vender</span><input inputMode="numeric" value={stock} onChange={(e) => setStock(e.target.value)} /></label>
+            <label><span>Kits disponíveis para venda</span><input id="wiz-stock" inputMode="numeric" value={stock} onChange={(e) => setStock(e.target.value)} /></label>
+            <label><span>SKU (código interno opcional)</span><input id="wiz-sku" value={sku} maxLength={100} onChange={(e) => setSku(e.target.value)} /></label>
             <label>
               <span>Tipo de anúncio</span>
               <select value={listingType} onChange={(e) => { setListingType(e.target.value as "CLASSIC" | "PREMIUM"); setQuote(null); }}>
@@ -523,30 +675,37 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
               </select>
             </label>
             <label>
-              <span>Envio</span>
-              <select value={logisticType} onChange={(e) => { setLogisticType(e.target.value); setQuote(null); }}>
-                {!choices.length && <option value="">Conferindo sua conta…</option>}
+              <span>Envio da sua conta</span>
+              <select id="wiz-shipping" value={shippingAvailable ? logisticType : ""} onChange={(e) => { setLogisticType(e.target.value); setQuote(null); }}>
+                {!shippingAvailable && <option value="">{choices.length ? "Escolha um envio disponível" : "Nenhuma opção de envio carregada"}</option>}
                 {choices.map((c) => <option key={c.type} value={c.type}>{c.label}</option>)}
+              </select>
+            </label>
+            <label>
+              <span>Quem paga o frete?</span>
+              <select id="wiz-free-shipping" value={freeShipping ? "seller" : "buyer"} disabled={busy !== ""} onChange={(e) => { setFreeShipping(e.target.value === "seller"); setQuote(null); }}>
+                <option value="buyer">Comprador paga o frete</option>
+                <option value="seller">Oferecer frete grátis (eu pago)</option>
               </select>
             </label>
           </div>
 
-          <fieldset className="wiz-pkg">
+          <fieldset className="wiz-pkg" id="wiz-package" tabIndex={-1}>
             <legend>Embalagem pronta para envio</legend>
             <div className="wiz-grid wiz-grid--4">
-              <label><span>Peso (g)</span><input inputMode="numeric" value={dims.weightGrams} onChange={(e) => { setDims((d) => ({ ...d, weightGrams: e.target.value })); setQuote(null); setMeasured(false); }} /></label>
+              <label><span>Peso total (g)</span><input inputMode="decimal" value={dims.weightGrams} onChange={(e) => { setDims((d) => ({ ...d, weightGrams: e.target.value })); setQuote(null); setMeasured(false); }} /></label>
               <label><span>Altura (cm)</span><input inputMode="decimal" value={dims.heightCm} onChange={(e) => { setDims((d) => ({ ...d, heightCm: e.target.value })); setQuote(null); setMeasured(false); }} /></label>
               <label><span>Largura (cm)</span><input inputMode="decimal" value={dims.widthCm} onChange={(e) => { setDims((d) => ({ ...d, widthCm: e.target.value })); setQuote(null); setMeasured(false); }} /></label>
               <label><span>Comprimento (cm)</span><input inputMode="decimal" value={dims.lengthCm} onChange={(e) => { setDims((d) => ({ ...d, lengthCm: e.target.value })); setQuote(null); setMeasured(false); }} /></label>
             </div>
-            <p className="wiz-hint">Use as medidas do pacote fechado. O Mercado Livre recebe centímetros e gramas inteiros; o Radar arredonda para cima.</p>
+            <p className="wiz-hint">Pese o kit completo com a embalagem e meça o pacote fechado. Altura é a espessura do pacote. O Radar envia centímetros e gramas inteiros, arredondados para cima.</p>
             <label className="wiz-check">
               <input type="checkbox" checked={measured} onChange={(e) => setMeasured(e.target.checked)} />
               <span>Conferi peso e medidas na embalagem real {base ? "(vieram do anúncio base)" : ""}</span>
             </label>
           </fieldset>
 
-          <div className="wiz-price">
+          <div className="wiz-price" id="wiz-price" tabIndex={-1}>
             <label>
               <span>Preço de venda</span>
               <input inputMode="decimal" value={price} onChange={(e) => { setPrice(e.target.value); setQuote(null); }} placeholder="R$" />
@@ -561,6 +720,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
           {!canPrice && <p className="wiz-hint">Para calcular, preencha custo, unidades, envio e as 4 medidas.</p>}
           {base?.price != null && <p className="wiz-hint">O anúncio base vende a {money(base.price)}.</p>}
 
+          {quote?.freeShipping && !freeShipping && <p className="wiz-note wiz-freight-notice">Neste preço, o Mercado Livre indicou frete grátis para o comprador. O custo do frete já foi descontado do lucro abaixo.</p>}
           {quote && (
             <div className={"wiz-quote" + (quote.profit > 0 ? (quote.marginPercent >= quote.targetMarginPercent ? " is-good" : " is-tight") : " is-bad")}>
               <div className="wiz-quote-main">
@@ -582,34 +742,51 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
       )}
 
       {started && (
-        <section className="clean-panel wiz-step wiz-publish">
-          <h2><span>4</span> Publicar</h2>
+        <section className="clean-panel wiz-step wiz-publish" id="wiz-publish">
+          <h2><span>4</span> Revisar e publicar</h2>
           {missing.length > 0 ? (
             <div className="wiz-missing">
-              <p>Falta pouco:</p>
-              <ul>{missing.map((m) => <li key={m}>{m}</li>)}</ul>
+              <p>{checks.length - missing.length} de {checks.length} itens prontos</p>
+              <progress value={checks.length - missing.length} max={checks.length} aria-label="Itens prontos para revisão" />
+              <ul>{missing.map((item) => <li key={item.id}><a href={"#" + item.id}>{item.label}</a></li>)}</ul>
             </div>
-          ) : !validated ? (
-            <p>Tudo preenchido. O Radar confere com o Mercado Livre antes de publicar; nada vai ao ar nesta etapa.</p>
+          ) : !readyToPublish ? (
+            <p>Seu anúncio está preenchido. A conferência do Mercado Livre não coloca nada no ar.</p>
           ) : (
-            <p className="wiz-ok">O Mercado Livre aceitou o anúncio. {publishingEnabled ? "Ao publicar, ele é criado pausado e você ativa com um clique." : ""}</p>
+            <p className="wiz-ok">Conferência aprovada. {publishingEnabled ? "O anúncio será criado pausado. Você pode ativá-lo em seguida." : ""}</p>
           )}
-          {causes.length > 0 && (
-            <ul className="wiz-causes">{causes.map((c, i) => <li key={i}>{c.message || c.code}</li>)}</ul>
+          {(publicationError || causes.length > 0) && (
+            <div className="wiz-publication-error" role="alert">
+              <p><strong>{shippingIssue ? "Confira o envio antes de tentar de novo" : "Não consegui concluir esta etapa"}</strong></p>
+              {publicationError && <p>{publicationError}</p>}
+              {shippingIssue && <p><a href="#wiz-shipping">Revisar envio</a> · <a href="#wiz-package">Revisar peso e medidas</a></p>}
+              {causes.length > 0 && (
+                <details open>
+                  <summary>Detalhes da rejeição</summary>
+                  <ul className="wiz-causes">{causes.map((c, i) => <li key={i}>{causeText(c)}</li>)}</ul>
+                </details>
+              )}
+              {draftId && <p>O rascunho está salvo. Você pode recarregar a página ou guardar o endereço para retomá-lo nesta conta.</p>}
+            </div>
           )}
           <div className="wiz-actions">
-            {!validated && (
+            {needsStatusCheck && (
+              <button type="button" className="vr-btn" disabled={busy !== ""} onClick={() => void checkPublicationStatus()}>
+                {busy === "status" ? "Consultando…" : "Consultar situação do envio"}
+              </button>
+            )}
+            {!readyToPublish && !needsStatusCheck && (
               <button type="button" className="vr-btn" disabled={missing.length > 0 || busy !== ""} onClick={() => void verify()}>
                 {busy === "validate" ? "Conferindo no Mercado Livre…" : "Conferir com o Mercado Livre"}
               </button>
             )}
-            {validated && publishingEnabled && (
+            {readyToPublish && quote && publishingEnabled && (
               <button type="button" className="vr-btn" disabled={busy !== ""} onClick={() => void publish()}>
-                {busy === "publish" ? "Publicando…" : "Publicar anúncio a " + money(quote!.price)}
+                {busy === "publish" ? "Publicando…" : "Criar pausado por " + money(quote.price)}
               </button>
             )}
           </div>
-          {validated && !publishingEnabled && (
+          {readyToPublish && !publishingEnabled && (
             <p className="wiz-note">
               A publicação está desligada neste servidor. No Coolify, em Environment Variables do Radar, coloque <code>RADAR_ENABLE_PUBLISHING=true</code> e faça o deploy de novo. O rascunho fica salvo.
             </p>

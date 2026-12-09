@@ -1,0 +1,176 @@
+/** Listing wizard regression, using synthetic fixtures without seller access. */
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { readFileSync, existsSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { resolve, extname } from "node:path";
+import ts from "typescript";
+import { chromium } from "playwright";
+
+const root = resolve(new URL("../", import.meta.url).pathname);
+const modules = new Map();
+function bundleFile(file) {
+  if (modules.has(file)) return file;
+  modules.set(file, "");
+  let source = readFileSync(file, "utf8");
+  if (/\.tsx?$/.test(file))
+    source = ts.transpileModule(source, {
+      compilerOptions: {
+        target: ts.ScriptTarget.ES2020,
+        module: ts.ModuleKind.CommonJS,
+        jsx: ts.JsxEmit.ReactJSX,
+        esModuleInterop: true,
+      },
+    }).outputText;
+  const req = createRequire(file);
+  source = source.replace(/require\(["']([^"']+)["']\)/g, (_all, name) => {
+    if (name === "next/link") return 'require("next-link-test")';
+    let next = name.startsWith("@/")
+      ? resolve(root, name.slice(2))
+      : req.resolve(name);
+    if (!existsSync(next)) next += existsSync(next + ".tsx") ? ".tsx" : ".ts";
+    return `require(${JSON.stringify(bundleFile(next))})`;
+  });
+  modules.set(file, source);
+  return file;
+}
+const require = createRequire(import.meta.url);
+const react = bundleFile(require.resolve("react"));
+const dom = bundleFile(require.resolve("react-dom/client"));
+const wizard = bundleFile(resolve(root, "components/listing-wizard.tsx"));
+const js = `(() => {const process={env:{NODE_ENV:"production"}}, modules={${[...modules].map(([id, code]) => `${JSON.stringify(id)}:function(module,exports,require){\n${code}\n}`).join(",\n")}}, cache={}; function require(id){if(cache[id])return cache[id].exports;const m=cache[id]={exports:{}};modules[id](m,m.exports,require);return m.exports;}
+const React=require(${JSON.stringify(react)}), Client=require(${JSON.stringify(dom)});const Component=require(${JSON.stringify(wizard)}).ListingWizard;
+Client.createRoot(document.getElementById("app")).render(React.createElement(Component,{publishingEnabled:true,initialName:"Fita floral"}));})();`;
+const server = createServer((request, response) => {
+  const path = new URL(request.url, "http://localhost").pathname;
+  if (path === "/test-client.js")
+    return response
+      .writeHead(200, { "content-type": "text/javascript" })
+      .end(js);
+  if (path.startsWith("/app/") || path.startsWith("/fonts/")) {
+    const file = resolve(
+      root,
+      (path.startsWith("/fonts/") ? "public" : ".") + path,
+    );
+    if (!file.startsWith(root + "/") || !existsSync(file))
+      return response.writeHead(404).end();
+    return response
+      .writeHead(200, {
+        "content-type": extname(file) === ".css" ? "text/css" : "font/woff2",
+      })
+      .end(readFileSync(file));
+  }
+  response
+    .writeHead(200, { "content-type": "text/html" })
+    .end(
+      '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app/globals.css"><main class="content routed-content"><div id="app"></div></main><script src="/test-client.js"></script></html>',
+    );
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const base = `http://127.0.0.1:${server.address().port}`;
+const artifacts = process.env.RADAR_QA_ARTIFACTS;
+if (artifacts) await mkdir(artifacts, { recursive: true });
+const browser = await chromium.launch({
+  headless: true,
+  ...(process.env.RADAR_CHROMIUM_PATH
+    ? { executablePath: process.env.RADAR_CHROMIUM_PATH }
+    : {}),
+  args: ["--no-sandbox", "--disable-dev-shm-usage"],
+});
+try {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const id = "cm00000000000000000000000";
+  let saved;
+  let validations = 0;
+  let publications = 0;
+  const freightRequests = [];
+  await page.route("**/api/**", async (route) => {
+    const url = new URL(route.request().url());
+    const post = route.request().method() === "POST";
+    const respond = (json, status = 200) => route.fulfill({ status, json });
+    if (url.pathname === "/api/ml/products") return respond({ products: [] });
+    if (url.pathname === "/api/ml/seller-shipping") return respond({ choices: [{ type: "drop_off", label: "Agência", default: true }], defaultType: "drop_off" });
+    if (url.pathname === "/api/ai/status") return respond({ configured: false });
+    if (url.pathname === "/api/ml/category-predict") return respond({ suggestions: [{ categoryId: "MLB1234", categoryName: "Fitas" }] });
+    if (url.pathname === "/api/ml/category-attributes") return respond({ required: [], additional: [] });
+    if (url.pathname === "/api/listing-drafts/photos") return respond({ url: "/api/listing-drafts/photos/12345678-0000-0000-0000-000000000000.png" });
+    if (url.pathname.startsWith("/api/listing-drafts/photos/")) return route.fulfill({ status: 200, body: "" });
+    if (url.pathname === "/api/listing-drafts/price-check") {
+      const body = route.request().postDataJSON();
+      freightRequests.push(body.freeShipping);
+      return respond({ price: body.price, profit: 8, marginPercent: 22, targetMarginPercent: 15, freeShipping: true, saleFee: 4, commissionPercent: 10, shippingCost: 8, taxAmount: 1, productCost: 14 });
+    }
+    if (url.pathname === "/api/listing-drafts" && post) {
+      saved = route.request().postDataJSON().data;
+      return respond({ draft: { id } });
+    }
+    if (url.pathname === "/api/listing-drafts") {
+      assert.equal(url.searchParams.get("id"), id);
+      return respond({ draft: { id, status: publications ? "PUBLISHED" : "REVIEW", data: saved, mlItemId: publications ? "MLB123456" : null, publicationResult: publications ? { paused: true, shippingVerified: false, descriptionAdded: true, message: "Envio precisa de revisão." } : null } });
+    }
+    if (url.pathname === "/api/listing-drafts/publication") {
+      const body = route.request().postDataJSON();
+      if (body.action === "validate") {
+        if (++validations === 1) return respond({ error: "Mercado Livre recusou o envio.", causes: [{ code: "shipping.mode", message: "ME1 is mandatory" }] }, 422);
+        return respond({ validated: true });
+      }
+      publications++;
+      return respond({ error: "O envio ainda não pôde ser confirmado.", publicationUncertain: true }, 502);
+    }
+    await respond({ error: "unexpected route" }, 404);
+  });
+
+  await page.goto(base);
+  await page.locator(".wiz-new button").click();
+  await page.locator("#wiz-title").fill("Kit de teste de fita floral");
+  await page.locator("input[type=file]").setInputFiles({ name: "teste.png", mimeType: "image/png", buffer: Buffer.from("fixture") });
+  await page.locator("#wiz-desc").fill("Kit de quatro rolos para artesanato com duas fitas verdes e duas fitas marrons.");
+  await page.locator("#wiz-cost").fill("3,42");
+  await page.getByLabel("Unidades em cada venda").fill("4");
+  await page.locator("#wiz-stock").fill("2");
+  await page.locator("#wiz-sku").fill("FITA-FIXTURE");
+  await page.getByLabel("Peso total (g)").fill("130");
+  await page.getByLabel("Altura (cm)").fill("3");
+  await page.getByLabel("Largura (cm)").fill("15");
+  await page.getByLabel("Comprimento (cm)").fill("20");
+  await page.getByLabel("Conferi peso e medidas", { exact: false }).check();
+  assert.equal(await page.locator("#wiz-free-shipping").inputValue(), "buyer");
+  await page.getByLabel("Preço de venda").fill("39,90");
+  await page.getByRole("button", { name: "Ver lucro deste preço" }).click();
+  await page.getByText("Neste preço, o Mercado Livre indicou frete grátis", { exact: false }).waitFor();
+  assert.equal(await page.locator("#wiz-free-shipping").inputValue(), "buyer");
+  assert.deepEqual(freightRequests, [false]);
+  await page.getByRole("button", { name: "Conferir com o Mercado Livre" }).click();
+  await page.getByText("Confira o envio antes de tentar de novo").waitFor();
+  assert.equal(await page.getByRole("link", { name: "Revisar peso e medidas" }).getAttribute("href"), "#wiz-package");
+  assert.equal(saved.freeShipping, true);
+  if (artifacts) await page.screenshot({ path: resolve(artifacts, "listing-wizard-logistics-mobile.png"), fullPage: true });
+  assert.equal(new URL(page.url()).searchParams.get("rascunho"), id);
+  await page.reload();
+  await page.getByText("Rascunho recuperado.", { exact: false }).waitFor();
+  assert.equal(await page.locator("#wiz-title").inputValue(), saved.title);
+  assert.equal(await page.locator("#wiz-sku").inputValue(), "FITA-FIXTURE");
+  assert.equal(await page.locator("#wiz-free-shipping").inputValue(), "seller");
+  assert.equal(await page.getByRole("button", { name: "Conferir com o Mercado Livre" }).isDisabled(), true);
+  await page.getByRole("button", { name: "Ver lucro deste preço" }).click();
+  await page.getByRole("button", { name: "Conferir com o Mercado Livre" }).click();
+  await page.locator("#wiz-free-shipping").selectOption("buyer");
+  assert.equal(await page.getByRole("button", { name: "Conferir com o Mercado Livre" }).isDisabled(), true);
+  await page.getByRole("button", { name: "Ver lucro deste preço" }).click();
+  await page.getByRole("button", { name: "Conferir com o Mercado Livre" }).click();
+  await page.getByRole("button", { name: "Criar pausado por", exact: false }).click();
+  await page.getByRole("button", { name: "Consultar situação do envio" }).click();
+  await page.getByText("Envio precisa de revisão.", { exact: false }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Ativar agora" }).count(), 0);
+  assert.equal(publications, 1);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.deepEqual(errors, []);
+  console.log("Listing wizard browser fixture passed.");
+} finally {
+  await browser.close();
+  server.close();
+}

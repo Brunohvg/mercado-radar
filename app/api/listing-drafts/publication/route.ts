@@ -13,6 +13,8 @@ import { analyzeProfitability } from "@/lib/profitability";
 import { buildPublicationBody, type PublicationModel } from "@/lib/ml-publication-model";
 import { loadSellerPublicationCapabilities } from "@/lib/ml-publication-capabilities";
 import { normalizeSellerPackage, sellerPackageAttributes } from "@/lib/ml-physical-measures";
+import { isMe1Conflict, isPublicationRequiredAttribute, parsePublicationShippingModes,
+  type PublicationShippingVariant, type ShippingCause } from "@/lib/ml-publication-shipping";
 
 export const dynamic = "force-dynamic";
 const IMAGE_ROOT = process.env.RADAR_UPLOAD_DIR || "/app/uploads";
@@ -43,7 +45,7 @@ const itemData = z.object({
 });
 type Listing = z.infer<typeof itemData>;
 type Picture = { id: string } | { source: string };
-type Validation = { hash: string; pictures: Picture[]; checkedAt: string };
+type Validation = { hash: string; pictures: Picture[]; checkedAt: string; shippingVariant: PublicationShippingVariant };
 
 function contentHash(data: Listing, sellerId: string) {
   return createHash("sha256").update(JSON.stringify(data) + "|" + sellerId).digest("hex");
@@ -63,12 +65,45 @@ async function mlJson(url: string, token: string, method = "GET", body?: unknown
   const payload: unknown = await response.json().catch(() => null);
   return { response, payload };
 }
-function safeCauses(payload: unknown) {
-  const p = payload as { cause?: Array<{ code?: string; message?: string }>; message?: string } | null;
-  return (p?.cause ?? []).slice(0, 12).map(x => ({
+function safeCauses(payload: unknown): ShippingCause[] {
+  const p = payload as { cause?: Array<{ code?: string; message?: string; type?: string }>; error?: string; message?: string } | null;
+  const causes = Array.isArray(p?.cause) ? p.cause : [];
+  if (!causes.length) {
+    if (typeof p?.message !== "string") return [];
+    return [{ code: String(p.error ?? "").slice(0, 90), message: p.message.slice(0, 300) }];
+  }
+  return causes.slice(0, 12).filter(x => x && typeof x === "object").map(x => ({
     code: String(x.code ?? "").slice(0, 90),
     message: String(x.message ?? "").slice(0, 300),
+    ...(x.type === "error" || x.type === "warning" ? { type: x.type } : {}),
   }));
+}
+async function previewPublicationShipping(
+  data: Listing, token: string, sellerId: string,
+  prepared: { body: ReturnType<typeof buildPublicationBody>; shippingDomain: string | null },
+) {
+  try {
+    const response = await fetch("https://api.mercadolibre.com/users/" + encodeURIComponent(sellerId) + "/shipping_modes", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json",
+        "x-multichannel": "true", "X-Format-New": "true" },
+      body: JSON.stringify({
+        site_id: "MLB", seller_id: Number(sellerId), title: data.title,
+        item_price: data.suggestedPrice, item_currency: "BRL", category_id: data.categoryId,
+        catalog: {
+          ...(prepared.shippingDomain ? { domain_id: prepared.shippingDomain } : {}),
+          attributes: prepared.body.attributes,
+        },
+        sale_terms: [], listing_type_id: prepared.body.listing_type_id, buying_mode: "buy_it_now",
+        condition: "new", channels: [{ id: "marketplace" }], new_format: true, verbose: true,
+      }),
+      cache: "no-store", signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) return parsePublicationShippingModes(null, data.logisticType, prepared.body.shipping.free_shipping);
+    return parsePublicationShippingModes(await response.json(), data.logisticType, prepared.body.shipping.free_shipping);
+  } catch {
+    return parsePublicationShippingModes(null, data.logisticType, prepared.body.shipping.free_shipping);
+  }
 }
 async function pictureRefs(urls: string[], workspaceId: string, token: string): Promise<Picture[]> {
   const refs: Picture[] = [];
@@ -104,13 +139,15 @@ async function prepare(
   data: Listing, token: string, sellerId: string, workspaceId: string,
   existingPictures?: Picture[],
   model: PublicationModel = "LEGACY",
+  shippingVariant: PublicationShippingVariant = "explicit_me2",
 ) {
   if (!data.packageMeasurementsConfirmed) {
     throw new Error("Confirme o peso e as dimensões medidos na embalagem real antes de validar ou publicar.");
   }
   const cat = await mlJson("https://api.mercadolibre.com/categories/" + data.categoryId, token);
   const category = cat.payload as {
-    settings?: { listing_allowed?: boolean; status?: string; max_title_length?: number; max_pictures_per_item?: number };
+    domain_id?: string;
+    settings?: { catalog_domain?: string; listing_allowed?: boolean; status?: string; max_title_length?: number; max_pictures_per_item?: number };
   } | null;
   const settingsOfCategory = category?.settings;
   if (!cat.response.ok || !settingsOfCategory?.listing_allowed || settingsOfCategory.status !== "enabled") {
@@ -154,7 +191,7 @@ async function prepare(
   const attrs = await mlJson("https://api.mercadolibre.com/categories/" + data.categoryId + "/attributes", token);
   if (!attrs.response.ok || !Array.isArray(attrs.payload)) throw new Error("Não foi possível verificar os atributos exigidos.");
   const required = (attrs.payload as Array<{ id?: string; name?: string; tags?: { required?: boolean; new_required?: boolean } }>)
-    .filter(a => a.tags?.required || a.tags?.new_required);
+    .filter(a => isPublicationRequiredAttribute(data.categoryId, a));
   const parcel = normalizeSellerPackage(data);
   // Only the confirmed shipping parcel is authoritative. Ignore stale
   // measures copied from another listing in editable category attributes.
@@ -219,10 +256,11 @@ async function prepare(
       .filter(([, value]) => value.trim())
       .map(([id, value_name]) => ({ id, value_name })),
     freeShipping: effectiveFreeShipping,
+    shippingVariant,
     catalogProductId: null,
     catalogExactMatchConfirmed: false,
   });
-  return { body, real };
+  return { body, real, shippingDomain: category?.domain_id ?? settingsOfCategory.catalog_domain ?? null };
 }
 export async function POST(request: Request) {
   // Behind Coolify's reverse proxy, request.url may be an internal
@@ -283,11 +321,34 @@ export async function POST(request: Request) {
         if (duplicate) return responseError("Já existe um anúncio com este SKU na conta vinculada.", 409);
       }
       const built = await prepare(data.data, session.accessToken, sellerId, user.workspaceId, undefined, model);
-      const validation = await mlJson("https://api.mercadolibre.com/items/validate", session.accessToken, "POST", built.body);
+      let validation = await mlJson("https://api.mercadolibre.com/items/validate", session.accessToken, "POST", built.body);
+      let shippingVariant: PublicationShippingVariant = "explicit_me2";
       if (!validation.response.ok) {
-        return responseError("O Mercado Livre pediu ajustes antes de publicar.", 422, safeCauses(validation.payload));
+        const causes = safeCauses(validation.payload);
+        if ([400, 422].includes(validation.response.status) && causes.some(isMe1Conflict)) {
+          const preview = await previewPublicationShipping(data.data, session.accessToken, sellerId, built);
+          // No retry for additional blocking/unknown causes, and never choose
+          // ME1, change who pays, or override the warehouse selected by the seller.
+          if (preview.sameDefault && causes.every(c => isMe1Conflict(c) || c.type === "warning")) {
+            const { mode: _mode, ...shipping } = built.body.shipping;
+            validation = await mlJson("https://api.mercadolibre.com/items/validate", session.accessToken,
+              "POST", { ...built.body, shipping });
+            shippingVariant = "verified_default";
+          }
+          if (!validation.response.ok) {
+            const reason = !preview.available
+              ? "O Mercado Livre não confirmou as opções de envio para este produto. Nenhuma logística foi alterada."
+              : !preview.me2Types.includes(data.data.logisticType)
+                ? "A modalidade escolhida não está disponível para este produto nesta conta. O rascunho foi mantido."
+                : "O Mercado Livre indicou essa modalidade na consulta, mas a validação do anúncio ainda a recusou. O rascunho foi mantido.";
+            return responseError("O Mercado Livre não autorizou o envio deste anúncio.", 422,
+              [{ code: "RADAR_SHIPPING_NOT_VALIDATED", message: reason }, ...safeCauses(validation.payload)]);
+          }
+        } else {
+          return responseError("O Mercado Livre pediu ajustes antes de publicar.", 422, causes);
+        }
       }
-      const result: Validation = { hash, pictures: built.body.pictures, checkedAt: new Date().toISOString() };
+      const result: Validation = { hash, pictures: built.body.pictures, checkedAt: new Date().toISOString(), shippingVariant };
       const updated = await prisma.listingDraft.updateMany({
         where: { id: row.id, workspaceId: user.workspaceId, updatedAt: row.updatedAt, status: { in: ["DRAFT", "REVIEW", "VALIDATED"] } },
         data: { validation: result, validatedAt: new Date(), status: "VALIDATED" },
@@ -306,10 +367,15 @@ export async function POST(request: Request) {
     const last = row.validation as Validation | null;
     if (!last || last.hash !== hash || !last.checkedAt ||
         Date.now() - Date.parse(last.checkedAt) > 20 * 60 * 1000 ||
-        !Array.isArray(last.pictures)) {
+        !Array.isArray(last.pictures) || !["explicit_me2", "verified_default"].includes(last.shippingVariant)) {
       return responseError("Validação desatualizada. Faça a pré-validação novamente.", 409);
     }
-    const prepared = await prepare(data.data, session.accessToken, sellerId, user.workspaceId, last.pictures, model);
+    const prepared = await prepare(data.data, session.accessToken, sellerId, user.workspaceId,
+      last.pictures, model, last.shippingVariant);
+    if (last.shippingVariant === "verified_default" &&
+        !(await previewPublicationShipping(data.data, session.accessToken, sellerId, prepared)).sameDefault) {
+      return responseError("A modalidade de envio mudou. Confira o anúncio novamente antes de publicar.", 422);
+    }
     const updated = await prisma.listingDraft.updateMany({
       where: { id: row.id, workspaceId: user.workspaceId, status: "VALIDATED", updatedAt: row.updatedAt },
       data: { status: "PUBLISHING" },
@@ -339,7 +405,10 @@ export async function POST(request: Request) {
       });
       return responseError("O Mercado Livre recusou a publicação. Corrija os dados e valide novamente.", 422, safeCauses(response.payload));
     }
-    const product = response.payload as { id?: string; permalink?: string; status?: string } | null;
+    const product = response.payload as {
+      id?: string; permalink?: string; status?: string;
+      shipping?: { mode?: string; logistic_type?: string; free_shipping?: boolean };
+    } | null;
     if (!product?.id || !/^MLB\d+$/.test(product.id)) {
       return NextResponse.json({
         error: "O envio ainda não pôde ser confirmado.",
@@ -366,15 +435,21 @@ export async function POST(request: Request) {
         session.accessToken, "POST", { plain_text: data.data.description });
       descriptionAdded = desc.response.ok;
     } catch { /* Leave item paused; user can fix description in seller center. */ }
+    const shippingVerified = last.shippingVariant === "explicit_me2" ||
+      (product.shipping?.mode === "me2" && product.shipping?.logistic_type === data.data.logisticType &&
+        product.shipping?.free_shipping === prepared.body.shipping.free_shipping);
     const publicationResult = {
       paused,
       descriptionAdded,
+      shippingVerified,
       permalink: product.permalink ?? null,
       message: !paused
         ? "Anúncio criado. A pausa não foi confirmada. Confira o status no Mercado Livre."
-        : descriptionAdded
-          ? "Anúncio criado pausado. Revise antes de ativar."
-          : "Anúncio criado pausado. A descrição ficou pendente no Mercado Livre.",
+        : !shippingVerified
+          ? "Anúncio criado pausado. Confira no Mercado Livre se a modalidade e quem paga o frete ficaram corretos antes de ativar."
+          : descriptionAdded
+            ? "Anúncio criado pausado. Revise antes de ativar."
+            : "Anúncio criado pausado. A descrição ficou pendente no Mercado Livre.",
     };
     await prisma.listingDraft.updateMany({
       where: { id: row.id, workspaceId: user.workspaceId, status: "PUBLISHED", mlItemId: product.id },

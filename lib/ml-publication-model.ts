@@ -1,3 +1,5 @@
+import type { PublicationShippingVariant } from "./ml-publication-shipping";
+
 export type PublicationModel = "LEGACY" | "USER_PRODUCTS";
 export type PublicationChannel = "TRADITIONAL" | "CATALOG";
 
@@ -19,6 +21,7 @@ export function buildPublicationBody(input: {
   pictures: Array<{ id: string } | { source: string }>;
   attributes: Array<{ id: string; value_name: string }>;
   freeShipping: boolean;
+  shippingVariant?: PublicationShippingVariant;
   catalogProductId: string | null;
   catalogExactMatchConfirmed: boolean;
 }) {
@@ -36,7 +39,11 @@ export function buildPublicationBody(input: {
     condition: "new",
     pictures: input.pictures,
     attributes: input.attributes,
-    shipping: { mode: "me2", free_shipping: input.freeShipping },
+    channels: ["marketplace"],
+    shipping: {
+      ...(input.shippingVariant === "verified_default" ? {} : { mode: "me2" as const }),
+      free_shipping: input.freeShipping, local_pick_up: false, free_methods: [],
+    },
     status: "paused",
     ...(input.model === "USER_PRODUCTS" ? { family_name: input.title } : { title: input.title }),
     ...(input.channel === "CATALOG" ? {

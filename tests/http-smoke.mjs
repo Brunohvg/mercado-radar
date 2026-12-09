@@ -1452,17 +1452,17 @@ try {
       const session = await req("/api/extension/auth/session", "", "GET", undefined, extensionHeaders());
       assert.equal(session.status, 200, session.text);
       const capture = await req("/api/extension/observations", "", "POST", {
-        page:"search", query:"linha encerada", items:[
-          {id:"MLB2663269027", title:"Linha Encerada Torcida Bege 100g", price:30.79, position:1},
-          {id:"MLB7412327376", title:"Fio Encerado Poliester 100g", price:27.55, position:2},
+        page:"search", query:"linha encerada loteqa", items:[
+          {id:"MLB2663269027", title:"Linha Encerada Torcida Bege 100g LoteQA", price:30.79, position:1},
+          {id:"MLB7412327376", title:"Fio Encerado Poliester 100g LoteQA", price:27.55, position:2},
           {id:"MLB222333444", title:"Disco LP antigo", price:10, position:3},
-          {id:"MLB222333446", title:"Linha Encerada sem preço visível", price:null, position:4},
+          {id:"MLB222333446", title:"Linha Encerada sem preço visível LoteQA", price:null, position:4},
         ],
       }, extensionHeaders());
       assert.equal(capture.status,200,capture.text);
       assert.equal(capture.json.captured,3);
       assert.equal(capture.json.comparable,2, "disco irrelevante não entra no recibo da busca");
-      const r = await req("/api/ml/opportunity-search", cookieA, "POST", {query:"linha encerada"});
+      const r = await req("/api/ml/opportunity-search", cookieA, "POST", {query:"linha encerada loteqa"});
       assert.equal(r.status,200,r.text);
       assert.equal(r.json.marketStatus,"UNAVAILABLE");
       assert.equal(r.json.sources.captures,2);
@@ -1470,7 +1470,7 @@ try {
         ["MLB2663269027",30.79,"Captura do Radar"],
         ["MLB7412327376",27.55,"Captura do Radar"],
       ]);
-      const other = await req("/api/ml/opportunity-search", cookieB, "POST", {query:"linha encerada"});
+      const other = await req("/api/ml/opportunity-search", cookieB, "POST", {query:"linha encerada loteqa"});
       assert.ok(!other.json.observed?.some(row=>row.id==="MLB2663269027"));
     } finally {
       await db.query('UPDATE "MercadoLivreAccount" SET "tokenExpiresAt"=$2, "accessTokenEncrypted"=$3, "refreshTokenEncrypted"=$4 WHERE id=$1', [accounts[0], old.tokenExpiresAt, old.accessTokenEncrypted, old.refreshTokenEncrypted]);

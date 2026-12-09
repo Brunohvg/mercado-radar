@@ -508,3 +508,7 @@
   .pub-origin-values > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: baseline; }
   .pub-origin-values dd.pub-origin-definition { grid-column: 1 / -1; }
 }
+
+.pub-order-context { display: grid; gap: 12px; min-width: 0; }
+.pub-order-context p { margin: 0; overflow-wrap: anywhere; }
+.pub-order-context .pub-origin-values { margin-block: 4px; }

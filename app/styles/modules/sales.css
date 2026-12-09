@@ -862,7 +862,6 @@
 .rc-causes small.is-risk { color: var(--danger, #c62828); font-weight: 700; }
 
 .live-origin-help { color: var(--ink-500); margin: 0 0 10px; font-size: 12px; }
-.live-origin-help summary { cursor: pointer; }
-.live-origin-help p { margin: 6px 0 0; max-width: 56ch; }
-.live-origin-help a { color: var(--brand); text-decoration: underline; }
 .live-tag.live-origin { background: transparent; border: 1px solid var(--line); font-weight: 600; }
+.live-ads-link { align-self: center; padding: 3px 6px; white-space: nowrap; color: var(--brand-700); font-size: 12px; font-weight: 650; text-decoration: underline; text-underline-offset: 2px; }
+@media (pointer: coarse) { .live-ads-link { min-block-size: 36px; display: inline-flex; align-items: center; gap: 4px; } }

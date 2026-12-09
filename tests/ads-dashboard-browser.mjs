@@ -42,7 +42,7 @@ const wizard = bundleFile(resolve(root, "components/advertising-dashboard.tsx"))
 const orders = bundleFile(resolve(root, "components/live-orders.tsx"));
 const js = `(() => {const process={env:{NODE_ENV:"production"}}, modules={${[...modules].map(([id, code]) => `${JSON.stringify(id)}:function(module,exports,require){\n${code}\n}`).join(",\n")}}, cache={}; function require(id){if(cache[id])return cache[id].exports;const m=cache[id]={exports:{}};modules[id](m,m.exports,require);return m.exports;}
 const React=require(${JSON.stringify(react)}), Client=require(${JSON.stringify(dom)});const Component=location.pathname === "/pedidos" ? require(${JSON.stringify(orders)}).LiveOrders : require(${JSON.stringify(wizard)}).AdvertisingDashboard;
-Client.createRoot(document.getElementById("app")).render(React.createElement(Component));})();`;
+Client.createRoot(document.getElementById("app")).render(React.createElement(Component, { initialItem: new URLSearchParams(location.search).get("produto") || undefined }));})();`;
 const server = createServer((request, response) => {
   const path = new URL(request.url, "http://localhost").pathname;
   if (path === "/test-client.js")
@@ -98,9 +98,9 @@ try {
       if (url.pathname.endsWith("/orders/live")) return route.fulfill({ json: {
         checkedAt: "2026-12-09T20:26:00Z", today: { orders: 1, units: 1, revenue: 31.9, profit: 6.54, profitOrders: 1, usualRevenueByNow: 5 },
         orders: [{ id: "1", at: "2026-12-09T20:15:00Z", status: "paid", statusLabel: "Pago", shipment: "Aguardando", total: 31.9, profit: 6.54, saleOrigin: null,
-          items: [{ id: "MLB10003", title: "Kit 4 Fitas Florais Verde e Marrom", quantity: 1 }] }],
+          items: [{ id: "MLB100003", title: "Kit 4 Fitas Florais Verde e Marrom", quantity: 1 }] }],
       } });
-      if (url.pathname.endsWith("/recommendations")) return route.fulfill({ json: { checkedAt: "2026-12-09T09:00:00Z", items: [item] } });
+      if (url.pathname.endsWith("/recommendations")) return route.fulfill({ json: { checkedAt: "2026-12-09T09:00:00Z", items: [item, { id: "MLB100003", title: "Kit 4 Fitas Florais Verde e Marrom", action: "Aguardar dados", reason: "Sem gasto informado.", adsLookup: "item", adsEvidence: { spent: 0, directUnits: 0, indirectUnits: null } }] } });
       if (url.pathname.endsWith("/daily") && url.searchParams.get("campanha") === "123") {
         return route.fulfill({ json: { status: "partial", dateFrom: "2026-12-03", dateTo: "2026-12-09",
           points: [{ date: "2026-12-07", cost: 3, revenue: 14 }] } });
@@ -161,11 +161,18 @@ try {
     assert.deepEqual(errors, []);
     assert.deepEqual(writes, [], "nenhuma gravação foi feita");
     await page.goto(base + "/pedidos");
-    await page.getByText("Origem não confirmada", { exact: true }).waitFor();
     await page.getByText(/Kit 4 Fitas Florais/).waitFor();
-    await page.getByText("Como o Radar indica a origem?", { exact: true }).click();
-    assert.equal(await page.getByRole("link", { name: "Publicidade", exact: true }).getAttribute("href"), "/publicidade");
+    assert.equal(await page.getByText("Origem não confirmada", { exact: true }).count(), 0);
+    await page.getByText(/não informa a origem de cada pedido/).waitFor();
     assert.equal(await page.getByText("Lucro antes de Ads", { exact: true }).count(), 1);
+    await fit();
+    await page.getByRole("link", { name: /Ver Ads de Kit 4 Fitas Florais/ }).click();
+    assert.equal(new URL(page.url()).searchParams.get("produto"), "MLB100003");
+    const context = page.getByRole("region", { name: "Publicidade deste produto" });
+    await context.getByText(/R\$\s*0,00/).waitFor();
+    await context.getByText("Não informado", { exact: true }).waitFor();
+    await context.getByText(/são do anúncio, não do pedido/).waitFor();
+    assert.equal(await page.getByRole("searchbox", { name: "Buscar produto" }).inputValue(), "MLB100003");
     await fit();
     assert.deepEqual(errors, []);
     await page.close();

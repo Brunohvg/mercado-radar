@@ -137,10 +137,9 @@ export function LiveOrders() {
       {data && (
         <section className="clean-panel live-orders-feed" aria-labelledby="live-feed-title">
           <h2 id="live-feed-title">Últimos pedidos</h2>
-          {data.orders.some((o) => o.status === "paid") && <details className="live-origin-help">
-            <summary>Como o Radar indica a origem?</summary>
-            <p>Um produto sem patrocínio ainda pode vender após um clique pago em outro anúncio seu. Sem essa informação no pedido, a origem fica sem confirmação. A divisão que o Mercado Ads informa fica em <a href="/publicidade">Publicidade</a>.</p>
-          </details>}
+          {data.orders.some((o) => o.status === "paid") && <p className="live-origin-help">
+            O Mercado Livre não informa a origem de cada pedido. Consulte os dados de publicidade do produto.
+          </p>}
           {!data.orders.length && <p className="pub-empty">Nenhum pedido nos últimos 7 dias.</p>}
           <ol>
             {data.orders.map((o) => {
@@ -165,9 +164,9 @@ export function LiveOrders() {
                     </div>
                     <div className="live-tags">
                       <span className={"live-tag" + (o.status === "paid" ? " is-ok" : o.status === "cancelled" ? " is-risk" : "")}>{o.statusLabel}</span>
-                      {o.status === "paid" && <span className="live-tag live-origin">
-                        {o.saleOrigin ? saleOriginLabel[o.saleOrigin] : "Origem não confirmada"}
-                      </span>}
+                      {o.status === "paid" && o.saleOrigin && <span className="live-tag live-origin">{saleOriginLabel[o.saleOrigin]}</span>}
+                      {o.status === "paid" && first && /^MLB\d{6,20}$/.test(first.id) &&
+                        <a className="live-ads-link" aria-label={"Ver Ads de " + first.title} href={"/publicidade?produto=" + encodeURIComponent(first.id)}>Ver Ads <span aria-hidden="true">↗</span></a>}
                       {o.shipment && <span className="live-tag is-brand">{o.shipment}</span>}
                     </div>
                     <div className="live-money">

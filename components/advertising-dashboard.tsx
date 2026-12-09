@@ -75,18 +75,18 @@ const LANES: { key: Lane; title: string; empty: string }[] = [
   { key: "invest", title: "Avaliar um teste", empty: "Nenhum teste sinalizado." },
 ];
 
-export function AdvertisingDashboard() {
+export function AdvertisingDashboard({ initialItem }: { initialItem?: string } = {}) {
   const [review, setReview] = useState<Portfolio | null>(null);
   const [ads, setAds] = useState<AdsPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [term, setTerm] = useState("");
+  const [term, setTerm] = useState(initialItem ?? "");
   const [days, setDays] = useState<7 | 30>(30);
   const [overview, setOverview] = useState<{ days: number; data: AdsPayload | null }>();
   const [version, setVersion] = useState(0);
   const [openCampaign, setOpenCampaign] = useState<string | null>(null);
-  const [section, setSection] = useState<"overview" | "campaigns" | "decisions">("overview");
+  const [section, setSection] = useState<"overview" | "campaigns" | "decisions">(initialItem ? "decisions" : "overview");
   const stats = days === 30 ? ads : overview?.days === days ? overview.data : null;
   const loadingStats = days === 30 ? loading : overview?.days !== days;
 
@@ -141,6 +141,8 @@ export function AdvertisingDashboard() {
   const visible = needle
     ? items.filter((i) => (i.title + " " + i.id).toLocaleLowerCase("pt-BR").includes(needle))
     : items;
+  const fromOrder = initialItem && needle === initialItem.toLowerCase() ? initialItem : null;
+  const selectedProduct = fromOrder ? items.find((i) => i.id === fromOrder) : undefined;
   const byLane = (lane: Lane) => visible.filter((i) => ACTIONS[i.action].lane === lane);
   const invest = items.filter((i) => ACTIONS[i.action].lane === "invest");
   const fix = items.filter((i) => ACTIONS[i.action].lane === "fix");
@@ -239,6 +241,7 @@ export function AdvertisingDashboard() {
       </>}
 
       {section === "decisions" && <>
+      {fromOrder && <OrderAdsContext item={selectedProduct} loading={loading} onClear={() => setTerm("")} />}
       <div className="pub-section-head"><div><h2>O que revisar nos anúncios</h2><p>As sugestões sempre usam os últimos 30 dias. Nada muda sozinho no Mercado Ads.</p></div></div>
       {hiddenSignal && !loading && <p className="ads-note" role="status">Os dados de publicidade não estão completos. Confira as campanhas antes de tomar decisões.</p>}
       {error && <p role="alert" className="ads-note">{error}</p>}
@@ -315,7 +318,7 @@ export function AdvertisingDashboard() {
                 <div>
                   <strong>{i.title}</strong>
                   <p>{i.reason}</p>
-                  {i.adsEvidence && <small>{money.format(i.adsEvidence.spent)} em Ads · {integer.format(i.adsEvidence.directUnits)} un. diretas{ i.adsEvidence.indirectUnits == null ? " · indiretas não informadas" : " · " + integer.format(i.adsEvidence.indirectUnits) + " un. indiretas"}</small>}
+                  {i.adsEvidence && !fromOrder && <small>{money.format(i.adsEvidence.spent)} em Ads · {integer.format(i.adsEvidence.directUnits)} un. diretas{ i.adsEvidence.indirectUnits == null ? " · indiretas não informadas" : " · " + integer.format(i.adsEvidence.indirectUnits) + " un. indiretas"}</small>}
                 </div>
                 {i.reason.startsWith("Revise custos") && i.costSuggestion ? (
                   <div className="ads-cost-suggestion">
@@ -389,6 +392,29 @@ function planFor(item: PortfolioItem, groups: AdGroup[], allowPause: boolean) {
   if (allowPause && item.action === "Pausar e revisar" && sponsored?.status === "active")
     return { label: "Pausar anúncio pago", text: "O anúncio pago deste produto para de gastar agora. O anúncio continua à venda, sem patrocínio. Você pode reativar o patrocínio depois.", step: { action: "PAUSE", mlItemId: item.id } as Act };
   return null;
+}
+
+function OrderAdsContext({ item, loading, onClear }: { item?: PortfolioItem; loading: boolean; onClear: () => void }) {
+  const evidence = item?.adsEvidence;
+  const message = item?.adsLookup === "not_sponsored"
+    ? "Não foi encontrado patrocínio ativo para este anúncio na consulta."
+    : item?.adsLookup === "inseparable"
+      ? "O Mercado Ads não separou os dados deste anúncio."
+      : "Não consegui confirmar dados de publicidade para este anúncio.";
+  return <section className="clean-panel pub-order-context" aria-labelledby="pub-order-context-title">
+    <div className="pub-section-head">
+      <div><h2 id="pub-order-context-title">Publicidade deste produto</h2>{item && <p>{item.title}</p>}</div>
+      <button type="button" className="clean-secondary" onClick={onClear}>Ver todos os produtos</button>
+    </div>
+    {loading ? <p role="status">Consultando os dados do anúncio…</p> : evidence ? <>
+      <dl className="pub-origin-values">
+        <div><dt>Gasto em 30 dias</dt><dd>{money.format(evidence.spent)}</dd></div>
+        <div><dt>Unidades por Ads direto</dt><dd>{integer.format(evidence.directUnits)}</dd></div>
+        <div><dt>Unidades de outros produtos via Ads deste anúncio</dt><dd>{evidence.indirectUnits == null ? "Não informado" : integer.format(evidence.indirectUnits)}</dd></div>
+      </dl>
+    </> : <p>{message}</p>}
+    <p className="pub-empty">Estes dados são do anúncio, não do pedido. A venda ainda pode ter vindo de um clique em outro produto.</p>
+  </section>;
 }
 
 type FamilyEntry = { mlItemId: string; title: string; item: PortfolioItem };

@@ -219,6 +219,7 @@ export type PortfolioItem = ReturnType<typeof assessSponsorship> & {
   stock: number;
   median: number | null;
   offers: number;
+  adsLookup?: "item" | "not_sponsored" | "inseparable" | "unavailable";
   adsEvidence?: { directUnits: number; indirectUnits: number | null; spent: number } | null;
   costSuggestion?: { supplierPrice: number; reason: string } | null;
 };

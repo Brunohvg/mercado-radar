@@ -54,9 +54,11 @@ export async function runBrowserChecks({ base, cookie }) {
           waitUntil: "domcontentloaded",
         });
         assert.equal(response.status(), 200, path);
-        await page.waitForLoadState("networkidle");
-        // Wait for a usable page heading before checking layout.
+        // Account data and polling can continue after the UI is ready. Wait
+        // for content/layout, not global network silence.
         await page.locator(".content h1, .content h2").first().waitFor();
+        if (path === "/") await page.getByRole("navigation", { name: "Atalhos de vendedor" }).waitFor();
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         assert.equal(await page.locator(".sidebar").count(), 1, path);
         assert.doesNotMatch(
           await page.locator("body").innerText(),

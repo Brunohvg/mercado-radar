@@ -31,7 +31,7 @@ export function HomeSignals() {
         value: typeof h.levelLabel === "string" ? h.levelLabel : LEVEL[h.level] ?? "Não informada",
         sub: typeof positive === "number" && Number.isFinite(positive) && positive >= 0 && positive <= 100
           ? `${percent.format(positive / 100)} de avaliações positivas`
-          : "Cor informada pelo Mercado Livre",
+          : h.level == null && h.levelLabel !== "Sem cor ainda" ? "Sem dado oficial nesta consulta" : "Cor informada pelo Mercado Livre",
         tone: h.tone ?? "muted",
       });
     });

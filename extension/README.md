@@ -14,6 +14,12 @@ privada e as cotações do vendedor exigem a autorização do Radar e Mercado Li
 O deploy web não atualiza o Chrome sozinho. A Chrome Web Store ainda não é o canal de distribuição.
 Para gerar o ZIP de produção em desenvolvimento: `node scripts/build-extension.mjs`. Use `dist/mercado-radar-extension.zip`, com `manifest.json` na raiz e sem servidores locais. A instalação por ZIP não exige scripts de terminal.
 
+## Primeira análise
+
+- Sem anúncio aberto, o painel sugere abrir uma busca e traz um exemplo fictício de lucro, sem exigir login.
+- No anúncio, **Simular meu lucro** abre a calculadora no primeiro dado necessário, com o preço exibido pela página.
+- Na busca, **Preços** mostra as ofertas visíveis. Compare quantidade, tamanho, marca e condição antes de interpretar a faixa.
+
 ## Como funciona
 
 - A busca recebe uma barra acima dos resultados e um bloco compacto com dois indicadores após o título de cada card reconhecido, antes do preço. A foto fica livre de botões. Apenas a altura dos contêineres é ajustada para reservar espaço; largura, colunas, conteúdo, filtros e ordem nativos são preservados. Ocultar a análise remove esses ajustes.

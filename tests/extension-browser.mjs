@@ -1288,6 +1288,22 @@ try {
     },
   );
   await check(
+    "first use explains the price and offers a single keyboard-accessible next step",
+    async () => {
+      const starter = page.locator("#startProduct");
+      await starter.waitFor();
+      assert.match(await starter.locator("#startPrice").innerText(), /R\$/);
+      assert.equal(await starter.getByRole("button").count(), 1);
+      const start = starter.getByRole("button", { name: /Simular meu lucro/ });
+      await start.focus();
+      await start.press("Enter");
+      assert.equal(await page.locator('[data-tab="calculator"]').getAttribute("aria-current"), "page");
+      assert.equal(await page.locator("#supplierPrice").evaluate(input => input === document.activeElement), true);
+      assert.equal(await page.locator("#startHere").isVisible(), false);
+      await page.locator('[data-tab="summary"]').click();
+    },
+  );
+  await check(
     "without a sales period the panel shows a labelled visits × conversion range with its formula",
     async () => {
       const show = (visitSales, id) =>
@@ -1761,6 +1777,12 @@ try {
         .locator("#productTitle")
         .filter({ hasText: "Abra um anúncio" })
         .waitFor();
+      const start = page.locator("#startEmpty");
+      assert.equal(await start.isVisible(), true);
+      assert.match(await start.getByRole("link").getAttribute("href"), /mercadolivre\.com\.br/);
+      await start.locator("summary").click();
+      await start.getByText(/Exemplo fictício/).waitFor();
+      if (artifacts) await page.screenshot({ path: artifacts + "/extension-first-use.png", fullPage: true });
       assert.equal(await page.locator("#candidates .candidate").count(), 0);
       assert.equal(await page.locator("#calculatorForm").isVisible(), false);
     },

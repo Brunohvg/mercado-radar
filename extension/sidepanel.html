@@ -14,7 +14,7 @@
           <img src="icons/icon48.png" alt="" />
           <div>
             <strong>Vidalys Radar</strong
-            ><small>Inteligência para revender · 0.15.1</small>
+            ><small>Inteligência para revender · 0.15.2</small>
           </div>
         </div>
         <div class="brand-actions">
@@ -22,7 +22,7 @@
             <summary aria-label="Menu de ferramentas">☰</summary>
             <nav aria-label="Acesso rápido">
               <button type="button" data-tool="summary">
-                Análise da página
+                O que o Radar encontrou
               </button>
               <button type="button" data-tool="calculator">
                 Calculadora de lucro
@@ -76,33 +76,53 @@
         <h1 id="productTitle">Abra um anúncio ou uma busca do Mercado Livre</h1>
         <p id="reference" class="muted"></p>
         <p id="readAt" class="muted"></p>
+        <div id="startHere" class="start-here">
+          <div id="startProduct" hidden>
+            <div class="starter-head">
+              <span>Preço visto no Mercado Livre</span>
+              <strong id="startPrice">Não informado</strong>
+            </div>
+            <h2>Quanto sobra se eu vender?</h2>
+            <p>Use o preço desta página e digite quanto você paga pelo produto. Lucro é o que sobra depois dos custos.</p>
+            <button id="startCalculate" type="button">Simular meu lucro →</button>
+          </div>
+          <div id="startEmpty">
+            <h2>Descubra se vale a pena revender</h2>
+            <p>Abra um produto para estimar o que sobra por venda. Se abrir uma busca, o Radar ajuda a comparar os preços.</p>
+            <a href="https://www.mercadolivre.com.br/" target="_blank" rel="noopener">Pesquisar no Mercado Livre ↗</a>
+            <details>
+              <summary>Ver um exemplo rápido</summary>
+              <p><strong>Venda de R$ 60 − produto R$ 20 − taxas R$ 12 − frete R$ 8 = R$ 20.</strong></p>
+              <p>Exemplo fictício, antes de outros gastos como imposto e embalagem. Não é uma tarifa do Mercado Livre.</p>
+            </details>
+          </div>
+        </div>
         <details id="publicDetails">
           <summary>Dados observados na página</summary>
           <div id="pageFacts" class="grid"></div>
           <p id="pageNote" class="muted"></p>
+          <button id="prepareDraft" type="button" class="text-action prepare-link">
+            Criar rascunho de anúncio no Radar →
+          </button>
         </details>
-        <button id="prepareDraft" type="button" class="text-action prepare-link">
-          Preparar anúncio com este produto no Radar →
-        </button>
       </section>
       <nav class="tabs" aria-label="Ferramentas do Radar">
         <button data-tab="summary" aria-current="page">Resumo</button
         ><button data-tab="calculator">Lucro</button
         ><button data-tab="market">Concorrentes</button
-        ><button data-tab="suppliers">Fornecedor</button>
+        ><button data-tab="suppliers">Onde comprar</button>
       </nav>
       <section id="summary" class="tab-page">
         <div id="searchActions" class="card quick-actions" hidden>
           <h2>Escolha seu próximo produto</h2>
           <p class="muted">
-            Compare os anúncios carregados e simule um candidato sem sair da
-            busca.
+            Veja o que os outros cobram. Compare primeiro anúncios com a mesma quantidade e o mesmo modelo.
           </p>
           <button data-tool="market">Ver anúncios desta pesquisa →</button>
         </div>
         <div id="autoAnalysis" class="card automatic-analysis" hidden>
           <div class="section-head">
-            <h2>Análise do produto</h2>
+            <h2>Demanda e custos da venda</h2>
             <span id="autoDemand" class="badge">Sem período</span>
           </div>
           <p id="autoVerdict" class="analysis-verdict"></p>
@@ -130,10 +150,10 @@
           </div>
           <p id="autoNote" class="muted"></p>
           <button data-tool="calculator">
-            Ajustar custos e simular lucro →
+            Abrir calculadora →
           </button>
           <button data-tool="market" class="text-action">
-            Conferir candidatos e preços →
+            Comparar preços parecidos →
           </button>
         </div>
         <div id="watchCard" class="card">
@@ -142,7 +162,7 @@
             Salve o anúncio e acompanhe o preço por novas leituras. O histórico
             é atualizado ao revisitar com a análise ativa ou o painel aberto.
           </p>
-          <button id="watchButton">Monitorar por novas leituras</button>
+          <button id="watchButton">Salvar para acompanhar</button>
           <p id="watchStatus" class="muted" role="status"></p>
           <a
             id="monitorLink"
@@ -167,9 +187,7 @@
         <div class="card supplier-card">
           <h2>Onde comprar este produto?</h2>
           <p class="muted">
-            O Radar identifica marca, modelo e GTIN do anúncio, salva o produto
-            no seu painel e procura fabricantes, distribuidores e atacadistas.
-            Candidatos não são fornecedores confirmados.
+            Procure fabricantes e atacadistas do produto aberto. Confira a empresa, o preço e o pedido mínimo antes de comprar.
           </p>
           <dl id="supplierIdentity" class="facts" hidden></dl>
           <button id="findSuppliers" type="button">Encontrar fornecedores</button>
@@ -212,11 +230,11 @@
               </button>
             </div>
             <div id="costField">
-              <label for="supplierPrice">Custo do produto/kit · R$ <small>(opcional)</small></label
+              <label for="supplierPrice">Quanto você paga pelo produto ou kit? · R$</label
               ><input
                 id="supplierPrice"
                 inputmode="decimal"
-                placeholder="Sem custo? Mostramos quanto você pode pagar"
+                placeholder="Ex.: 20,00"
               />
             </div>
             <div id="shippingField" hidden>
@@ -522,11 +540,9 @@
       </section>
       <section id="market" class="tab-page" hidden>
         <div class="card">
-          <h2>Compare uma amostra equivalente</h2>
+          <h2>Quanto os outros cobram?</h2>
           <p class="muted">
-            Confira quantidade, tamanho, marca e condição. O Radar calcula a
-            faixa dos anúncios selecionados, sem chamar a amostra de mercado
-            inteiro.
+            Selecione anúncios com quantidade, tamanho, marca e condição parecidos. A faixa de preços usa só os anúncios selecionados.
           </p>
           <button id="marketButton">Buscar candidatos comparáveis</button
           ><button id="searchButton" class="secondary">

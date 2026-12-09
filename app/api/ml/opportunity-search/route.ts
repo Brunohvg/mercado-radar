@@ -18,7 +18,7 @@ import { calculateSearchOpportunityScore } from "@/lib/opportunity-intelligence"
 import { getWorkspaceId } from "@/lib/workspace-auth";
 import { prisma } from "@/lib/prisma";
 import { getMarketInsights } from "@/lib/market-intel";
-import { opportunityTerms as tokens, matchesOpportunitySearch, opportunitySimilarity as similarity } from "@/lib/opportunity-relevance";
+import { opportunityTitleHints, matchesOpportunitySearch, opportunitySimilarity as similarity } from "@/lib/opportunity-relevance";
 import { safeMlLink } from "@/lib/competitor-analysis";
 import { bestSellerPriceBand, categoryBestSellers } from "@/lib/market-highlights";
 
@@ -94,19 +94,31 @@ export async function POST(request: Request) {
     }
 
     // Capturas do próprio workspace continuam úteis quando o catálogo não expõe ofertas.
-    const queryTerms = [...new Set(tokens(query))];
-    const observedRows = queryTerms.length ? await prisma.marketItem.findMany({
+    const titleHints = opportunityTitleHints(query);
+    const recent = new Date(Date.now() - 7 * 86400000);
+    const priceObservation = { price: { gt: 0 }, observedAt: { gte: recent },
+      source: { in: ["SEARCH_CARD", "PRODUCT_PAGE"] } };
+    const observedRows = titleHints.length ? await prisma.marketItem.findMany({
       where: {
         workspaceId: account.workspaceId, isOwn: false,
         AND: [{ OR: [{ sellerId: null }, { sellerId: { not: account.mercadoLivreUserId } }] }],
-        lastPrice: { gt: 0 }, lastSeenAt: { gte: new Date(Date.now() - 7 * 86400000) },
-        OR: query.split(/\s+/).filter(word => tokens(word).length).map(word => ({ title: { contains: word, mode: "insensitive" as const } })),
+        lastSeenAt: { gte: recent },
+        snapshots: { some: priceObservation },
+        OR: titleHints.map(word => ({ title: { contains: word, mode: "insensitive" as const } })),
       },
-      select: { id: true, title: true, lastPrice: true, lastSeenAt: true, sellerName: true, permalink: true },
+      select: {
+        id: true, title: true, sellerName: true, permalink: true,
+        snapshots: { where: priceObservation, select: { price: true, observedAt: true },
+          orderBy: { observedAt: "desc" }, take: 1 },
+      },
       orderBy: { lastSeenAt: "desc" }, take: 300,
     }) : [];
-    const matches = observedRows.filter(row => matchesOpportunitySearch(query, row.title))
-      .slice(0, limit).map(row => ({ id: row.id, title: row.title, price: Number(row.lastPrice), at: row.lastSeenAt, seller: row.sellerName, permalink: safeMlLink(row.permalink) }));
+    const matches = observedRows.flatMap(row => {
+      const reading = row.snapshots[0];
+      if (!reading || !matchesOpportunitySearch(query, row.title)) return [];
+      return [{ id: row.id, title: row.title, price: Number(reading.price),
+        at: reading.observedAt, seller: row.sellerName, permalink: safeMlLink(row.permalink) }];
+    });
     const [market, requested] = accessToken ? await Promise.all([
       searchMarketplaceDirect({accessToken, query, limit: 24})
         .then(items => ({items, status: "AVAILABLE" as const}))
@@ -136,6 +148,12 @@ export async function POST(request: Request) {
     const manual = {requested: referenceIds.length, accepted: referenceIds.filter(id => references.has(id)).length};
     const priority = (id: string) => Number(referenceIds.includes(id));
     const rows = [...references.values()].sort((a,b) => priority(b.id) - priority(a.id) || b.at.getTime() - a.at.getTime()).slice(0, limit);
+    const sources = {
+      captures: rows.filter(row => row.source === "Captura do Radar").length,
+      direct: rows.filter(row => row.source === "Busca do Mercado Livre").length,
+      links: rows.filter(row => row.source === "Link conferido no Mercado Livre").length,
+      catalog: { status: "NOT_CHECKED", matching: 0, offers: 0 },
+    };
     const histories = await getMarketInsights(account.workspaceId, rows.map(row => row.id)).catch(() => []);
     const rates = new Map(histories.filter(h => h.estimate.method === "HISTORICO").map(h => [h.id, h.estimate]));
     const observed = rows.map(row => ({
@@ -143,7 +161,7 @@ export async function POST(request: Request) {
     }));
     if (!accessToken) return NextResponse.json({
       generatedAt: new Date().toISOString(), query, source: "CATALOG_SEARCH", observed,
-      marketStatus: market.status, manual,
+      marketStatus: market.status, manual, sources,
       category: { id: null, name: null, source: categorySource },
       summary: null, opportunities: [], extensionRecommended: true,
       message: "Não consegui consultar a conta do Mercado Livre agora. As ofertas já capturadas pela extensão continuam disponíveis.",
@@ -170,6 +188,8 @@ export async function POST(request: Request) {
       })
       .slice(0, Math.min(16, limit));
 
+    sources.catalog = { status: catalogUnavailable ? "UNAVAILABLE" :
+      rankedCatalog.length ? "NO_PRICED_OFFERS" : "NO_MATCHING_PRODUCTS", matching: rankedCatalog.length, offers: 0 };
     // A category prediction is a lookup hint, not a comparable offer. Never substitute a whole
     // category for the query; any fallback item must also match the buyer's search.
     const noResults = async (message: string) => {
@@ -180,7 +200,7 @@ export async function POST(request: Request) {
         row.price != null && row.price > 0 && !row.own && matchesOpportunitySearch(query, row.title)) : [];
       return NextResponse.json({
         bestSellers, bestSellersBand: bestSellerPriceBand(bestSellers),
-        generatedAt: new Date().toISOString(), query, source: "CATALOG_SEARCH", observed, marketStatus: market.status, manual,
+        generatedAt: new Date().toISOString(), query, source: "CATALOG_SEARCH", observed, marketStatus: market.status, manual, sources,
         category: {
           id: bestSellers.length ? categoryId : null,
           name: bestSellers.length ? categoryName : null,
@@ -306,6 +326,7 @@ export async function POST(request: Request) {
       });
     if (!candidates.length) return noResults("Achei fichas parecidas, mas ainda não tenho preços comparáveis confirmados.");
 
+    sources.catalog = { status: "AVAILABLE", matching: rankedCatalog.length, offers: candidates.length };
     const prices = candidates.map((item) => item.price).sort((a, b) => a - b);
 
     const minimum = round2(prices[0] ?? null);
@@ -480,7 +501,7 @@ export async function POST(request: Request) {
       generatedAt: new Date().toISOString(),
       query,
       source: "CATALOG_SEARCH",
-      observed, marketStatus: market.status, manual,
+      observed, marketStatus: market.status, manual, sources,
       category: {
         id: effectiveCategoryId,
         name: categoryName,

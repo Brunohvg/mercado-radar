@@ -1420,6 +1420,24 @@ try {
     },
   );
   await check(
+    "same-product observation updates preserve manual calculator inputs",
+    async () => {
+      await page.evaluate(() => {
+        const obs = { ...__qa.obs, price: 25.5, soldLabel: "+999 vendidos" };
+        __qa.activate({ ...__qa.context, items: [obs], updatedAt: new Date().toISOString() });
+      });
+      await page.locator("#pageFacts").filter({ hasText: "+999 vendidos" }).waitFor({ state: "attached" });
+      assert.equal(await page.locator("#supplierPrice").inputValue(), "10,90");
+      assert.equal(await page.locator("#shippingCost").inputValue(), "0");
+      assert.equal(await page.locator("#salePrice").inputValue(), "18,00");
+      assert.equal(await page.locator("#manualFees").isChecked(), true);
+      await page.evaluate(() => {
+        __qa.activate({ ...__qa.context, items: [__qa.obs], updatedAt: new Date().toISOString() });
+      });
+      await page.locator("#pageFacts").filter({ hasNotText: "+999 vendidos" }).waitFor({ state: "attached" });
+    },
+  );
+  await check(
     "changes during a request never restore a stale profit",
     async () => {
       await page.evaluate(() => {

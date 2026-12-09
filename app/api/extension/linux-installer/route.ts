@@ -1,17 +1,8 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { NextResponse } from "next/server";
 import { getInstallerOrigin } from "@/lib/public-url";
+import { loadExtensionPackage, PRODUCTION_RADAR_ORIGIN } from "@/lib/extension-package.mjs";
 
 export const dynamic = "force-dynamic";
-
-// Same extension assets as the Windows installer. No ML credentials are bundled.
-const FILES = [
-  "manifest.json", "background.js", "selectors.js", "content.js",
-  "ui/tokens.css", "ui/sidepanel.css", "sidepanel.html", "sidepanel.js",
-  "panel-model.js", "market-model.js", "product-analysis.js",
-  "icons/icon16.png", "icons/icon32.png", "icons/icon48.png", "icons/icon128.png",
-] as const;
 
 export async function GET(request: Request) {
   try {
@@ -20,24 +11,9 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Configure NEXT_PUBLIC_APP_URL com o endereço público HTTPS do Radar." }, { status: 400 });
     }
 
-    const production = origin === "https://radar.optarys.com.br";
+    const production = origin === PRODUCTION_RADAR_ORIGIN;
     const folder = production ? "ExtensionDev" : "ExtensionBeta";
-    const base = path.join(process.cwd(), "extension");
-    const entries = await Promise.all(FILES.map(async (name) => {
-      const source = await readFile(path.join(base, name));
-      let bytes = source;
-      if (!production && name === "manifest.json") {
-        const manifest = JSON.parse(source.toString("utf8")) as { host_permissions?: string[]; externally_connectable?: { matches: string[] } };
-        manifest.host_permissions = (manifest.host_permissions || []).map(host =>
-          host === "https://radar.optarys.com.br/*" ? origin + "/*" : host
-        );
-        manifest.externally_connectable = { matches: [origin + "/*"] };
-        bytes = Buffer.from(JSON.stringify(manifest, null, 2) + "\n");
-      } else if (!production && ["background.js", "sidepanel.js", "content.js", "sidepanel.html"].includes(name)) {
-        bytes = Buffer.from(source.toString("utf8").replaceAll("https://radar.optarys.com.br", origin));
-      }
-      return { name, base64: bytes.toString("base64") };
-    }));
+    const { files } = await loadExtensionPackage({ origin });
 
     // Files are embedded in a self-contained installer. No curl|bash, sudo, or
     // privileged writes. Chromium still requires the user's confirmation.
@@ -51,12 +27,12 @@ export async function GET(request: Request) {
       'mkdir -p "$install_dir"',
       "",
     ];
-    for (const entry of entries) {
+    for (const entry of files) {
       // Whitelisted source paths; no user-controlled shell variables in filenames.
       const dir = entry.name.includes("/") ? entry.name.slice(0, entry.name.lastIndexOf("/")) : "";
       if (dir) lines.push('mkdir -p "$install_dir/' + dir + '"');
       lines.push("base64 --decode > \"$install_dir/" + entry.name + "\" <<'RADAR_EMBEDDED_FILE'");
-      lines.push(entry.base64);
+      lines.push(entry.data.toString("base64"));
       lines.push("RADAR_EMBEDDED_FILE");
     }
     lines.push(

@@ -1,35 +1,18 @@
-# Mercado Radar — extensão 0.12.4
+# Vidalys Radar — extensão Chrome
 
-Chrome 116+. Manifest V3. Branch de homologação `feature/ai-listing-assistant-v1`, protocolo 2 para funções privadas.
-
-## Novidade 0.12.4 — modo público sem login obrigatório
-
-- Ao abrir a busca ou um anúncio do Mercado Livre, a leitura da página, demanda pública e receita de referência funcionam imediatamente, sem sessão Radar. A tela **Conta e conexão** permanece recolhida.
-- A calculadora do painel lateral pode operar **localmente**, sem login, após informar o custo, imposto, comissão, tarifa fixa e frete manualmente. **Zero de frete também precisa ser informado**: ausência de valor nunca vira frete grátis. O cenário é marcado como **manual**, nunca como cotação oficial.
-- Sem login, consultas de comissão/frete à conta do vendedor, histórico, monitoramentos, dados privados e publicação não são disponibilizados; vincular a conta permanece opcional para ampliar os recursos.
-- Em conta conectada, continuam os fluxos oficiais já existentes. A estimativa de **embalagem por IA** fica no assistente web, usando dados do produto e comparáveis disponíveis; o vendedor precisa confirmar as medidas reais para pré-validação/publicação. A IA não substitui uma cotação oficial do Mercado Livre.
-- O pacote Chrome precisa ser recarregado manualmente após implantar o backend no Coolify: deploy da aplicação **não atualiza automaticamente** a extensão instalada.
-
-**Teste rápido:** instale a 0.12.4, recarregue as abas do Mercado Livre, abra um produto sem login e verifique a análise pública. Entre em **Lucro**, informe seus custos e abra **Kit, operação, metas e tarifas manuais** para comissão e tarifa fixa; informe o frete (inclusive zero, se confirmado), e confira o cálculo. Faça a conexão somente para comparar com a cotação na sua conta real.
-
-## Integração com o assistente de anúncios
-
-Na versão de desenvolvimento desta branch, o painel lateral inclui **Preparar anúncio com este produto no Radar** e um atalho no menu. A extensão encaminha apenas o nome observado e a referência pública, abrindo `/assistente-anuncios` em outra aba. Não abre cadastro no Mercado Livre, nem transmite credenciais ou fotos de concorrentes.
-
-O botão flutuante **R** pode ser movido entre a direita e a esquerda através de **Mover botão do Radar** no menu. A preferência é salva no Chrome. **Ocultar análise na página** mantém o modo pouco intrusivo.
-
-O manifest marca esta versão beta de homologação como `0.12.0`. Teste o layout real antes de distribuir. A extensão não se atualiza sozinha após deploy do Coolify.
+Chrome 116 ou superior, Manifest V3. O modo público funciona sem login. A coleta
+privada e as cotações do vendedor exigem a autorização do Radar e Mercado Livre.
 
 ## Instalar ou atualizar
 
-1. No Coolify, implantar a branch de homologação com backup e migrations aplicadas.
-2. Baixar os arquivos desta mesma branch. O instalador em `/extensao` só entrega a versão do backend que estiver implantada.
-3. Em `chrome://extensions`, carregar a pasta `extension` sem compactação. Para atualizar, substituir os arquivos da pasta que o Chrome usa e clicar em **Recarregar**.
-4. **Recarregar também todas as abas abertas do Mercado Livre** para retirar scripts e interfaces da versão anterior.
-5. Confirmar **0.12.0** na tela de extensões e no cabeçalho do painel lateral.
-6. Entrar na sua conta Radar. Cada cliente autoriza seu próprio vendedor ML. Não usa chave global de API.
+1. Abra [Extensão no Radar](https://radar.optarys.com.br/extensao) e baixe o ZIP da versão exibida. Na homologação, use a página do próprio ambiente.
+2. Extraia para uma pasta fixa (deve conter `manifest.json` na raiz).
+3. No computador, abra `chrome://extensions`, ative o **Modo do desenvolvedor** e clique em **Carregar sem compactação**. Selecione a pasta extraída, não o ZIP.
+4. Se já estiver usando a extensão, substitua os arquivos na mesma pasta e clique em **Recarregar** no cartão dela, sem duplicar a instalação.
+5. Recarregue as abas do Mercado Livre e abra o painel lateral pelo ícone do Radar.
 
-A aplicação web e a extensão são atualizadas separadamente: apenas fazer deploy no Coolify não substitui os arquivos carregados no Chrome. O painel avisa se o backend ainda usa o protocolo anterior.
+O deploy web não atualiza o Chrome sozinho. A Chrome Web Store ainda não é o canal de distribuição.
+Para gerar o ZIP de produção em desenvolvimento: `node scripts/build-extension.mjs`. Use `dist/mercado-radar-extension.zip`, com `manifest.json` na raiz e sem servidores locais. A instalação por ZIP não exige scripts de terminal.
 
 ## Como funciona
 

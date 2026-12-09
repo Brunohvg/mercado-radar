@@ -5,7 +5,7 @@ import { getItemsBulk, updateItem } from "@/lib/mercado-livre";
 import { floorFor } from "@/lib/pilot/briefing";
 import { loadPilotData, PILOT_DAYS } from "@/lib/pilot/load";
 import { logPilotAction, pilotSession } from "@/lib/pilot/actions";
-import { planListingEdit } from "@/lib/listing-edit";
+import { planListingEdit, readBulkListingVariationIds } from "@/lib/listing-edit";
 import { checkNativeListing, readNativeListing, sameDescription, type NativeListingExpectation } from "@/lib/ml-native-publication";
 
 export const dynamic = "force-dynamic";
@@ -68,14 +68,17 @@ export async function POST(request: Request) {
     if (Math.abs(live.currentPrice - expected.price) >= 0.005 || live.availableQuantity !== expected.availableQuantity || live.status !== expected.status)
       return NextResponse.json({ error: "O anúncio mudou no Mercado Livre desde que você abriu a tela. Atualize e tente de novo.", live: { price: live.currentPrice, availableQuantity: live.availableQuantity, status: live.status } }, { status: 409 });
 
+    const variationIds = readBulkListingVariationIds(live.raw);
+    if (variationIds === null && (parsed.data.price != null || parsed.data.availableQuantity != null))
+      return NextResponse.json({ error: "O Mercado Livre não confirmou as variações deste anúncio. Nenhum preço ou estoque foi alterado." }, { status: 409 });
+    const variations = variationIds ?? [];
+
     let floor: number | null = null;
     if (parsed.data.price != null) {
       const data = await loadPilotData({ workspaceId: s.workspaceId, sellerId: s.sellerId, mlItemId });
       const product = data.products[0];
       if (product) floor = floorFor({ product: { ...product, price: live.currentPrice }, sales: data.sales, settings: data.settings, days: PILOT_DAYS });
     }
-    const variations = ((live.raw as { variations?: Array<{ id?: string | number }> })?.variations ?? [])
-      .map((v) => v.id).filter((id): id is string | number => id != null);
     if (parsed.data.price != null && variations.length && !parsed.data.confirmVariationPrice)
       return NextResponse.json({
         error: `O novo preço será aplicado às ${variations.length} variações deste anúncio.`,

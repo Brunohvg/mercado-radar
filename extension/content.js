@@ -633,7 +633,6 @@
     link.href = "https://radar.optarys.com.br" + path;
     link.target = "_blank";
     link.rel = "noopener";
-    link.dataset.path = path;
     link.append(el("span", icon, "key"), document.createTextNode(name));
     links.append(link);
   }
@@ -673,7 +672,7 @@
     links,
     visibilityButton,
     positionButton,
-    el("div", "Vidalys Radar · 0.15.0", "version"),
+    el("div", "Vidalys Radar · 0.15.1", "version"),
   );
   const launcherNotice = el("div", "", "notice");
   launcherNotice.hidden = true;
@@ -755,22 +754,10 @@
   });
   (async () => {
     const p = await chrome.storage.sync
-      .get(["radarInlineEnabled", "radarLauncherSide", "radarApiBase"])
+      .get(["radarInlineEnabled", "radarLauncherSide"])
       .catch(() => ({}));
     enabled = p.radarInlineEnabled !== false;
     setLauncherSide(p.radarLauncherSide);
-    try {
-      const base = new URL(p.radarApiBase || "https://radar.optarys.com.br");
-      if (
-        base.origin === "https://radar.optarys.com.br" ||
-        (base.protocol === "http:" &&
-          ["localhost", "127.0.0.1"].includes(base.hostname))
-      )
-        for (const link of links.querySelectorAll("a"))
-          link.href = base.origin + link.dataset.path;
-    } catch {
-      /* Production links remain valid. */
-    }
     await publish();
   })();
 })();

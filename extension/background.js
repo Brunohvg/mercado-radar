@@ -55,9 +55,9 @@ async function authTokens() {
   ]);
 }
 
-async function saveTokens(payload) {
+async function saveTokens(payload, base) {
   await chrome.storage.local.set({
-    radarAuthOrigin: await getApiBase(),
+    radarAuthOrigin: base,
     radarAccessToken: payload.access_token,
     radarAccessTokenExpiresAt:
       Date.now() + Number(payload.expires_in || 0) * 1000,
@@ -75,10 +75,13 @@ async function clearTokens() {
 }
 
 let refreshPromise = null;
+let sessionGeneration = 0;
+let loggingOut = false;
 
 async function refreshAccessToken() {
   if (refreshPromise) return refreshPromise;
 
+  const generation = sessionGeneration;
   refreshPromise = (async () => {
     const base = await getApiBase();
     const tokens = await authTokens();
@@ -96,12 +99,13 @@ async function refreshAccessToken() {
     });
 
     const body = await response.json().catch(() => ({}));
+    if (generation !== sessionGeneration) return null;
     if (!response.ok || !body.access_token) {
       if ([400, 401, 403].includes(response.status)) await clearTokens();
       return null;
     }
 
-    await saveTokens(body);
+    await saveTokens(body, base);
     return body.access_token;
   })();
 
@@ -113,8 +117,12 @@ async function refreshAccessToken() {
 }
 
 async function currentAccessToken() {
+  if (loggingOut) return null;
+  const generation = sessionGeneration;
   const tokens = await authTokens();
-  if (!tokens.radarAuthOrigin || tokens.radarAuthOrigin !== (await getApiBase())) {
+  const base = await getApiBase();
+  if (generation !== sessionGeneration) return null;
+  if (!tokens.radarAuthOrigin || tokens.radarAuthOrigin !== base) {
     await clearTokens();
     return null;
   }
@@ -129,7 +137,7 @@ async function currentAccessToken() {
   return refreshAccessToken();
 }
 
-async function doFetch(message, accessToken) {
+async function doFetch(message, accessToken, timeoutMs = 25000) {
   const base = await getApiBase();
   const headers = {
     ...(accessToken ? { Authorization: "Bearer " + accessToken } : {}),
@@ -138,7 +146,7 @@ async function doFetch(message, accessToken) {
 
   const response = await fetch(base + message.path, {
     method: message.method || "GET",
-    signal: AbortSignal.timeout(25000),
+    signal: AbortSignal.timeout(timeoutMs),
     headers,
     body: message.body ? JSON.stringify(message.body) : undefined,
   });
@@ -179,12 +187,15 @@ async function radarRequest(message) {
 }
 
 async function login() {
+  if (loggingOut) throw new Error("Aguarde a desconexão e tente novamente.");
+  const generation = sessionGeneration;
   const base = await getApiBase();
   const redirectUri = chrome.identity.getRedirectURL("radar-auth");
   const state = randomVerifier(24);
   const verifier = randomVerifier(48);
   const challenge = await sha256Base64Url(verifier);
   const deviceId = await getDeviceId();
+  if (generation !== sessionGeneration) return { authenticated: false };
   await chrome.storage.session.set({
     radarPendingLink: { state, verifier, redirectUri, issuedAt: Date.now() },
   });
@@ -205,6 +216,8 @@ async function login() {
 }
 
 async function finishBrowserLink(message, sender) {
+  if (loggingOut) throw new Error("Aguarde a desconexão e tente novamente.");
+  const generation = sessionGeneration;
   const base = await getApiBase();
   if (!sender.url || new URL(sender.url).origin !== base) {
     throw new Error("Origem de vinculação não autorizada.");
@@ -230,11 +243,13 @@ async function finishBrowserLink(message, sender) {
   if (!response.ok || !payload.access_token) {
     throw new Error(payload.error || "A vinculação da extensão não foi concluída.");
   }
-  await saveTokens(payload);
+  if (generation !== sessionGeneration) return { ok: false };
+  await saveTokens(payload, base);
   return { ok: true };
 }
 
 async function authStatus() {
+  const generation = sessionGeneration;
   const token = await currentAccessToken();
   if (!token) return { authenticated: false };
 
@@ -243,6 +258,7 @@ async function authStatus() {
     token,
   );
 
+  if (generation !== sessionGeneration) return { authenticated: false };
   if (!response.ok) {
     if (response.status === 401) await clearTokens();
     return {
@@ -257,7 +273,7 @@ async function authStatus() {
     "radarPreferencesUpdatedAt",
   ]);
   if (
-    profile.preferences &&
+    generation === sessionGeneration && profile.preferences &&
     (stored.radarPreferencesWorkspace !== profile.workspaceId ||
       stored.radarPreferencesUpdatedAt !== profile.preferences.updatedAt)
   ) {
@@ -272,31 +288,36 @@ async function authStatus() {
     if (stored.radarPreferencesWorkspace !== profile.workspaceId)
       await chrome.storage.sync.remove(["radarShippingEstimate"]);
   }
-  return profile;
+  return generation === sessionGeneration ? profile : { authenticated: false };
 }
 
 async function logout() {
-  const token = await currentAccessToken();
-  if (token) {
-    await doFetch(
-      { path: "/api/extension/auth/logout", method: "POST" },
-      token,
-    ).catch(() => null);
+  if (loggingOut) return { authenticated: false };
+  loggingOut = true;
+  sessionGeneration++;
+  try {
+    const tokens = await authTokens();
+    await Promise.all([
+      clearTokens(),
+      chrome.storage.session.remove(["radarComparisonTarget", "radarPanelIntent", "radarPendingLink"]),
+      chrome.storage.sync.remove([
+        "radarTaxPercent", "radarOperatingCost", "radarShippingEstimate",
+        "radarTargetMarginPercent", "radarTargetRoiPercent",
+        "radarPreferencesWorkspace", "radarPreferencesUpdatedAt",
+      ]),
+    ]);
+    // Local sign-out never depends on the network. A known current token can
+    // still revoke the device on the server; never renew a session to sign out.
+    const token = tokens.radarAuthOrigin === (await getApiBase()) &&
+      Number(tokens.radarAccessTokenExpiresAt || 0) > Date.now()
+      ? tokens.radarAccessToken : null;
+    const response = token ? await doFetch(
+      { path: "/api/extension/auth/logout", method: "POST" }, token, 3500,
+    ).catch(() => null) : null;
+    return { authenticated: false, revokedRemotely: response?.body?.ok === true };
+  } finally {
+    loggingOut = false;
   }
-
-  await clearTokens();
-  await chrome.storage.session.remove([
-    "radarComparisonTarget",
-    "radarPanelIntent",
-  ]);
-  await chrome.storage.sync.remove([
-    "radarTaxPercent",
-    "radarOperatingCost",
-    "radarShippingEstimate",
-    "radarPreferencesWorkspace",
-    "radarPreferencesUpdatedAt",
-  ]);
-  return { authenticated: false };
 }
 
 async function activeContext() {
@@ -406,7 +427,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "RADAR_AUTH_LOGOUT") {
     logout()
       .then(sendResponse)
-      .catch(() => sendResponse({ authenticated: false }));
+      .catch(() => sendResponse({ error: "Não foi possível limpar a sessão neste navegador. Tente novamente." }));
     return true;
   }
 

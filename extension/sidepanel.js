@@ -450,7 +450,7 @@
     el.append(text);
     return el;
   }
-  function renderPage() {
+  function renderPage(preserveDetails = false) {
     const obs = current(),
       search = state.context?.page === "search" && !obs;
     $("backToSearch").hidden = !(obs && state.context?.page === "search");
@@ -521,6 +521,7 @@
     $("calcEmpty").hidden = Boolean(obs);
     $("calculatorForm").hidden = !obs;
     $("retryApi").hidden = !obs;
+    if (preserveDetails) return;
     $("evidence").replaceChildren(
       evidenceLine(
         "Página aberta por você",
@@ -770,6 +771,39 @@
     );
     showTab("market");
   });
+  function refreshObservedProduct(previous, obs) {
+    renderPage(true);
+    if (state.comparisonTarget?.id === obs.id) state.comparisonTarget = obs;
+
+    const priceChanged = previous.price !== obs.price && !state.edited.has("salePrice");
+    if (priceChanged)
+      $("salePrice").value = obs.price == null
+        ? ""
+        : Number(obs.price).toLocaleString("pt-BR", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          });
+
+    if (
+      priceChanged ||
+      previous.freeShipping !== obs.freeShipping ||
+      previous.fulfillment !== obs.fulfillment ||
+      previous.categoryId !== obs.categoryId
+    ) {
+      state.calcRevision++;
+      state.calculatorQuote = null;
+      state.result = null;
+      $("calcResult").hidden = true;
+      $("reverseResult").hidden = true;
+      if (state.pendingSnapshot) {
+        state.pendingSnapshot = null;
+        $("saveDialog").close();
+      }
+      renderCalculatorFields();
+      if (!$("calculator").hidden) scheduleCalculation();
+    }
+    void analysis.load(obs);
+  }
   async function loadContext(force = false) {
     const requestId = ++state.contextRequest;
     const context = await chrome.runtime
@@ -781,12 +815,20 @@
     );
     if (!force && key === state.key) return;
     state.key = key;
-    const keepFocus =
-      state.context?.tabId === context?.tabId &&
-      state.context?.url === context?.url &&
-      context?.items?.some((i) => i.id === state.focusedId);
+    const samePage =
+      context && state.context?.tabId === context.tabId &&
+      state.context?.url === context.url &&
+      state.context?.page === context.page;
+    const previousProduct = current();
+    const keepFocus = samePage &&
+      context.items?.some((i) => i.id === state.focusedId);
     if (!keepFocus) state.focusedId = null;
     state.context = context;
+    const nextProduct = current();
+    if (!force && samePage && nextProduct && previousProduct?.id === nextProduct.id) {
+      refreshObservedProduct(previousProduct, nextProduct);
+      return;
+    }
     resetAnalysis();
     if (context?.page === "search" && !current()) {
       const stored = await chrome.storage.session.get([
@@ -1746,7 +1788,19 @@
     }
   });
   $("logoutButton").addEventListener("click", async () => {
-    await chrome.runtime.sendMessage({ type: "RADAR_AUTH_LOGOUT" });
+    $("logoutButton").disabled = true;
+    let disconnected;
+    try {
+      disconnected = await chrome.runtime.sendMessage({ type: "RADAR_AUTH_LOGOUT" });
+    } catch {
+      disconnected = { error: "Não foi possível desconectar. Recarregue a extensão e tente novamente." };
+    } finally {
+      $("logoutButton").disabled = false;
+    }
+    if (!disconnected || disconnected.error) {
+      $("authStatus").textContent = disconnected?.error || "Não foi possível confirmar a desconexão.";
+      return;
+    }
     state.result = null;
     state.calculatorQuote = null;
     renderCalculatorFields();
@@ -1754,6 +1808,9 @@
     await authStatus();
     await preferences();
     await loadContext(true);
+    if (!disconnected.revokedRemotely) {
+      $("authStatus").textContent = "Conta desconectada neste navegador. Não foi possível confirmar a revogação no servidor.";
+    }
   });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (

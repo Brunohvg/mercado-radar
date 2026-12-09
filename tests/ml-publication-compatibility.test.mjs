@@ -68,5 +68,5 @@ test("Chrome extension versions stay in sync with installers", async () => {
   ]);
   assert.equal(manifest.version, production.version);
   assert.ok(html.includes(manifest.version));
-  assert.ok(page.includes(manifest.version));
+  assert.ok(page.includes("manifest.version"));
 });

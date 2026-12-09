@@ -57,6 +57,38 @@ test("explicit and official-default payloads preserve buyer-paid shipping and pa
   const route = await readFile(new URL("../app/api/listing-drafts/publication/route.ts", import.meta.url), "utf8");
   assert.match(route, /if \(!validation\.response\.ok\)/);
   assert.match(route, /model, last\.shippingVariant/);
-  assert.match(route, /previewPublicationShipping\(data\.data, session\.accessToken, sellerId, prepared\)/);
-  assert.match(route, /product\.shipping\?\.free_shipping === prepared\.body\.shipping\.free_shipping/);
+  assert.match(route, /parsePublicationShippingModes\(prepared\.shippingPreview, data\.data\.logisticType, prepared\.body\.shipping\.free_shipping\)/);
+  assert.match(route, /observedShipping\.free_shipping === prepared\.body\.shipping\.free_shipping/);
+});
+
+test("only an explicit Mercado Livre policy can override the selected freight payer", async () => {
+  const { marketplaceFreightPolicy, effectiveMarketplaceFreight } = await loadTs("../lib/ml-publication-shipping.ts");
+  const quote = (policy) => ({ channels: { marketplace: { available_modes: [
+    { mode: "me2", shipping_attributes: { free_shipping: policy }, logistic_types: [{ type: "xd_drop_off" }] },
+  ] } } });
+  for (const status of ["mandatory", "optional", "not_allowed"])
+    assert.equal(marketplaceFreightPolicy(quote(status), "xd_drop_off"), status);
+  assert.equal(marketplaceFreightPolicy(quote("mandatory"), "fulfillment"), "unknown");
+  assert.equal(marketplaceFreightPolicy(null, "xd_drop_off"), "unknown");
+  assert.equal(effectiveMarketplaceFreight("mandatory", false), true);
+  assert.equal(effectiveMarketplaceFreight("not_allowed", true), false);
+  assert.equal(effectiveMarketplaceFreight("unknown", false), false);
+  assert.equal(effectiveMarketplaceFreight("optional", false), false);
+});
+
+test("signed listing pricing and re-validation share the official quote and never accept a zero fee by default", async () => {
+  const source = (path) => readFile(new URL(path, import.meta.url), "utf8");
+  const cost = await source("../lib/ml-listing-cost-quote.ts");
+  const client = await source("../lib/mercado-livre.ts");
+  const price = await source("../app/api/listing-drafts/price-check/route.ts");
+  const publication = await source("../app/api/listing-drafts/publication/route.ts");
+  assert.match(cost, /coverage\?\.all_country\?\.billable_weight/);
+  assert.match(client, /shipping_mode: input.shippingMode/);
+  for (const route of [price, publication]) {
+    assert.match(route, /await quoteMarketplaceListing\(/);
+    assert.match(route, /await readMarketplaceShippingModes\(/);
+    assert.doesNotMatch(route, />= 79/);
+    assert.match(route, /quotedSaleFeeAmount: fee.saleFeeAmount/);
+  }
+  assert.match(price, /marketplaceNet/);
 });

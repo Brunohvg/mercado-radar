@@ -11,6 +11,10 @@ type Quote = {
   price: number;
   freeShipping: boolean;
   saleFee: number;
+  fixedFee?: number;
+  marketplaceNet?: number;
+  quotedAt?: string;
+  freightPolicy?: "unknown" | "mandatory" | "optional" | "not_allowed";
   commissionPercent: number;
   shippingCost: number;
   taxAmount: number;
@@ -20,7 +24,7 @@ type Quote = {
   marginPercent: number;
   targetMarginPercent: number;
 };
-type Cause = { code: string; message: string };
+type Cause = { code: string; message: string; type?: "error" | "warning"; causeId?: number };
 type SavedPublication = { mlItemId: string | null; status: string; publicationResult?: Omit<Published, "mlItemId"> | null };
 type SavedWizard = SavedPublication & { id: string; data: {
   name: string; categoryId: string; categoryName: string; title: string; description: string;
@@ -40,6 +44,9 @@ function shippingCause(value: string) {
 function causeText(cause: Cause) {
   if (/mandatory.*\bme1\b|\bme1\b.*mandatory/i.test(cause.message)) {
     return "O Mercado Livre exige um tipo de envio que não está disponível na configuração usada. Não altere as medidas reais do pacote para contornar o aviso.";
+  }
+  if (/\buser has not mode me1\b/i.test(cause.message)) {
+    return "A pré-validação do Mercado Livre mencionou ME1, que não é o tipo de envio escolhido." + (cause.causeId ? " Código oficial: " + cause.causeId + "." : "");
   }
   return cause.message || cause.code;
 }
@@ -87,7 +94,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   const [dims, setDims] = useState({ weightGrams: "", heightCm: "", widthCm: "", lengthCm: "" });
   const [measured, setMeasured] = useState(false);
   const [price, setPrice] = useState("");
-  const [quote, setQuote] = useState<Quote | null>(null);
+  const [priced, setPriced] = useState<{ value: Quote; inputKey: string } | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [needsTax, setNeedsTax] = useState(false);
@@ -113,18 +120,6 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
       .catch(() => setChoices([]));
     void call<{ configured: boolean }>("/api/ai/status").then((b) => setAiReady(Boolean(b.configured))).catch(() => setAiReady(false));
   }, []);
-
-  // Qualquer mudança no que vai para o Mercado Livre invalida a conferência anterior.
-  const fingerprint = JSON.stringify([title, sku, description, categoryId, attributes, pictures, cost, kit, stock, listingType, logisticType, freeShipping, dims, measured, quote?.price]);
-  const lastFingerprint = useRef(fingerprint);
-  useEffect(() => {
-    if (lastFingerprint.current !== fingerprint) {
-      lastFingerprint.current = fingerprint;
-      setValidated(false);
-      setCauses([]);
-      setPublicationError("");
-    }
-  }, [fingerprint]);
 
   const loadAttributes = useCallback(async (id: string) => {
     if (!id) return;
@@ -204,7 +199,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
       if (b.package) setDims({ weightGrams: String(b.package.weightGrams), heightCm: String(b.package.heightCm), widthCm: String(b.package.widthCm), lengthCm: String(b.package.lengthCm) });
       setCost(asText(b.cost));
       setPrice(asText(b.price));
-      setQuote(null);
+      setPriced(null);
       if (b.categoryId) await loadAttributes(b.categoryId);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não consegui abrir esse anúncio.");
@@ -278,6 +273,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   const kitN = Math.round(num(kit));
   const priceInputs = () => ({
     title: (title || name).trim(),
+    attributes,
     cost: costN,
     kitQuantity: kitN,
     discountPercent: 0,
@@ -288,20 +284,40 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
     freeShipping,
     ...pkg,
   });
+  const quoteInputKey = JSON.stringify(priceInputs());
+  const currentQuoteInputKey = useRef("");
+  currentQuoteInputKey.current = quoteInputKey + "|" + price;
+  const quote = priced?.inputKey === quoteInputKey && priced.value.price === num(price) ? priced.value : null;
+  const fingerprint = JSON.stringify([title, sku, description, categoryId, attributes, pictures, cost, kit, stock, listingType, logisticType, freeShipping, dims, measured, quote?.price]);
+  // Qualquer mudança no que vai para o Mercado Livre invalida a conferência anterior.
+
+  const lastFingerprint = useRef(fingerprint);
+  useEffect(() => {
+    if (lastFingerprint.current !== fingerprint) {
+      lastFingerprint.current = fingerprint;
+      setValidated(false);
+      setCauses([]);
+      setPublicationError("");
+    }
+  }, [fingerprint]);
+
   const shippingAvailable = choices.some((choice) => choice.type === logisticType);
   const canPrice = categoryId && costN > 0 && kitN >= 1 && shippingAvailable && pkgOk;
 
   async function checkPrice(value: number) {
+    const requested = priceInputs();
+    const requestKey = JSON.stringify(requested);
     setBusy("quote");
     setError("");
     setNeedsTax(false);
     try {
-      const r = await call<Quote>("/api/listing-drafts/price-check", { method: "POST", body: JSON.stringify({ ...priceInputs(), price: value }) });
-      setQuote(r);
+      const r = await call<Quote>("/api/listing-drafts/price-check", { method: "POST", body: JSON.stringify({ ...requested, price: value }) });
+      if (currentQuoteInputKey.current !== requestKey + "|" + price) return;
+      setPriced({ value: r, inputKey: requestKey });
       setPrice(asText(r.price));
 
     } catch (e) {
-      setQuote(null);
+      setPriced(null);
       setNeedsTax(Boolean((e as { needsTax?: boolean }).needsTax));
       setError(e instanceof Error ? e.message : "Não consegui calcular o lucro.");
     } finally {
@@ -663,27 +679,27 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
         <section className="clean-panel wiz-step" id="wiz-offer">
           <h2><span>3</span> Preço e lucro</h2>
           <div className="wiz-grid">
-            <label><span>Custo de compra por unidade</span><input id="wiz-cost" inputMode="decimal" value={cost} onChange={(e) => { setCost(e.target.value); setQuote(null); }} placeholder="R$" /></label>
-            <label><span>Unidades em cada venda</span><input inputMode="numeric" value={kit} onChange={(e) => { setKit(e.target.value); setQuote(null); }} /></label>
+            <label><span>Custo de compra por unidade</span><input id="wiz-cost" inputMode="decimal" value={cost} onChange={(e) => { setCost(e.target.value); setPriced(null); }} placeholder="R$" /></label>
+            <label><span>Unidades em cada venda</span><input inputMode="numeric" value={kit} onChange={(e) => { setKit(e.target.value); setPriced(null); }} /></label>
             <label><span>Kits disponíveis para venda</span><input id="wiz-stock" inputMode="numeric" value={stock} onChange={(e) => setStock(e.target.value)} /></label>
             <label><span>SKU (código interno opcional)</span><input id="wiz-sku" value={sku} maxLength={100} onChange={(e) => setSku(e.target.value)} /></label>
             <label>
               <span>Tipo de anúncio</span>
-              <select value={listingType} onChange={(e) => { setListingType(e.target.value as "CLASSIC" | "PREMIUM"); setQuote(null); }}>
+              <select value={listingType} onChange={(e) => { setListingType(e.target.value as "CLASSIC" | "PREMIUM"); setPriced(null); }}>
                 <option value="CLASSIC">Clássico (tarifa menor)</option>
                 <option value="PREMIUM">Premium (parcela sem juros)</option>
               </select>
             </label>
             <label>
               <span>Envio da sua conta</span>
-              <select id="wiz-shipping" value={shippingAvailable ? logisticType : ""} onChange={(e) => { setLogisticType(e.target.value); setQuote(null); }}>
+              <select id="wiz-shipping" value={shippingAvailable ? logisticType : ""} onChange={(e) => { setLogisticType(e.target.value); setPriced(null); }}>
                 {!shippingAvailable && <option value="">{choices.length ? "Escolha um envio disponível" : "Nenhuma opção de envio carregada"}</option>}
                 {choices.map((c) => <option key={c.type} value={c.type}>{c.label}</option>)}
               </select>
             </label>
             <label>
               <span>Quem paga o frete?</span>
-              <select id="wiz-free-shipping" value={freeShipping ? "seller" : "buyer"} disabled={busy !== ""} onChange={(e) => { setFreeShipping(e.target.value === "seller"); setQuote(null); }}>
+              <select id="wiz-free-shipping" value={freeShipping ? "seller" : "buyer"} disabled={busy !== ""} onChange={(e) => { setFreeShipping(e.target.value === "seller"); setPriced(null); }}>
                 <option value="buyer">Comprador paga o frete</option>
                 <option value="seller">Oferecer frete grátis (eu pago)</option>
               </select>
@@ -693,10 +709,10 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
           <fieldset className="wiz-pkg" id="wiz-package" tabIndex={-1}>
             <legend>Embalagem pronta para envio</legend>
             <div className="wiz-grid wiz-grid--4">
-              <label><span>Peso total (g)</span><input inputMode="decimal" value={dims.weightGrams} onChange={(e) => { setDims((d) => ({ ...d, weightGrams: e.target.value })); setQuote(null); setMeasured(false); }} /></label>
-              <label><span>Altura (cm)</span><input inputMode="decimal" value={dims.heightCm} onChange={(e) => { setDims((d) => ({ ...d, heightCm: e.target.value })); setQuote(null); setMeasured(false); }} /></label>
-              <label><span>Largura (cm)</span><input inputMode="decimal" value={dims.widthCm} onChange={(e) => { setDims((d) => ({ ...d, widthCm: e.target.value })); setQuote(null); setMeasured(false); }} /></label>
-              <label><span>Comprimento (cm)</span><input inputMode="decimal" value={dims.lengthCm} onChange={(e) => { setDims((d) => ({ ...d, lengthCm: e.target.value })); setQuote(null); setMeasured(false); }} /></label>
+              <label><span>Peso total (g)</span><input inputMode="decimal" value={dims.weightGrams} onChange={(e) => { setDims((d) => ({ ...d, weightGrams: e.target.value })); setPriced(null); setMeasured(false); }} /></label>
+              <label><span>Altura (cm)</span><input inputMode="decimal" value={dims.heightCm} onChange={(e) => { setDims((d) => ({ ...d, heightCm: e.target.value })); setPriced(null); setMeasured(false); }} /></label>
+              <label><span>Largura (cm)</span><input inputMode="decimal" value={dims.widthCm} onChange={(e) => { setDims((d) => ({ ...d, widthCm: e.target.value })); setPriced(null); setMeasured(false); }} /></label>
+              <label><span>Comprimento (cm)</span><input inputMode="decimal" value={dims.lengthCm} onChange={(e) => { setDims((d) => ({ ...d, lengthCm: e.target.value })); setPriced(null); setMeasured(false); }} /></label>
             </div>
             <p className="wiz-hint">Pese o kit completo com a embalagem e meça o pacote fechado. Altura é a espessura do pacote. O Radar envia centímetros e gramas inteiros, arredondados para cima.</p>
             <label className="wiz-check">
@@ -708,7 +724,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
           <div className="wiz-price" id="wiz-price" tabIndex={-1}>
             <label>
               <span>Preço de venda</span>
-              <input inputMode="decimal" value={price} onChange={(e) => { setPrice(e.target.value); setQuote(null); }} placeholder="R$" />
+              <input inputMode="decimal" value={price} onChange={(e) => { setPrice(e.target.value); setPriced(null); }} placeholder="R$" />
             </label>
             <button type="button" className="vr-btn vr-btn--ghost" disabled={!canPrice || !(num(price) > 0) || busy !== ""} onClick={() => void checkPrice(num(price))}>
               {busy === "quote" ? "Calculando…" : "Ver lucro deste preço"}
@@ -720,21 +736,25 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
           {!canPrice && <p className="wiz-hint">Para calcular, preencha custo, unidades, envio e as 4 medidas.</p>}
           {base?.price != null && <p className="wiz-hint">O anúncio base vende a {money(base.price)}.</p>}
 
-          {quote?.freeShipping && !freeShipping && <p className="wiz-note wiz-freight-notice">Neste preço, o Mercado Livre indicou frete grátis para o comprador. O custo do frete já foi descontado do lucro abaixo.</p>}
+          {quote && quote.freeShipping !== freeShipping && <p className="wiz-note wiz-freight-notice">{quote.freeShipping ? "Neste preço, o Mercado Livre indicou frete grátis para o comprador." : "O Mercado Livre não permite que você ofereça frete grátis neste cenário."} O cálculo abaixo usa a condição devolvida pela plataforma.</p>}
+          {quote?.freightPolicy === "unknown" && <p className="wiz-note">Frete cotado na opção escolhida; a política deste produto ainda precisa da validação do Mercado Livre.</p>}
           {quote && (
             <div className={"wiz-quote" + (quote.profit > 0 ? (quote.marginPercent >= quote.targetMarginPercent ? " is-good" : " is-tight") : " is-bad")}>
               <div className="wiz-quote-main">
-                <span>Lucro por venda</span>
+                <span>Lucro estimado por venda</span>
                 <strong>{money(quote.profit)}</strong>
                 <small>{quote.marginPercent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% do preço · sua meta é {quote.targetMarginPercent}%</small>
               </div>
               <dl>
                 <div><dt>Preço</dt><dd>{money(quote.price)}</dd></div>
-                <div><dt>Tarifa do ML ({quote.commissionPercent}%)</dt><dd>− {money(quote.saleFee)}</dd></div>
-                <div><dt>Frete {quote.freeShipping ? "grátis (você paga)" : "pago pelo comprador"}</dt><dd>− {money(quote.shippingCost)}</dd></div>
-                <div><dt>Imposto</dt><dd>− {money(quote.taxAmount)}</dd></div>
-                <div><dt>Produto</dt><dd>− {money(quote.productCost)}</dd></div>
+                <div><dt>Tarifa cotada pelo Mercado Livre{quote.fixedFee ? " (inclui " + money(quote.fixedFee) + " fixa)" : ""}</dt><dd>− {money(quote.saleFee)}</dd></div>
+                <div><dt>Custo de envio da sua conta (cotação do ML)</dt><dd>− {money(quote.shippingCost)}</dd></div>
+                {typeof quote.marketplaceNet === "number" && <div><dt>Repasse estimado do Mercado Livre</dt><dd>{money(quote.marketplaceNet)}</dd></div>}
+                <div><dt>Imposto (configuração da loja)</dt><dd>− {money(quote.taxAmount)}</dd></div>
+                <div><dt>Custo do produto</dt><dd>− {money(quote.productCost)}</dd></div>
+                {quote.operatingCost > 0 && <div><dt>Outros custos informados</dt><dd>− {money(quote.operatingCost)}</dd></div>}
               </dl>
+              <p className="wiz-note">Tarifa e envio consultados na conta conectada{quote.quotedAt ? " às " + new Date(quote.quotedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }) + " (Brasília)" : ""}. O valor final pode mudar conforme o envio da venda.</p>
             </div>
           )}
           {needsTax && <p className="wiz-hint"><a href="/configuracoes">Abrir Configurações para informar o imposto</a></p>}

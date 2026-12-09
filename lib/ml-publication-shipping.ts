@@ -3,10 +3,29 @@ export type PublicationShippingVariant = "explicit_me2" | "verified_default";
 type ShippingMode = { mode?: unknown; logistic_types?: unknown; shipping_attributes?: unknown };
 type Logistics = { type?: unknown; default?: unknown; attributes?: unknown };
 type Attributes = { free_shipping?: unknown; local_pick_up?: unknown };
-export type ShippingCause = { code: string; message: string; type?: "error" | "warning" };
+export type ShippingCause = { code: string; message: string; type?: "error" | "warning"; causeId?: number };
 
 export function isMe1Conflict(cause: ShippingCause) {
   return /\buser has not mode me1\b/i.test(cause.message);
+}
+
+export function marketplaceFreightPolicy(payload: unknown, logisticType: string) {
+  const raw = (payload as { channels?: { marketplace?: { available_modes?: unknown } } } | null)
+    ?.channels?.marketplace?.available_modes;
+  if (!Array.isArray(raw)) return "unknown";
+  const modes = (raw as ShippingMode[]).filter(m => m?.mode === "me2");
+  if (modes.length !== 1) return "unknown";
+  const mode = modes[0];
+  const matching = (Array.isArray(mode.logistic_types) ? mode.logistic_types as Logistics[] : [])
+    .filter(t => t?.type === logisticType);
+  if (matching.length !== 1) return "unknown";
+  const attrs = { ...mode.shipping_attributes as Attributes, ...matching[0].attributes as Attributes };
+  const policy = attrs.free_shipping;
+  return policy === "mandatory" || policy === "optional" || policy === "not_allowed" ? policy : "unknown";
+}
+
+export function effectiveMarketplaceFreight(policy: ReturnType<typeof marketplaceFreightPolicy>, requested: boolean) {
+  return policy === "mandatory" ? true : policy === "not_allowed" ? false : requested;
 }
 
 /** Only let the marketplace choose its default when the listing simulation

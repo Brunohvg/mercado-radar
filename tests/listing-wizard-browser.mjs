@@ -102,7 +102,7 @@ try {
     if (url.pathname === "/api/listing-drafts/price-check") {
       const body = route.request().postDataJSON();
       freightRequests.push(body.freeShipping);
-      return respond({ price: body.price, profit: 8, marginPercent: 22, targetMarginPercent: 15, freeShipping: true, saleFee: 4, commissionPercent: 10, shippingCost: 8, taxAmount: 1, productCost: 14 });
+      return respond({ price: body.price, profit: 8, marginPercent: 22, targetMarginPercent: 15, freeShipping: true, saleFee: 4, commissionPercent: 10, shippingCost: 8, taxAmount: 1, productCost: 14, fixedFee: 0, marketplaceNet: 27.9, quotedAt: "2026-12-09T02:00:00Z" });
     }
     if (url.pathname === "/api/listing-drafts" && post) {
       saved = route.request().postDataJSON().data;
@@ -144,6 +144,9 @@ try {
   await page.getByText("Neste preço, o Mercado Livre indicou frete grátis", { exact: false }).waitFor();
   assert.equal(await page.locator("#wiz-free-shipping").inputValue(), "buyer");
   assert.deepEqual(freightRequests, [false]);
+  await page.getByText("Repasse estimado do Mercado Livre").waitFor();
+  await page.getByText("Lucro estimado por venda").waitFor();
+  await page.getByText("Tarifa e envio consultados na conta conectada", { exact: false }).waitFor();
   await page.getByRole("button", { name: "Conferir com o Mercado Livre" }).click();
   await page.getByText("Confira o envio antes de tentar de novo").waitFor();
   assert.equal(await page.getByRole("link", { name: "Revisar peso e medidas" }).getAttribute("href"), "#wiz-package");

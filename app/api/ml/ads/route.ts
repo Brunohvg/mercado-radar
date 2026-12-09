@@ -1,3 +1,4 @@
+import { readAdsOrigin } from "@/lib/ads-origin";
 import { adsDate } from "@/lib/ads-daily";
 import { ECONOMICS_VERSION } from "@/lib/sales-economics";
 import { evaluateAdsMargin } from "@/lib/ads-margin";
@@ -370,6 +371,7 @@ export async function GET(request: Request) {
           : Number(row.budget ?? row.daily_budget),
       roasTarget: row.roas_target == null ? null : Number(row.roas_target),
       metricsConfirmed: hasSpendAndRevenue(row),
+      saleOrigins: readAdsOrigin(row),
       metrics: {
         cost: numberValue(row, "cost"),
         roas: numberValue(row, "roas"),
@@ -523,6 +525,9 @@ export async function GET(request: Request) {
       totalsConfirmed: !issues.some((item) => item.source === "TOTALS"),
       summary: {
         ...metrics,
+        // Only the provider’s campaign summary can speak for the account. Do not
+        // add potentially overlapping groups or reuse the zero-filled metrics.
+        saleOrigins: readAdsOrigin(campaignPayload?.metrics_summary),
         realizedProfitBeforeAds,
         realizedProfitAfterAds,
         realizedMarginAfterAds,

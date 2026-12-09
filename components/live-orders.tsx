@@ -7,6 +7,7 @@ type Order = {
   at: string;
   status: string;
   statusLabel: string;
+  saleOrigin?: "without_ads" | "ads_direct" | "ads_indirect" | null;
   shipment: string | null;
   buyer: string | null;
   total: number;
@@ -37,6 +38,12 @@ const dayLabel = (iso: string) => {
   const yesterday = new Date(Date.now() - 86_400_000).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
   return d === today ? "Hoje" : d === yesterday ? "Ontem" : d;
 };
+
+const saleOriginLabel = {
+  without_ads: "Sem Product Ads",
+  ads_direct: "Ads direto",
+  ads_indirect: "Ads indireto",
+} as const;
 
 function pace(t: Payload["today"]) {
   if (t.usualRevenueByNow <= 0) return t.orders ? "Primeiras vendas do período medido." : "Ainda sem vendas hoje.";
@@ -114,7 +121,7 @@ export function LiveOrders() {
           </article>
           <article className="clean-kpi-card accent">
             <i className="vr-chip vr-chip--cyan" aria-hidden="true">$</i>
-            <span>Lucro de hoje</span>
+            <span>Lucro antes de Ads</span>
             <strong>{t.profit == null ? "A apurar" : money.format(t.profit)}</strong>
             <small>{t.profit == null ? "aparece quando houver custo cadastrado" : "de " + t.profitOrders + " pedido(s) com custo"}</small>
           </article>
@@ -130,6 +137,10 @@ export function LiveOrders() {
       {data && (
         <section className="clean-panel live-orders-feed" aria-labelledby="live-feed-title">
           <h2 id="live-feed-title">Últimos pedidos</h2>
+          {data.orders.some((o) => o.status === "paid") && <details className="live-origin-help">
+            <summary>Como o Radar indica a origem?</summary>
+            <p>Um produto sem patrocínio ainda pode vender após um clique pago em outro anúncio seu. Sem essa informação no pedido, a origem fica sem confirmação. A divisão que o Mercado Ads informa fica em <a href="/publicidade">Publicidade</a>.</p>
+          </details>}
           {!data.orders.length && <p className="pub-empty">Nenhum pedido nos últimos 7 dias.</p>}
           <ol>
             {data.orders.map((o) => {
@@ -154,12 +165,15 @@ export function LiveOrders() {
                     </div>
                     <div className="live-tags">
                       <span className={"live-tag" + (o.status === "paid" ? " is-ok" : o.status === "cancelled" ? " is-risk" : "")}>{o.statusLabel}</span>
+                      {o.status === "paid" && <span className="live-tag live-origin">
+                        {o.saleOrigin ? saleOriginLabel[o.saleOrigin] : "Origem não confirmada"}
+                      </span>}
                       {o.shipment && <span className="live-tag is-brand">{o.shipment}</span>}
                     </div>
                     <div className="live-money">
                       <strong>{money.format(o.total)}</strong>
                       <small className={o.profit == null ? "" : o.profit < 0 ? "danger-value" : "good-value"}>
-                        {o.profit == null ? "lucro a apurar" : "lucro " + money.format(o.profit)}
+                        {o.profit == null ? "lucro a apurar" : money.format(o.profit) + " antes de Ads"}
                       </small>
                     </div>
                   </div>

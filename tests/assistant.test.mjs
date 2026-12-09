@@ -65,3 +65,20 @@ test("a product asked for yesterday says it only has 30 days per product and lin
   assert.match(a.lines[0], /só tenho os últimos 30 dias\. Para ontem/);
   assert.equal(a.link.href, "/vendas?periodo=ontem");
 });
+
+test("não confunde a origem de um pedido com o resultado agregado do Product Ads", () => {
+  const product = p("MLB4", "Kit 4 Fitas Florais Verde e Marrom", {
+    units30: 1, ads: { action: "Aguardar dados", reason: "O teste requer três pedidos pagos.", daily: 0, perUnit: 0, acosTarget: null,
+      evidence: { spent: 1, directUnits: 0, indirectUnits: null } },
+  });
+  const f = { ...facts, products: [product] };
+  for (const question of ["A venda da fita floral foi sem Ads?", "A venda da fita floral foi orgânica?"]) {
+    const answer = answerQuestion(question, f);
+    assert.equal(answer.intent, "ADS_ORIGIN");
+    assert.match(answer.lines[0], /não identifica se um pedido específico/);
+  }
+  const decision = answerQuestion("Vale patrocinar a fita floral?", f);
+  assert.equal(decision.intent, "ADS");
+  assert.ok(decision.lines.some((line) => /indiretas não informadas/.test(line)));
+  assert.ok(decision.lines.some((line) => /três pedidos/.test(line)));
+});

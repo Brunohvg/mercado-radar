@@ -39,8 +39,9 @@ const require = createRequire(import.meta.url);
 const react = bundleFile(require.resolve("react"));
 const dom = bundleFile(require.resolve("react-dom/client"));
 const wizard = bundleFile(resolve(root, "components/advertising-dashboard.tsx"));
+const orders = bundleFile(resolve(root, "components/live-orders.tsx"));
 const js = `(() => {const process={env:{NODE_ENV:"production"}}, modules={${[...modules].map(([id, code]) => `${JSON.stringify(id)}:function(module,exports,require){\n${code}\n}`).join(",\n")}}, cache={}; function require(id){if(cache[id])return cache[id].exports;const m=cache[id]={exports:{}};modules[id](m,m.exports,require);return m.exports;}
-const React=require(${JSON.stringify(react)}), Client=require(${JSON.stringify(dom)});const Component=require(${JSON.stringify(wizard)}).AdvertisingDashboard;
+const React=require(${JSON.stringify(react)}), Client=require(${JSON.stringify(dom)});const Component=location.pathname === "/pedidos" ? require(${JSON.stringify(orders)}).LiveOrders : require(${JSON.stringify(wizard)}).AdvertisingDashboard;
 Client.createRoot(document.getElementById("app")).render(React.createElement(Component));})();`;
 const server = createServer((request, response) => {
   const path = new URL(request.url, "http://localhost").pathname;
@@ -94,6 +95,11 @@ try {
       const url = new URL(request.url());
       if (request.method() !== "GET") writes.push(url.pathname);
       const days = Number(url.searchParams.get("days"));
+      if (url.pathname.endsWith("/orders/live")) return route.fulfill({ json: {
+        checkedAt: "2026-12-09T20:26:00Z", today: { orders: 1, units: 1, revenue: 31.9, profit: 6.54, profitOrders: 1, usualRevenueByNow: 5 },
+        orders: [{ id: "1", at: "2026-12-09T20:15:00Z", status: "paid", statusLabel: "Pago", shipment: "Aguardando", total: 31.9, profit: 6.54, saleOrigin: null,
+          items: [{ id: "MLB10003", title: "Kit 4 Fitas Florais Verde e Marrom", quantity: 1 }] }],
+      } });
       if (url.pathname.endsWith("/recommendations")) return route.fulfill({ json: { checkedAt: "2026-12-09T09:00:00Z", items: [item] } });
       if (url.pathname.endsWith("/daily") && url.searchParams.get("campanha") === "123") {
         return route.fulfill({ json: { status: "partial", dateFrom: "2026-12-03", dateTo: "2026-12-09",
@@ -102,7 +108,7 @@ try {
       if (url.pathname.endsWith("/daily") && url.searchParams.has("campanha")) return route.fulfill({ status: 502, json: {} });
       if (url.pathname.endsWith("/daily")) return route.fulfill({ json: { status: "partial", dateFrom: days === 7 ? "2026-12-03" : "2026-11-10", dateTo: "2026-12-09", points: [{ date: "2026-12-05", cost: 0, revenue: 0 }, { date: "2026-12-07", cost: 8, revenue: 40 }] } });
       return route.fulfill({ json: { days, enabled: true, dataStatus: width === 320 ? "PARTIAL" : "OK",
-        summary: { cost: days === 7 ? 12 : 55, total_amount: 76, profitCoveragePercent: 80, realizedProfitAfterAds: 35 },
+        summary: { saleOrigins: { withoutAds: days === 7 ? 2 : 9, direct: 3, indirect: days === 7 ? null : 0 }, cost: days === 7 ? 12 : 55, total_amount: 76, profitCoveragePercent: 80, realizedProfitAfterAds: 35 },
         campaigns: [campaign, { ...campaign, id: "456", name: "Sem métricas", metricsConfirmed: false }],
         adGroups: [{ id: "987", status: "active", product: { mlItemId: item.id, title: item.title }, metrics: { cost: 6, totalAmount: 0, units: 0 }, margin: {} }],
       } });
@@ -110,8 +116,15 @@ try {
     await page.goto(base);
     await page.getByRole("heading", { name: "Como os anúncios evoluíram" }).waitFor();
     await page.getByText("Série parcial.", { exact: false }).waitFor();
+    const openOrigins = () => page.getByText("Origem das vendas", { exact: true }).click();
+    await openOrigins();
+    await page.getByText("Sem Product Ads", { exact: true }).waitFor();
+    assert.equal(await page.locator(".pub-origin-bar").count(), 1);
+    assert.equal(await page.locator(".pub-origin-values dd").filter({ hasText: /^0$/ }).count(), 1);
     await page.getByRole("button", { name: "7 dias", exact: true }).click();
     await page.getByRole("region", { name: "Resumo de 7 dias" }).getByText(/R\$\s*12,00/).waitFor();
+    await page.getByText("Não informado", { exact: true }).waitFor();
+    assert.equal(await page.locator(".pub-origin-bar").count(), 0);
     assert.equal(await page.getByText("A apurar").count(), 1, "80% de cobertura não é lucro integral");
     await page.getByText("Ver valores por dia", { exact: true }).click();
     assert.ok(await page.getByRole("cell", { name: "Sem dado", exact: true }).count() > 0);
@@ -147,6 +160,14 @@ try {
     await fit();
     assert.deepEqual(errors, []);
     assert.deepEqual(writes, [], "nenhuma gravação foi feita");
+    await page.goto(base + "/pedidos");
+    await page.getByText("Origem não confirmada", { exact: true }).waitFor();
+    await page.getByText(/Kit 4 Fitas Florais/).waitFor();
+    await page.getByText("Como o Radar indica a origem?", { exact: true }).click();
+    assert.equal(await page.getByRole("link", { name: "Publicidade", exact: true }).getAttribute("href"), "/publicidade");
+    assert.equal(await page.getByText("Lucro antes de Ads", { exact: true }).count(), 1);
+    await fit();
+    assert.deepEqual(errors, []);
     await page.close();
   }
   console.log("Publicidade: visão geral, campanhas, decisões, série parcial e cancelamento em 320/390/1280px");

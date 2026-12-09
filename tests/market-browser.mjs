@@ -518,7 +518,9 @@ try {
         sources: { captures: 0, direct: 0, links: imported ? 1 : 0,
           catalog: { status: "NO_MATCHING_PRODUCTS", matching: 0, offers: 0 } },
         observed: imported ? [{id:"MLB2016900886", title:"Kit 2 Rolos Fita Floral", price:25.5, seller:null, source:"Link conferido no Mercado Livre",
-          at:stamp, daily:null, days:null, permalink:"https://produto.mercadolivre.com.br/MLB-2016900886_JM"}] : [],
+          at:stamp, daily:null, days:null, permalink:"https://produto.mercadolivre.com.br/MLB-2016900886_JM"},
+          {id:"MLB2016900887", title:"Kit 2 Fitas Florais Verdes para Artesanato e Flores Artificiais", price:18.90, seller:"Flora", source:"Captura do Radar",
+           at:stamp, daily:null, days:null, permalink:"https://produto.mercadolivre.com.br/MLB-2016900887_JM"}] : [],
         manual: imported ? {requested:1,accepted:1} : {requested:0,accepted:0},
         bestSellers: [{ id: "MLB12345678", title: "Disco de vinil", price: 90, position: 1 }],
         message: "O catálogo não retornou fichas compatíveis.",
@@ -551,6 +553,27 @@ try {
     await page.getByText("1 de 1 links entraram na comparação.", {exact:true}).waitFor();
     assert.deepEqual(requests.at(-1).referenceIds, ["MLB2016900886"]);
     await page.getByRole("link", {name:"Kit 2 Rolos Fita Floral",exact:true}).waitFor();
+    const observed = page.getByRole("region", { name:"Preços encontrados" });
+    const firstPrice = observed.locator(".opp-observed-price strong").first();
+    assert.match(await firstPrice.innerText(), /25,50/);
+    await observed.getByLabel("Ordenar por").selectOption("lowest");
+    assert.match(await firstPrice.innerText(), /18,90/);
+    await observed.getByText("Detalhes", {exact:true}).first().click();
+    await observed.getByText(/Captura do Radar/).waitFor();
+    await observed.getByText("Detalhes", {exact:true}).first().click();
+    assert.equal(await page.getByRole("link", {name:/Ver busca no Mercado Livre/}).isVisible(), false);
+    await page.getByText("Mais opções", {exact:true}).click();
+    assert.equal(await page.getByRole("link", {name:/Ver busca no Mercado Livre/}).isVisible(), true);
+    for (const width of [320, 390, 1278]) {
+      await page.setViewportSize({width,height:900});
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      const rowLayout = await observed.locator("li").first().evaluate(el => {
+        const title = el.querySelector("h3").getBoundingClientRect();
+        const price = el.querySelector(".opp-observed-price").getBoundingClientRect();
+        return { title: title.left, price: price.left };
+      });
+      assert.equal(rowLayout.price > rowLayout.title, width > 580);
+    }
     await page.getByRole("button", {name:"Atualizar ofertas",exact:true}).click();
     await page.getByText("1 de 1 links entraram na comparação.", {exact:true}).waitFor();
     assert.deepEqual(requests.at(-1).referenceIds, ["MLB2016900886"]);

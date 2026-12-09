@@ -266,6 +266,7 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.getByRole("heading", { name: "Encontre fornecedores para um produto" }).waitFor();
     const discovery = page.getByRole("link", {name:/Descobrir produtos para revender/});
     await discovery.click();
+    await page.waitForURL("**/oportunidades?explorar=1");
     await page.getByRole("heading", {name:"Produtos nas categorias da sua loja"}).waitFor();
     await page.getByRole("button", {name:"Estudar fornecedores"}).first().waitFor();
     await page.goBack();

@@ -336,13 +336,14 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
 
     void loadMonitored();
 
-    const initialQuery = new URLSearchParams(window.location.search)
-      .get("q")
-      ?.trim();
+    const entry = new URLSearchParams(window.location.search);
+    const initialQuery = entry.get("q")?.trim();
 
     if (initialQuery) {
       setQuery(initialQuery);
       void runSearch(initialQuery);
+    } else if (entry.get("explorar") === "1") {
+      setIdeasOpen(true);
     }
 
     return () => {
@@ -379,6 +380,7 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
     setIdeasOpen(false);
     const url = new URL(window.location.href);
     url.searchParams.delete("q");
+    url.searchParams.delete("explorar");
     window.history.replaceState({}, "", url);
   }
 
@@ -544,7 +546,7 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
         </form>
       </section>
 
-      {!loading && !data && !error && !query && <details className="clean-panel opp-discovery" onToggle={(event) => setIdeasOpen(event.currentTarget.open)}>
+      {!loading && !data && !error && !query && <details className="clean-panel opp-discovery" open={ideasOpen} onToggle={(event) => setIdeasOpen(event.currentTarget.open)}>
         <summary>Explorar ideias sem um produto em mente</summary>
         <p>Termos em alta são sugestões para pesquisar, não indicações de compra.</p>
         {ideasOpen && <>

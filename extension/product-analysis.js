@@ -227,6 +227,10 @@
     }
     return P.assessMarket(observation || {}, insight).potential;
   }
+  function listingPrice(item, observation) {
+    return item?.isOwn && numeric(item.price) && item.price > 0
+      ? item.price : observation?.price;
+  }
   function receipt(quote, price) {
     const f = quote?.fees;
     if (
@@ -235,6 +239,8 @@
       !numeric(f?.fixedFee)
     )
       return null;
+    const totalFee = numeric(f.saleFeeAmount) && f.saleFeeAmount >= f.fixedFee
+      ? f.saleFeeAmount : f.commissionAmount + f.fixedFee;
     const shipKnown = quote.shippingKnown === true && numeric(f.shippingCost);
     const estimated =
       quote.shippingEstimated === true && numeric(f.shippingCost);
@@ -245,8 +251,7 @@
       value:
         Math.round(
           (price -
-            f.commissionAmount -
-            f.fixedFee -
+            totalFee -
             (applied ? f.shippingCost : 0)) *
             100,
         ) / 100,
@@ -337,7 +342,7 @@
         itemId: state.item?.id || state.obs.id,
         title: state.obs.title,
         categoryId: state.item?.categoryId || state.obs.categoryId || undefined,
-        salePrice: state.obs.price,
+        salePrice: listingPrice(state.item, state.obs),
         supplierPrice: quoteOnly ? 0 : fields.cost,
         discountPercent: 0,
         kitQuantity: 1,
@@ -375,7 +380,7 @@
         f.shipping > 10000 ||
         f.operating == null ||
         f.cost > 10000000 ||
-        !(state.obs.price > 0)
+        !(listingPrice(state.item, state.obs) > 0)
       )
         return;
       const data = payload(),
@@ -582,7 +587,7 @@
           state.listingType =
             state.item?.listingTypeId === "gold_pro" ? "PREMIUM" : "CLASSIC";
         emit();
-        if (!(obs.price > 0)) return;
+        if (!(payload(true).salePrice > 0)) return;
         await Promise.allSettled([
           analytics,
           ...["CLASSIC", "PREMIUM"].map(async (type) => {
@@ -1089,6 +1094,7 @@
     demand,
     opportunity,
     receipt,
+    listingPrice,
     createController,
     mount,
   };

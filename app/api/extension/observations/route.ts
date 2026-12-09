@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getExtensionRadarSession } from "@/lib/extension-auth";
 import { getMarketInsights, recordObservations } from "@/lib/market-intel";
+import { matchesOpportunitySearch } from "@/lib/opportunity-relevance";
 import { observationSchema } from "@/lib/extension-observation";
 
 export const dynamic = "force-dynamic";
@@ -67,7 +68,7 @@ export async function POST(request: Request) {
       catalogProductId: item.catalogProductId?.toUpperCase() ?? null,
     }));
 
-    await recordObservations({
+    const { ownIds } = await recordObservations({
       workspaceId: session.account.workspaceId,
       sellerUserId: session.account.mercadoLivreUserId,
       source: page === "product" ? "PRODUCT_PAGE" : "SEARCH_CARD",
@@ -84,9 +85,15 @@ export async function POST(request: Request) {
       return [];
     });
 
+    const priced = listings.filter(l => l.price !== null);
+    const comparable = page === "search" && query
+      ? new Set(priced.filter(l => !ownIds.has(l.id) &&
+          matchesOpportunitySearch(query, l.title)).map(l => l.id)).size
+      : null;
     return NextResponse.json({
       items: insights,
-      captured: new Set(listings.filter(l => l.price !== null).map(l => l.id)).size,
+      captured: new Set(priced.map(l => l.id)).size,
+      comparable,
       generatedAt: new Date().toISOString(),
     });
   } catch (error) {

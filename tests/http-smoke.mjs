@@ -1453,6 +1453,7 @@ try {
       }, extensionHeaders());
       assert.equal(capture.status,200,capture.text);
       assert.equal(capture.json.captured,3);
+      assert.equal(capture.json.comparable,2, "disco irrelevante não entra no recibo da busca");
       const r = await req("/api/ml/opportunity-search", cookieA, "POST", {query:"linha encerada"});
       assert.equal(r.status,200,r.text);
       assert.equal(r.json.marketStatus,"UNAVAILABLE");

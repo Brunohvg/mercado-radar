@@ -1600,7 +1600,6 @@ try {
         .waitFor();
       await page.locator("#calculate").click();
       await page.locator("#profit").filter({ hasText: "31,15" }).waitFor();
-      assert.match(await page.locator("#calcPriceSource").innerText(), /seu anúncio/);
       assert.match(
         await page.locator("#resultSource").innerText(),
         /frete estimado/i,
@@ -1891,6 +1890,7 @@ try {
       );
       await page.locator('[data-tab="calculator"]').click();
       await page.locator("#profit").filter({ hasText: "31,15" }).waitFor();
+      assert.match(await page.locator("#calcPriceSource").innerText(), /seu anúncio/);
       assert.equal(await page.locator("#supplierPrice").inputValue(), "40");
       assert.match(await page.locator("#priceFloorValue").innerText(), /82,02/);
       assert.equal(

@@ -515,6 +515,8 @@ try {
       return route.fulfill({ json: {
         generatedAt: stamp, query: "fita floral", category: { id: "MLB123", name: "Música", source: "PREDICTED" },
         summary: null, marketStatus: "RESTRICTED", opportunities: [],
+        sources: { captures: 0, direct: 0, links: imported ? 1 : 0,
+          catalog: { status: "NO_MATCHING_PRODUCTS", matching: 0, offers: 0 } },
         observed: imported ? [{id:"MLB2016900886", title:"Kit 2 Rolos Fita Floral", price:25.5, seller:null, source:"Link conferido no Mercado Livre",
           at:stamp, daily:null, days:null, permalink:"https://produto.mercadolivre.com.br/MLB-2016900886_JM"}] : [],
         manual: imported ? {requested:1,accepted:1} : {requested:0,accepted:0},
@@ -529,6 +531,9 @@ try {
     assert.equal(await page.getByText("O que mais vende em Música", { exact: true }).count(), 0);
     assert.equal(await page.getByRole("link", { name:/Ver busca no Mercado Livre/ }).getAttribute("href"), "https://lista.mercadolivre.com.br/fita-floral");
     assert.equal(trendCalls, 0);
+    await page.getByText("De onde vieram os preços?", { exact: true }).click();
+    await page.getByText(/Busca geral do Mercado Livre: acesso negado/).waitFor();
+    await page.getByText(/Catálogo: 0 fichas compatíveis e 0 ofertas/).waitFor();
     const layout = await page.evaluate(() => ({
       width: innerWidth, page: document.documentElement.scrollWidth,
       overflow: [...document.querySelectorAll(".opportunity-page *")]

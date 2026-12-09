@@ -107,6 +107,8 @@ type SearchPayload = {
   bestSellers?: Array<{ position: number; id: string; kind: string; own?: boolean; title: string; price: number | null; thumbnail: string | null; permalink: string | null; soldQuantity: number | null }>;
   bestSellersBand?: { count: number; p25: number; median: number; p75: number } | null;
   marketStatus?: "AVAILABLE" | "RESTRICTED" | "UNAVAILABLE";
+  sources?: { captures: number; direct: number; links: number;
+    catalog: { status: string; matching: number; offers: number } };
   manual?: {requested:number; accepted:number};
   observed?: Array<{permalink?: string | null; id: string; title: string; price: number; source:string; at: string; daily:number|null; days:number|null; seller: string | null}>;
   generatedAt: string;
@@ -517,6 +519,14 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
   const lookupBlocked = data?.marketStatus === "RESTRICTED";
   const manual = data?.manual;
   const directSearch = data ? "https://lista.mercadolivre.com.br/" + encodeURIComponent(data.query.trim().replace(/\s+/g, "-")) : "";
+  function refreshOffers() {
+    if (!data) return;
+    let ids: string[] = [];
+    if (manual?.requested) {
+      try { ids = parseOpportunityReferenceIds(referenceText); } catch { /* refresh the search anyway */ }
+    }
+    void runSearch(data.query, ids);
+  }
 
   return (
     <section className="opportunity-page">
@@ -629,9 +639,19 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
           {!!manual?.requested && <p role="status">{manual.accepted} de {manual.requested} links entraram na comparação.
             {manual.accepted < manual.requested ? " Os demais não tinham preço confirmado, estavam indisponíveis ou não batiam com a busca." : ""}</p>}
           {offers > 0 && <p>Antes de comprar, compare embalagens iguais, confirme o custo do fornecedor e calcule o lucro.</p>}
+          {data.sources && <details>
+            <summary>De onde vieram os preços?</summary>
+            <p>Busca geral do Mercado Livre: {lookupBlocked ? "acesso negado para esta integração" :
+              data.marketStatus === "AVAILABLE" ? `${data.sources.direct} ofertas aceitas` : "indisponível"}.</p>
+            <p>Capturas recentes: {data.sources.captures} · Links conferidos: {data.sources.links}.</p>
+            <p>Catálogo: {data.sources.catalog.status === "UNAVAILABLE" ? "consulta indisponível" :
+              data.sources.catalog.status === "NOT_CHECKED" ? "não consultado" :
+              `${data.sources.catalog.matching} fichas compatíveis e ${data.sources.catalog.offers} ofertas com preço`}.</p>
+          </details>}
         </div>
         <div className="vr-actions">
           {offers > 0 && <a className="clean-primary" href={observedCount ? "#opp-observed" : summary ? "#opp-comparables" : "#opp-best-title"}>Ver ofertas e preços</a>}
+          {offers > 0 && <button type="button" className="clean-secondary" onClick={refreshOffers}>Atualizar ofertas</button>}
           {offers >= 3 && <a className="clean-secondary" href={"/onde-comprar?q=" + encodeURIComponent(data.query)}>Cotar fornecedores</a>}
           <a className={offers ? "clean-secondary" : "clean-primary"} href={directSearch} target="_blank" rel="noreferrer">Ver busca no Mercado Livre ↗</a>
           <button type="button" className="clean-secondary" aria-expanded={referenceOpen} aria-controls="opp-reference-links"
@@ -654,18 +674,12 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
         </form>
       )}
 
-      {!loading && data && (!offers || lookupBlocked) && (
+      {!loading && data && !offers && (
         <section className="clean-panel opp-recovery" aria-label="Buscar com a extensão do Radar">
           <h2>Traga os anúncios que aparecem na busca do Mercado Livre</h2>
           <p>Abra a busca no Mercado Livre. Na página dos resultados, a barra da extensão mostra se os preços chegaram, se falta conectar ou se a leitura falhou. O selo “Mercado Livre conectado” aqui não confirma essa captura.</p>
           <p>Depois que a barra confirmar o envio, clique em <strong>Ver no Radar</strong> lá ou atualize as ofertas aqui. <a href="/extensao">Ver conexão da extensão</a></p>
-          <div className="vr-actions"><button type="button" className="clean-secondary" onClick={() => {
-            let ids: string[] = [];
-            if (manual?.requested) {
-              try { ids = parseOpportunityReferenceIds(referenceText); } catch { /* refresh the search anyway */ }
-            }
-            void runSearch(data.query, ids);
-          }}>Atualizar ofertas</button></div>
+          <div className="vr-actions"><button type="button" className="clean-secondary" onClick={refreshOffers}>Atualizar ofertas</button></div>
         </section>
       )}
 
@@ -1289,7 +1303,7 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
           <p>{data.observed.length} anúncios de concorrentes consultados agora ou registrados nos últimos sete dias. Confira a composição do kit antes de comparar preços.</p>
           <ul className="ads-margin-list">{data.observed.map(row =>
             <li key={row.id} className="ads-margin-row"><div><strong>{row.permalink ? <a href={row.permalink} target="_blank" rel="noreferrer">{row.title}</a> : row.title}</strong>
-              <p>{row.source} · {row.seller || row.id} · {new Date(row.at).toLocaleDateString("pt-BR")}</p>
+              <p>{row.source} · {row.seller || row.id} · {new Date(row.at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</p>
               <small>{row.daily != null ? `${row.daily.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} vendas/dia estimadas em ${row.days} dias de histórico` : "Histórico insuficiente para medir vendas"}</small>
             </div><div><strong>{money.format(row.price)}</strong>
               <p><a href={"/onde-comprar?q=" + encodeURIComponent(row.title)}>Pesquisar fornecedores</a></p></div></li>)}</ul>

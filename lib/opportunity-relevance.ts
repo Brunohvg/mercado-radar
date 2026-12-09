@@ -34,8 +34,20 @@ function normalize(value: string) {
     .trim();
 }
 
+// The Brazilian listings use these two names for the same product family.
+const waxedThread = /\b(?:linhas?\s+enceradas?|fios?\s+encerados?)\b/g;
+
+export function opportunityTitleHints(value: string) {
+  const original = value.split(/\s+/).filter(word => opportunityTerms(word).length);
+  // SQL only selects candidates. The full phrase and all critical tokens are
+  // checked afterwards; the shared stem alone never admits another product.
+  if (normalize(value).replace(waxedThread, "linhaencerada") !== normalize(value))
+    original.push("encerad");
+  return [...new Set(original)];
+}
+
 export function opportunityTerms(value: string) {
-  return normalize(value)
+  return normalize(value).replace(waxedThread, "linhaencerada")
     .split(/\s+/)
     .filter((token) => (token.length >= 2 || /^\d$/.test(token)) && !STOPWORDS.has(token))
     .map((token) => {
@@ -77,6 +89,13 @@ export function opportunitySimilarity(query: string, title: string) {
 
 /** Titles are indicative only. All requested product terms, including size/quantity, must be present. */
 export function matchesOpportunitySearch(query: string, title: string) {
+  if (opportunityTerms(query).includes("linhaencerada") && !opportunityTerms(title).includes("linhaencerada")) {
+    // A ficha pode separar o nome do acabamento: "Linhas para sapatos ... encerada".
+    // Keep the two words as evidence, never match on the finish alone.
+    const raw = normalize(title);
+    if (/\blinhas?\b/.test(raw) && /\benceradas?\b/.test(raw)) title += " linha encerada";
+    else if (/\bfios?\b/.test(raw) && /\bencerados?\b/.test(raw)) title += " fio encerado";
+  }
   const requested = new Set(opportunityTerms(query));
   if (!requested.size) return false;
   const listed = new Set(opportunityTerms(title));

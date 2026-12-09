@@ -141,6 +141,16 @@ try {
   await check("anonymous APIs are protected", async () =>
     assert.equal((await req("/api/workspace")).status, 401),
   );
+  await check("download serves the exact extension ZIP tested by Chromium", async () => {
+    const version = JSON.parse(await import("node:fs/promises").then(fs => fs.readFile("extension/manifest.prod.json", "utf8"))).version;
+    const r = await fetch(base + "/api/extension/download", { redirect: "manual" });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("content-type"), "application/zip");
+    assert.match(r.headers.get("content-disposition"), new RegExp(version.replaceAll(".", "\\.")));
+    const bytes = Buffer.from(await r.arrayBuffer());
+    assert.equal(bytes.readUInt32LE(0), 0x04034b50);
+    assert.equal(bytes.subarray(30, 30 + bytes.readUInt16LE(26)).toString(), "manifest.json");
+  });
   const operator = await login("operator@radar.test");
   const emailA = prefix + "a@radar.test",
     emailB = prefix + "b@radar.test";

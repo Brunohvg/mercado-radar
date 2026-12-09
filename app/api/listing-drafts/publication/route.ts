@@ -5,7 +5,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/workspace-auth";
-import { getMlSession, getListingPriceQuote, getShippingQuote } from "@/lib/mercado-livre";
+import { getMlSession } from "@/lib/mercado-livre";
+import { quoteMarketplaceListing } from "@/lib/ml-listing-cost-quote";
+import { readMarketplaceShippingModes } from "@/lib/ml-listing-shipping-policy";
 import { getWorkspaceSettings } from "@/lib/workspace-settings";
 import { getPublicOrigin } from "@/lib/public-url";
 import { loadSellerShippingProfile } from "@/lib/ml-seller-shipping";
@@ -13,7 +15,7 @@ import { analyzeProfitability } from "@/lib/profitability";
 import { buildPublicationBody, type PublicationModel } from "@/lib/ml-publication-model";
 import { loadSellerPublicationCapabilities } from "@/lib/ml-publication-capabilities";
 import { normalizeSellerPackage, sellerPackageAttributes } from "@/lib/ml-physical-measures";
-import { isMe1Conflict, isPublicationRequiredAttribute, parsePublicationShippingModes,
+import { effectiveMarketplaceFreight, isMe1Conflict, isPublicationRequiredAttribute, marketplaceFreightPolicy, parsePublicationShippingModes,
   type PublicationShippingVariant, type ShippingCause } from "@/lib/ml-publication-shipping";
 
 export const dynamic = "force-dynamic";
@@ -66,7 +68,7 @@ async function mlJson(url: string, token: string, method = "GET", body?: unknown
   return { response, payload };
 }
 function safeCauses(payload: unknown): ShippingCause[] {
-  const p = payload as { cause?: Array<{ code?: string; message?: string; type?: string }>; error?: string; message?: string } | null;
+  const p = payload as { cause?: Array<{ code?: string; message?: string; type?: string; cause_id?: number }>; error?: string; message?: string } | null;
   const causes = Array.isArray(p?.cause) ? p.cause : [];
   if (!causes.length) {
     if (typeof p?.message !== "string") return [];
@@ -75,35 +77,9 @@ function safeCauses(payload: unknown): ShippingCause[] {
   return causes.slice(0, 12).filter(x => x && typeof x === "object").map(x => ({
     code: String(x.code ?? "").slice(0, 90),
     message: String(x.message ?? "").slice(0, 300),
+    ...(typeof x.cause_id === "number" ? { causeId: x.cause_id } : {}),
     ...(x.type === "error" || x.type === "warning" ? { type: x.type } : {}),
   }));
-}
-async function previewPublicationShipping(
-  data: Listing, token: string, sellerId: string,
-  prepared: { body: ReturnType<typeof buildPublicationBody>; shippingDomain: string | null },
-) {
-  try {
-    const response = await fetch("https://api.mercadolibre.com/users/" + encodeURIComponent(sellerId) + "/shipping_modes", {
-      method: "POST",
-      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json",
-        "x-multichannel": "true", "X-Format-New": "true" },
-      body: JSON.stringify({
-        site_id: "MLB", seller_id: Number(sellerId), title: data.title,
-        item_price: data.suggestedPrice, item_currency: "BRL", category_id: data.categoryId,
-        catalog: {
-          ...(prepared.shippingDomain ? { domain_id: prepared.shippingDomain } : {}),
-          attributes: prepared.body.attributes,
-        },
-        sale_terms: [], listing_type_id: prepared.body.listing_type_id, buying_mode: "buy_it_now",
-        condition: "new", channels: [{ id: "marketplace" }], new_format: true, verbose: true,
-      }),
-      cache: "no-store", signal: AbortSignal.timeout(10000),
-    });
-    if (!response.ok) return parsePublicationShippingModes(null, data.logisticType, prepared.body.shipping.free_shipping);
-    return parsePublicationShippingModes(await response.json(), data.logisticType, prepared.body.shipping.free_shipping);
-  } catch {
-    return parsePublicationShippingModes(null, data.logisticType, prepared.body.shipping.free_shipping);
-  }
 }
 async function pictureRefs(urls: string[], workspaceId: string, token: string): Promise<Picture[]> {
   const refs: Picture[] = [];
@@ -213,20 +189,23 @@ async function prepare(
       shippingProfile.notice,
     );
   }
-  const effectiveFreeShipping = data.suggestedPrice >= 79 ? true : data.freeShipping;
+  const shippingPreview = await readMarketplaceShippingModes({
+    token, sellerId, title: data.title, price: data.suggestedPrice, categoryId: data.categoryId,
+    domainId: category?.domain_id ?? settingsOfCategory.catalog_domain,
+    listingType: data.listingType, attributes,
+  });
+  const freightPolicy = marketplaceFreightPolicy(shippingPreview, data.logisticType);
+  const effectiveFreeShipping = effectiveMarketplaceFreight(freightPolicy, data.freeShipping);
+  if (effectiveFreeShipping !== data.freeShipping) {
+    throw new Error("O Mercado Livre retornou outra condição de frete para este produto. Atualize a cotação e revise o repasse antes de validar.");
+  }
   const settings = await getWorkspaceSettings(workspaceId);
   if (settings.taxPercent == null) throw new Error("Configure o imposto em Metas e configurações.");
-  const [fee, shipping] = await Promise.all([
-    getListingPriceQuote({
-      accessToken: token, price: data.suggestedPrice, categoryId: data.categoryId,
-      listingType: data.listingType, logisticType: data.logisticType, shippingMode: "me2",
-    }),
-    getShippingQuote({
-      accessToken: token, userId: sellerId, price: data.suggestedPrice,
-      listingType: data.listingType, ...parcel,
-      logisticType: data.logisticType, shippingMode: "me2", freeShipping: effectiveFreeShipping,
-    }),
-  ]);
+  const { fee, shipping } = await quoteMarketplaceListing({
+    accessToken: token, userId: sellerId, price: data.suggestedPrice, categoryId: data.categoryId,
+    listingType: data.listingType, ...parcel, logisticType: data.logisticType,
+    shippingMode: "me2", freeShipping: effectiveFreeShipping,
+  });
   const real = analyzeProfitability({
     productName: data.name, supplierPrice: data.costPerUnit,
     discountPercent: data.discountPercent, kitQuantity: data.kitQuantity,
@@ -238,7 +217,7 @@ async function prepare(
     targetRoiPercent: Number(settings.targetRoiPercent),
   });
   if (real.profit <= 0) throw new Error("O preço cotado não cobre os custos atualizados. Recalcule.");
-  if (Math.abs(real.profit - data.profit) > 0.5) {
+  if (Math.round(real.profit * 100) !== Math.round(data.profit * 100)) {
     throw new Error("Tarifa ou frete mudou desde a simulação. Recalcule e salve o rascunho.");
   }
 
@@ -260,7 +239,7 @@ async function prepare(
     catalogProductId: null,
     catalogExactMatchConfirmed: false,
   });
-  return { body, real, shippingDomain: category?.domain_id ?? settingsOfCategory.catalog_domain ?? null };
+  return { body, real, shippingPreview };
 }
 export async function POST(request: Request) {
   // Behind Coolify's reverse proxy, request.url may be an internal
@@ -326,7 +305,7 @@ export async function POST(request: Request) {
       if (!validation.response.ok) {
         const causes = safeCauses(validation.payload);
         if ([400, 422].includes(validation.response.status) && causes.some(isMe1Conflict)) {
-          const preview = await previewPublicationShipping(data.data, session.accessToken, sellerId, built);
+          const preview = parsePublicationShippingModes(built.shippingPreview, data.data.logisticType, built.body.shipping.free_shipping);
           // No retry for additional blocking/unknown causes, and never choose
           // ME1, change who pays, or override the warehouse selected by the seller.
           if (preview.sameDefault && causes.every(c => isMe1Conflict(c) || c.type === "warning")) {
@@ -342,7 +321,7 @@ export async function POST(request: Request) {
                 ? "A modalidade escolhida não está disponível para este produto nesta conta. O rascunho foi mantido."
                 : "O Mercado Livre indicou essa modalidade na consulta, mas a validação do anúncio ainda a recusou. O rascunho foi mantido.";
             return responseError("O Mercado Livre não autorizou o envio deste anúncio.", 422,
-              [{ code: "RADAR_SHIPPING_NOT_VALIDATED", message: reason }, ...safeCauses(validation.payload)]);
+              [{ code: "RADAR_SHIPPING_NOT_VALIDATED", message: reason + " Resposta da validação oficial: HTTP " + validation.response.status + "." }, ...safeCauses(validation.payload)]);
           }
         } else {
           return responseError("O Mercado Livre pediu ajustes antes de publicar.", 422, causes);
@@ -373,7 +352,7 @@ export async function POST(request: Request) {
     const prepared = await prepare(data.data, session.accessToken, sellerId, user.workspaceId,
       last.pictures, model, last.shippingVariant);
     if (last.shippingVariant === "verified_default" &&
-        !(await previewPublicationShipping(data.data, session.accessToken, sellerId, prepared)).sameDefault) {
+        !parsePublicationShippingModes(prepared.shippingPreview, data.data.logisticType, prepared.body.shipping.free_shipping).sameDefault) {
       return responseError("A modalidade de envio mudou. Confira o anúncio novamente antes de publicar.", 422);
     }
     const updated = await prisma.listingDraft.updateMany({
@@ -435,9 +414,15 @@ export async function POST(request: Request) {
         session.accessToken, "POST", { plain_text: data.data.description });
       descriptionAdded = desc.response.ok;
     } catch { /* Leave item paused; user can fix description in seller center. */ }
-    const shippingVerified = last.shippingVariant === "explicit_me2" ||
-      (product.shipping?.mode === "me2" && product.shipping?.logistic_type === data.data.logisticType &&
-        product.shipping?.free_shipping === prepared.body.shipping.free_shipping);
+    let observedShipping = product.shipping;
+    if (!observedShipping?.mode || !observedShipping.logistic_type || typeof observedShipping.free_shipping !== "boolean") {
+      try {
+        const item = await mlJson("https://api.mercadolibre.com/items/" + product.id, session.accessToken);
+        if (item.response.ok) observedShipping = (item.payload as { shipping?: typeof observedShipping } | null)?.shipping;
+      } catch { /* Keep activation blocked when shipping cannot be verified. */ }
+    }
+    const shippingVerified = observedShipping?.mode === "me2" && observedShipping.logistic_type === data.data.logisticType &&
+      observedShipping.free_shipping === prepared.body.shipping.free_shipping;
     const publicationResult = {
       paused,
       descriptionAdded,

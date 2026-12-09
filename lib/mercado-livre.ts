@@ -478,7 +478,7 @@ export async function getListingPriceQuote(input: {
     category_id: input.categoryId,
     listing_type_id: listingTypeId(input.listingType),
     logistic_type: input.logisticType ?? "drop_off",
-    shipping_modes: input.shippingMode ?? "me2",
+    shipping_mode: input.shippingMode ?? "me2",
   });
   if (input.billableWeightGrams && input.billableWeightGrams > 0)
     query.set("billable_weight", String(Math.round(input.billableWeightGrams)));

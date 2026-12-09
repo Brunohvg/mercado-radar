@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getListingPriceQuote, getMlSession, getShippingQuote } from "@/lib/mercado-livre";
+import { getMlSession } from "@/lib/mercado-livre";
+import { quoteMarketplaceListing } from "@/lib/ml-listing-cost-quote";
 import { getWorkspaceSettings } from "@/lib/workspace-settings";
 import { analyzeProfitability } from "@/lib/profitability";
+import { normalizeSellerPackage, sellerPackageAttributes } from "@/lib/ml-physical-measures";
+import { effectiveMarketplaceFreight, marketplaceFreightPolicy } from "@/lib/ml-publication-shipping";
+import { readMarketplaceShippingModes } from "@/lib/ml-listing-shipping-policy";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +21,7 @@ const schema = z.object({
   listingType: z.enum(["CLASSIC", "PREMIUM"]),
   logisticType: z.enum(["drop_off", "cross_docking", "xd_drop_off", "fulfillment", "self_service"]),
   freeShipping: z.boolean(),
+  attributes: z.record(z.string().max(100), z.string().max(500)).default({}),
   weightGrams: z.number().int().positive().max(100000),
   heightCm: z.number().positive().max(300),
   widthCm: z.number().positive().max(300),
@@ -34,20 +39,18 @@ export async function POST(request: Request) {
     const settings = await getWorkspaceSettings(session.account.workspaceId);
     if (settings.taxPercent == null)
       return NextResponse.json({ error: "Informe seu imposto em Configurações para o Radar calcular o lucro.", needsTax: true }, { status: 422 });
-    // Acima de R$ 79 o frete grátis é obrigatório no Mercado Livre: a publicação faz o mesmo.
-    const freeShipping = input.price >= 79 ? true : input.freeShipping;
-    const [fee, shipping] = await Promise.all([
-      getListingPriceQuote({
-        accessToken: session.accessToken, price: input.price, categoryId: input.categoryId,
-        listingType: input.listingType, logisticType: input.logisticType, shippingMode: "me2",
-      }),
-      getShippingQuote({
-        accessToken: session.accessToken, userId: session.account.mercadoLivreUserId, price: input.price,
-        listingType: input.listingType, weightGrams: input.weightGrams, heightCm: input.heightCm,
-        widthCm: input.widthCm, lengthCm: input.lengthCm, logisticType: input.logisticType,
-        shippingMode: "me2", freeShipping,
-      }),
-    ]);
+    const parcel = normalizeSellerPackage(input);
+    const sellerId = session.account.mercadoLivreUserId;
+    const token = session.accessToken;
+    const shippingPreview = await readMarketplaceShippingModes({
+      token, sellerId, title: input.title, price: input.price, categoryId: input.categoryId, listingType: input.listingType,
+      attributes: { ...input.attributes, ...sellerPackageAttributes(parcel) },
+    });
+    const freightPolicy = marketplaceFreightPolicy(shippingPreview, input.logisticType);
+    const freeShipping = effectiveMarketplaceFreight(freightPolicy, input.freeShipping);
+    const { fee, shipping, quotedAt } = await quoteMarketplaceListing({
+      ...input, ...parcel, accessToken: token, userId: sellerId, shippingMode: "me2", freeShipping,
+    });
     const analysis = analyzeProfitability({
       productName: input.title, supplierPrice: input.cost, discountPercent: input.discountPercent,
       kitQuantity: input.kitQuantity, salePrice: input.price, listingType: input.listingType,
@@ -59,7 +62,11 @@ export async function POST(request: Request) {
       {
         price: input.price,
         freeShipping,
+        freightPolicy,
         saleFee: fee.saleFeeAmount,
+        fixedFee: fee.fixedFee,
+        marketplaceNet: Math.round((input.price - fee.saleFeeAmount - shipping.shippingCost) * 100) / 100,
+        quotedAt,
         commissionPercent: Math.round(fee.commissionPercent * 100) / 100,
         shippingCost: shipping.shippingCost,
         taxAmount: analysis.taxAmount,

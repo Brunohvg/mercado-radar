@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ListingBase } from "@/lib/listing-base";
 import type { IdentifierRequirement } from "@/lib/listing-identifier";
 import { canOfferListingActivation } from "@/lib/listing-activation";
+import { parseListingNumber as num } from "@/lib/listing-number";
 
 type Own = { mlItemId: string; title: string; thumbnail: string | null; currentPrice: number | null; status: string };
 type Attr = { id: string; name: string; required: boolean; values: Array<{ id: string; name: string }> };
@@ -25,10 +26,6 @@ type Cause = { code: string; message: string };
 type PublicationResult = { mlItemId: string; permalink: string | null; message: string; paused: boolean; descriptionAdded: boolean };
 
 const money = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const num = (v: string) => {
-  const n = Number(v.replace(/\./g, "").replace(",", "."));
-  return Number.isFinite(n) ? n : NaN;
-};
 const asText = (v: number | null | undefined) => (v == null ? "" : String(v).replace(".", ","));
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
@@ -213,7 +210,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
     }
   }
 
-  const pkg = { weightGrams: Math.round(num(dims.weightGrams)), heightCm: num(dims.heightCm), widthCm: num(dims.widthCm), lengthCm: num(dims.lengthCm) };
+  const pkg = { weightGrams: Math.ceil(num(dims.weightGrams)), heightCm: Math.ceil(num(dims.heightCm)), widthCm: Math.ceil(num(dims.widthCm)), lengthCm: Math.ceil(num(dims.lengthCm)) };
   const pkgOk = Object.values(pkg).every((v) => Number.isFinite(v) && v > 0);
   const costN = num(cost);
   const kitN = Math.round(num(kit));
@@ -593,11 +590,12 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
           <fieldset className="wiz-pkg">
             <legend>Embalagem pronta para envio</legend>
             <div className="wiz-grid wiz-grid--4">
-              <label><span>Peso (g)</span><input inputMode="numeric" value={dims.weightGrams} onChange={(e) => { setDims((d) => ({ ...d, weightGrams: e.target.value })); setQuote(null); }} /></label>
-              <label><span>Altura (cm)</span><input inputMode="decimal" value={dims.heightCm} onChange={(e) => { setDims((d) => ({ ...d, heightCm: e.target.value })); setQuote(null); }} /></label>
-              <label><span>Largura (cm)</span><input inputMode="decimal" value={dims.widthCm} onChange={(e) => { setDims((d) => ({ ...d, widthCm: e.target.value })); setQuote(null); }} /></label>
-              <label><span>Comprimento (cm)</span><input inputMode="decimal" value={dims.lengthCm} onChange={(e) => { setDims((d) => ({ ...d, lengthCm: e.target.value })); setQuote(null); }} /></label>
+              <label><span>Peso (g)</span><input inputMode="numeric" value={dims.weightGrams} onChange={(e) => { setDims((d) => ({ ...d, weightGrams: e.target.value })); setQuote(null); setMeasured(false); }} /></label>
+              <label><span>Altura (cm)</span><input inputMode="decimal" value={dims.heightCm} onChange={(e) => { setDims((d) => ({ ...d, heightCm: e.target.value })); setQuote(null); setMeasured(false); }} /></label>
+              <label><span>Largura (cm)</span><input inputMode="decimal" value={dims.widthCm} onChange={(e) => { setDims((d) => ({ ...d, widthCm: e.target.value })); setQuote(null); setMeasured(false); }} /></label>
+              <label><span>Comprimento (cm)</span><input inputMode="decimal" value={dims.lengthCm} onChange={(e) => { setDims((d) => ({ ...d, lengthCm: e.target.value })); setQuote(null); setMeasured(false); }} /></label>
             </div>
+            <p className="wiz-hint">Use as medidas do pacote fechado. O Mercado Livre recebe centímetros e gramas inteiros; o Radar arredonda para cima.</p>
             <label className="wiz-check">
               <input type="checkbox" checked={measured} onChange={(e) => setMeasured(e.target.checked)} />
               <span>Conferi peso e medidas na embalagem real {base ? "(vieram do anúncio base)" : ""}</span>

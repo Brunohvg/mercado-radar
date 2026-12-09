@@ -114,7 +114,7 @@ try {
   assert.equal(await confirm.isEnabled(), false);
   for (const checkbox of await page.getByRole("checkbox").all()) await checkbox.check();
   await confirm.click();
-  await page.getByText("Você confirmou a correspondência da ficha " + child + ".").waitFor();
+  await page.getByText("Você conferiu nesta tela a ficha " + child + ".").waitFor();
   assert.equal(await page.getByRole("button", { name: /^Publicar/ }).count(), 0);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   if (artifacts) await page.screenshot({ path: resolve(artifacts, "catalog-review-mobile.png"), fullPage: true });

@@ -1,20 +1,18 @@
 #!/usr/bin/env node
-// Gera a pasta dist/extension-prod pronta para zipar e enviar à Chrome Web Store:
-// copia /extension e troca manifest.json pelo manifest.prod.json (sem localhost).
-import { cpSync, rmSync, mkdirSync, renameSync, existsSync } from "node:fs";
-
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { marketModelAsset } from "./build-market-model.mjs";
-import { writeFileSync } from "node:fs";
-writeFileSync("extension/market-model.js", marketModelAsset());
+import { loadExtensionPackage, zipExtensionFiles } from "../lib/extension-package.mjs";
 
-const out = "dist/extension-prod";
-rmSync(out, { recursive: true, force: true });
-mkdirSync("dist", { recursive: true });
-cpSync("extension", out, { recursive: true });
-
-if (!existsSync(out + "/manifest.prod.json")) throw new Error("manifest.prod.json não encontrado");
-rmSync(out + "/manifest.json");
-renameSync(out + "/manifest.prod.json", out + "/manifest.json");
-rmSync(out + "/README.md", { force: true });
-
-console.log("OK → " + out + "\nZip: cd dist && zip -r mercado-radar-extension.zip extension-prod");
+const { files, version } = await loadExtensionPackage({ marketModel: marketModelAsset() });
+const folder = "dist/extension-prod";
+await rm(folder, { recursive: true, force: true });
+await mkdir(folder, { recursive: true });
+for (const { name, data } of files) {
+  const target = join(folder, name);
+  await mkdir(dirname(target), { recursive: true });
+  await writeFile(target, data);
+}
+const zip = "dist/mercado-radar-extension.zip";
+await writeFile(zip, zipExtensionFiles(files));
+console.log(`Vidalys Radar ${version}: ${zip} (manifest.json na raiz)`);

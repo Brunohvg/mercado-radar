@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
+import { loadExtensionPackage } from "../lib/extension-package.mjs";
 import { loadTs } from "./load-ts.mjs";
 const estimates = await loadTs("../lib/market-estimates.ts");
 const comparison = await loadTs("../lib/market-comparison.ts");
@@ -92,10 +93,7 @@ test("modo público não exige login e não envia operações privadas ao servid
 });
 
 test("instalador inclui os scripts executados pelo manifest e pelo painel", async () => {
-  const installer = await readFile(
-    new URL("../app/api/extension/dev-installer/route.ts", import.meta.url),
-    "utf8",
-  );
+  const paths = new Set((await loadExtensionPackage()).files.map((file) => file.name));
   const manifest = JSON.parse(
     await readFile(
       new URL("../extension/manifest.json", import.meta.url),
@@ -112,7 +110,7 @@ test("instalador inclui os scripts executados pelo manifest e pelo painel", asyn
   ];
   for (const file of scripts)
     assert.ok(
-      installer.includes(JSON.stringify(file)),
+      paths.has(file),
       `${file} ausente do instalador`,
     );
 });
@@ -126,7 +124,7 @@ test("beta e versão de extensão são iguais no Chrome, painel e instalador", a
   assert.equal(production.version, development.version);
   assert.ok(panel.includes("Inteligência para revender · " + development.version));
   assert.ok(injected.includes("Vidalys Radar · " + development.version));
-  assert.ok(installPage.includes("Beta " + development.version));
+  assert.match(installPage, /Beta \{manifest.version\}/);
 });
 test("instalador da homologação serve os próprios arquivos e Docker inclui extensão", async () => {
   const docker = await readFile(new URL("../Dockerfile", import.meta.url), "utf8");
@@ -139,8 +137,7 @@ test("instalador da homologação serve os próprios arquivos e Docker inclui ex
   assert.doesNotMatch(cmd, /set \\"URL=https:\/\/radar\.optarys\.com\.br/);
   const installer = await readFile(new URL("../app/api/extension/dev-installer/route.ts", import.meta.url), "utf8");
   assert.match(installer, /ExtensionBeta/);
-  assert.match(installer, /replaceAll\("https:\/\/radar\.optarys\.com\.br", origin\)/);
-  assert.match(installer, /host_permissions/);
+  assert.match(installer, /loadExtensionPackage\(\{ origin \}\)/);
 });
 const measured = (rate, method = "HISTORICO", isOwn = false) => ({
   isOwn,
@@ -589,7 +586,7 @@ async function backgroundHarness() {
         sync: {
           get: async () => sync,
           set: async (value) => Object.assign(sync, value),
-          remove: async () => {},
+          remove: async (keys) => { for (const key of keys) delete sync[key]; },
         },
         local: {
           get: async () => local,
@@ -743,7 +740,7 @@ test("manifestos e instaladores autorizam somente o site Radar para vinculação
   assert.deepEqual(prod.externally_connectable, { matches: ["https://radar.optarys.com.br/*"] });
   for (const installer of ["linux-installer", "dev-installer"]) {
     const src = await readFile(new URL("../app/api/extension/" + installer + "/route.ts", import.meta.url), "utf8");
-    assert.ok(src.includes("manifest.externally_connectable"));
+    assert.ok(src.includes("loadExtensionPackage({ origin })"));
   }
 });
 
@@ -789,4 +786,44 @@ test("instalador usa domínio público do proxy, rejeita bind interno e preserva
     if (before === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
     else process.env.NEXT_PUBLIC_APP_URL = before;
   }
+});
+
+test("logout clears workspace data offline without silently reconnecting", async () => {
+  const h = await backgroundHarness();
+  Object.assign(h.local, {
+    radarAuthOrigin: "https://radar.optarys.com.br",
+    radarAccessToken: "expired", radarAccessTokenExpiresAt: 1, radarRefreshToken: "refresh",
+  });
+  Object.assign(h.session, { radarPendingLink: {}, radarPanelIntent: {}, radarComparisonTarget: {} });
+  Object.assign(h.sync, {
+    radarTargetMarginPercent: 20, radarTargetRoiPercent: 30, radarInlineEnabled: true,
+    radarPreferencesWorkspace: "previous",
+  });
+  h.scope.fetch = async () => { throw new Error("offline"); };
+  const result = await h.call({ type: "RADAR_AUTH_LOGOUT" });
+  assert.equal(result.authenticated, false);
+  assert.equal(result.revokedRemotely, false);
+  assert.deepEqual(h.local, {});
+  assert.deepEqual(h.session, {});
+  assert.deepEqual(h.sync, { radarInlineEnabled: true });
+  assert.equal((await h.call({ type: "RADAR_AUTH_STATUS" })).authenticated, false);
+});
+
+test("a refresh started before logout cannot restore cleared credentials", async () => {
+  const h = await backgroundHarness();
+  Object.assign(h.local, {
+    radarAuthOrigin: "https://radar.optarys.com.br",
+    radarAccessToken: "expired", radarAccessTokenExpiresAt: 1, radarRefreshToken: "refresh",
+  });
+  let finishFetch, started;
+  const ready = new Promise((resolve) => { started = resolve; });
+  h.scope.fetch = () => new Promise((resolve) => { finishFetch = resolve; started(); });
+  const pendingStatus = h.call({ type: "RADAR_AUTH_STATUS" });
+  await ready;
+  const logout = await h.call({ type: "RADAR_AUTH_LOGOUT" });
+  assert.equal(logout.authenticated, false);
+  finishFetch(new Response(JSON.stringify({ access_token: "rotated", expires_in: 600, refresh_token: "rotated-refresh" })));
+  assert.equal((await pendingStatus).authenticated, false);
+  assert.equal(h.local.radarAccessToken, undefined);
+  assert.equal(h.local.radarRefreshToken, undefined);
 });

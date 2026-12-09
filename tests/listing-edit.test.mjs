@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { loadTs } from "./load-ts.mjs";
 
-const { planListingEdit } = await loadTs("../lib/listing-edit.ts");
+const { planListingEdit, readBulkListingVariationIds } = await loadTs("../lib/listing-edit.ts");
 const { summarizePrices } = await loadTs("../lib/market-stats.ts");
 const live = { price: 100, availableQuantity: 20, status: "active", variationIds: [] };
 
@@ -37,4 +37,22 @@ test("resumo de preços diz quantas ofertas estão mais baratas", () => {
   assert.equal(s.cheaperThanYou, 3);
   assert.equal(s.gapToMedian, 16.7);
   assert.equal(summarizePrices([], 10).median, null);
+});
+
+test("multiget usa exclusivamente body.variations e mantém guardas de estoque e preço", () => {
+  for (const envelopeStatus of [{ status_code: 200 }, { code: 200 }]) {
+    const variationIds = readBulkListingVariationIds({
+      ...envelopeStatus, id: "MLB12345", body: { id: "MLB12345", variations: [{ id: 123 }, { id: "456" }] },
+    });
+    assert.deepEqual(variationIds, [123, "456"]);
+    const updated = { ...live, variationIds };
+    assert.equal(planListingEdit({ live: updated, change: { availableQuantity: 9 }, floor: null, allowBelowFloor: false }).status, 422);
+    assert.deepEqual(planListingEdit({ live: updated, change: { price: 90 }, floor: null, allowBelowFloor: false }).body,
+      { variations: [{ id: 123, price: 90 }, { id: "456", price: 90 }] });
+  }
+  assert.deepEqual(readBulkListingVariationIds({ body: { variations: [] }, variations: [{ id: 4 }] }), []);
+  assert.equal(readBulkListingVariationIds({ variations: [{ id: 4 }] }), null);
+  assert.equal(readBulkListingVariationIds({ body: {} }), null);
+  assert.equal(readBulkListingVariationIds({ body: { variations: [{ id: 1 }, {}] } }), null);
+  assert.equal(readBulkListingVariationIds({ body: { variations: [{ id: 1 }, { id: "1" }] } }), null);
 });

@@ -1,27 +1,8 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { NextResponse } from "next/server";
 import { getInstallerOrigin } from "@/lib/public-url";
+import { loadExtensionPackage, PRODUCTION_RADAR_ORIGIN } from "@/lib/extension-package.mjs";
 
 export const dynamic = "force-dynamic";
-
-const EXTENSION_FILES = [
-  "manifest.json",
-  "background.js",
-  "selectors.js",
-  "content.js",
-  "ui/tokens.css",
-  "ui/sidepanel.css",
-  "sidepanel.html",
-  "sidepanel.js",
-  "panel-model.js",
-  "market-model.js",
-  "product-analysis.js",
-  "icons/icon16.png",
-  "icons/icon32.png",
-  "icons/icon48.png",
-  "icons/icon128.png",
-] as const;
 
 function psString(value: string) {
   return "'" + value.replaceAll("'", "''") + "'";
@@ -34,41 +15,13 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Configure NEXT_PUBLIC_APP_URL com o endereço público HTTPS do Radar." }, { status: 400 });
     }
 
-    const isProduction = origin === "https://radar.optarys.com.br";
+    const isProduction = origin === PRODUCTION_RADAR_ORIGIN;
     const destination = isProduction ? "ExtensionDev" : "ExtensionBeta";
     const installDirLine = '$installDir = Join-Path $env:LOCALAPPDATA "MercadoRadar\\' + destination + '"';
-    const root = path.join(process.cwd(), "extension");
-
-    // Bind beta files only to the Coolify deployment they came from.
-    // No production seller token or session is carried into homologation.
-    const files = await Promise.all(
-      EXTENSION_FILES.map(async (name) => {
-        const original = await readFile(path.join(root, name));
-        let data = original;
-        if (!isProduction && name === "manifest.json") {
-          const manifest = JSON.parse(original.toString("utf8")) as {
-            host_permissions: string[];
-            externally_connectable?: { matches: string[] };
-          };
-          manifest.host_permissions = manifest.host_permissions.map((host) =>
-            host === "https://radar.optarys.com.br/*" ? origin + "/*" : host,
-          );
-          manifest.externally_connectable = { matches: [origin + "/*"] };
-          data = Buffer.from(JSON.stringify(manifest, null, 2) + "\n");
-        } else if (
-          !isProduction &&
-          ["background.js", "sidepanel.js", "content.js", "sidepanel.html"].includes(name)
-        ) {
-          data = Buffer.from(
-            original.toString("utf8").replaceAll("https://radar.optarys.com.br", origin),
-          );
-        }
-        return { name, data: data.toString("base64") };
-      }),
-    );
+    const { files } = await loadExtensionPackage({ origin });
 
     const entries = files
-      .map(({ name, data }) => "  " + psString(name) + " = " + psString(data))
+      .map(({ name, data }) => "  " + psString(name) + " = " + psString(data.toString("base64")))
       .join("\r\n");
 
     const script = [

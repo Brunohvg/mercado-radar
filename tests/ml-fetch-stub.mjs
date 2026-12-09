@@ -173,6 +173,7 @@ globalThis.fetch = async (input, init) => {
                   listing_type_id: "gold_special",
                   sold_quantity: 205,
                   available_quantity: 20,
+                  variations: [], // The marketplace explicitly confirms this simple listing has no variants.
                   shipping: {
                     free_shipping: id !== item,
                     logistic_type: "drop_off",

@@ -9,6 +9,26 @@ export type ListingSnapshot = {
   variationIds: Array<string | number>;
 };
 
+/** Both Mercado Livre multiget formats wrap the item in `body`.
+ * null means the upstream response did not affirm the complete set.
+ */
+export function readBulkListingVariationIds(raw: unknown): Array<string | number> | null {
+  if (!raw || typeof raw !== "object" || !("body" in raw) || !raw.body || typeof raw.body !== "object" ||
+      !("variations" in raw.body) || !Array.isArray(raw.body.variations)) return null;
+  const ids: Array<string | number> = [];
+  const seen = new Set<string>();
+  for (const variation of raw.body.variations) {
+    const id = variation && typeof variation === "object" ? (variation as { id?: unknown }).id : null;
+    if (!(typeof id === "number" && Number.isSafeInteger(id) && id > 0) &&
+        !(typeof id === "string" && /^[1-9]\d*$/.test(id))) return null;
+    const value = id as string | number;
+    if (seen.has(String(value))) return null;
+    seen.add(String(value));
+    ids.push(value);
+  }
+  return ids;
+}
+
 export type ListingChange = { price?: number; availableQuantity?: number; status?: "active" | "paused" };
 
 export function planListingEdit(input: {

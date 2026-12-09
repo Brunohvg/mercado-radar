@@ -64,14 +64,17 @@ jobs:
       - name: Chromium for extension regression
         run: npx playwright install --with-deps chromium
 
+      - name: Build and check the production ZIP in Chromium
+        run: |
+          node scripts/build-extension.mjs
+          unzip -t dist/mercado-radar-extension.zip
+          node tests/extension-installed-browser.mjs
+
       - name: Extension layout and interaction regression
         run: npm run test:extension
 
       - name: Market dashboard layout and interaction regression
         run: npm run test:market
-
-      - name: Production extension package
-        run: node scripts/build-extension.mjs
 
       - name: Build
         run: npm run build
@@ -95,8 +98,8 @@ jobs:
       - name: Upload tested Chrome extension
         uses: actions/upload-artifact@v4
         with:
-          name: mercado-radar-extension-0.14.0
-          path: dist/extension-prod/
+          name: mercado-radar-chrome-package
+          path: dist/mercado-radar-extension.zip
           if-no-files-found: error
           retention-days: 14
 

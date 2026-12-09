@@ -269,8 +269,10 @@ export async function runBrowserChecks({ base, cookie }) {
     await discovery.click();
     await page.waitForURL("**/oportunidades");
     await page.getByRole("heading", {name:"O que vale testar na sua loja?"}).waitFor();
-    await page.getByRole("link", {name:"Comparar preços",exact:true}).waitFor();
+    await page.getByRole("link", {name:"Comparar preços já observados",exact:true}).waitFor();
     const idea = page.locator(".store-idea").filter({hasText:"Teste um kit de ilhós com matriz"});
+    const buyComponent = idea.getByRole("link", {name:"Buscar a matriz separadamente"});
+    assert.match(await buyComponent.getAttribute("href"), /^\/onde-comprar\?q=matriz/);
     await idea.getByText("Calcular teto de compra", {exact:true}).click();
     await idea.getByLabel("Preço de venda do kit (R$)").fill("59,90");
     await idea.getByLabel("Tarifa total do Mercado Livre (R$)").fill("12,50");
@@ -290,6 +292,10 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.getByText("Orçamento e preço de venda (opcionais)").click();
     await page.getByLabel("Quanto pode investir?").fill("500");
     await page.getByRole("button", { name: "Buscar fornecedores", exact: true }).click();
+    await page.getByRole("heading", {name:/Resultados para .*Ilhós Baxmann/}).waitFor();
+    await page.getByText(/Nenhum estudo é criado só por pesquisar/).waitFor();
+    await page.getByText(/Busca automática desligada/).waitFor();
+    await page.getByRole("button", {name:"Salvar estudo e registrar cotações"}).click();
     await page.waitForURL(/\/onde-comprar\/[^/]+/);
     await page.getByRole("heading", { name: "Fornecedores para este produto" }).waitFor();
     const summary = page.getByRole("region", { name: "Resumo do estudo" });

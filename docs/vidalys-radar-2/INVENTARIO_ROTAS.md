@@ -126,6 +126,7 @@ Handlers públicos no proxy podem ter autenticação própria (Bearer, cron, cal
 | `/api/sourcing/opportunities/[id]` | GET, PATCH, DELETE | `app/api/sourcing/opportunities/[id]/route.ts` |
 | `/api/sourcing/opportunities/[id]/search` | POST | `app/api/sourcing/opportunities/[id]/search/route.ts` |
 | `/api/sourcing/opportunities` | GET, POST | `app/api/sourcing/opportunities/route.ts` |
+| `/api/sourcing/preview` | POST | Pesquisa de fornecedores sem salvar estudo |
 | `/api/sourcing/quotes/[id]` | DELETE, PATCH | `app/api/sourcing/quotes/[id]/route.ts` |
 | `/api/sourcing/quotes` | POST | `app/api/sourcing/quotes/route.ts` |
 | `/api/sourcing/suppliers/[id]/cnpj` | POST | `app/api/sourcing/suppliers/[id]/cnpj/route.ts` |

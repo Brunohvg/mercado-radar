@@ -27,7 +27,7 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
         <header className="page-header clean-page-header">
           <div><p className="vr-eyebrow">Oportunidades</p><h1>O que vale testar na sua loja?</h1>
             <p>Ideias que partem dos seus pedidos pagos, não dos anúncios que você visitou.</p></div>
-          <Link href="/mercado/comparar" className="clean-secondary">Comparar preços</Link>
+          <Link href="/mercado/comparar" className="store-idea-support">Comparar preços já observados</Link>
         </header>
         {loaded.failed ? <section className="clean-panel"><h2>Não consegui ler suas vendas agora</h2><p>Atualize a página para tentar novamente.</p></section>
           : !data ? <section className="clean-panel"><h2>Conecte sua loja</h2><p>Com seus pedidos pagos, o Radar consegue mostrar de onde veio cada ideia.</p><Link href="/integracoes">Conectar Mercado Livre</Link></section>
@@ -46,8 +46,10 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
                   <p><strong>Por que apareceu:</strong> {idea.sourceTitle} vendeu {idea.soldUnits} {idea.soldUnits === 1 ? "unidade" : "unidades"} em {idea.orderCount} pedidos pagos.</p>
                   <p><strong>Primeiro passo:</strong> {idea.next}</p>
                   <p className="store-idea-note">As vendas são do anúncio atual. Ainda não confirmam demanda para o kit.</p>
+                  <div className="vr-actions"><Link className="clean-primary" href={"/onde-comprar?q=" + encodeURIComponent(idea.search)}>
+                    {idea.kind === "EYELET" ? "Buscar a matriz separadamente" : idea.kind === "FLORAL" ? "Buscar a fita floral separadamente" : "Pesquisar fornecedores"}
+                  </Link></div>
                   <OpportunityPurchaseCeiling settings={data.settings} baseCost={idea.baseCost} hasComplement={idea.kind !== "REPEAT"} />
-                  <div className="vr-actions"><Link className="clean-secondary" href={"/onde-comprar?q=" + encodeURIComponent(idea.search)}>Pesquisar fornecedores</Link></div>
                 </li>)}
               </ol>}
           </>}

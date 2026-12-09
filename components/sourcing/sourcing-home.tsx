@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, brl, dateBr, parseNumber, pct } from "./format";
+import { api, brl, dateBr, parseNumber, pct, KIND_LABEL } from "./format";
+import type { SearchOutcome } from "@/lib/sourcing/search";
+
+type SupplierPreview = { query: string; title: string; search: SearchOutcome; previewId: string | null };
 
 type OpportunityRow = {
   id: string;
@@ -32,6 +35,8 @@ export function SourcingHome({ reference, focusCapital = false }: { reference: {
   const [rows, setRows] = useState<OpportunityRow[] | null>(null);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [preview, setPreview] = useState<SupplierPreview | null>(null);
   const [showAllStudies, setShowAllStudies] = useState(false);
   const [capitalOpen, setCapitalOpen] = useState(focusCapital);
   const queryRef = useRef<HTMLInputElement>(null);
@@ -60,6 +65,9 @@ export function SourcingHome({ reference, focusCapital = false }: { reference: {
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (creating || searching) return;
+    const action = ((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value;
+    const save = action === "save";
     const form = new FormData(event.currentTarget);
     const query = String(form.get("query") ?? "").trim();
     const isUrl = /^https?:\/\//i.test(query);
@@ -81,6 +89,25 @@ export function SourcingHome({ reference, focusCapital = false }: { reference: {
     }
     if (!reference && !code && query.length > 200) { setError("Use até 200 caracteres no nome do produto."); return; }
     if (query.length < 2) { setError("Informe o nome do produto ou o link do anúncio."); return; }
+    const mxId = reference?.id ?? code ?? null;
+    const title = reference?.title.slice(0,200) ?? (code ? `Anúncio ${code}` : query);
+    if (!save) {
+      setSearching(true);
+      setPreview(null);
+      setError("");
+      try {
+        const outcome = await api<Omit<SupplierPreview, "query">>("/api/sourcing/preview", {
+          method: "POST", body: JSON.stringify({ title, mlItemId: mxId, manual:action === "manual" }),
+        });
+        setPreview({ ...outcome, query });
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : "Falha ao procurar fornecedores.");
+      } finally {
+        setSearching(false);
+      }
+      return;
+    }
+    if (!preview || preview.query !== query) return;
     const rawBudget = String(form.get("budget") ?? "").trim();
     const budget = parseNumber(rawBudget);
     if (rawBudget && (budget == null || budget <= 0)) { setError("Informe um orçamento maior que zero."); return; }
@@ -93,15 +120,16 @@ export function SourcingHome({ reference, focusCapital = false }: { reference: {
       const body = await api<{ opportunity: { id: string } }>("/api/sourcing/opportunities", {
         method: "POST",
         body: JSON.stringify({
-          title: reference?.title.slice(0, 200) ?? (code ? `Anúncio ${code}` : query),
-          mlItemId: reference?.id ?? code ?? null,
+          title: preview.title,
+          mlItemId: mxId,
+          previewId: preview.previewId,
           permalink: reference?.permalink ?? link?.href ?? null,
           budget,
           referencePrice: price,
           referenceSource: price != null ? "MANUAL" : null,
         }),
       });
-      router.push(`/onde-comprar/${body.opportunity.id}?buscar=1`);
+      router.push(`/onde-comprar/${body.opportunity.id}`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Falha ao criar.");
       setCreating(false);
@@ -120,9 +148,10 @@ export function SourcingHome({ reference, focusCapital = false }: { reference: {
         <h2>Encontre fornecedores para um produto</h2>
         {reference && <p>{reference.id} · Leitura em {dateBr(reference.observed)} · Preço observado {brl(reference.price)}</p>}
         <div className="vr-start-row">
-          <input ref={queryRef} readOnly={Boolean(reference)} defaultValue={reference?.title} name="query" required maxLength={500} aria-label="Link do anúncio ou nome do produto" placeholder="Cole o link do anúncio no Mercado Livre ou escreva o nome" />
-          <button className="vr-btn" disabled={creating}>{creating ? "Preparando a busca…" : "Buscar fornecedores"}</button>
+          <input ref={queryRef} readOnly={Boolean(reference) || searching || creating} onChange={() => { setPreview(null); setError(""); }} defaultValue={reference?.title} name="query" required maxLength={500} aria-label="Link do anúncio ou nome do produto" placeholder="Cole o link do anúncio no Mercado Livre ou escreva o nome" />
+          <button className="vr-btn" type="submit" value="search" disabled={creating || searching}>{searching ? "Buscando…" : "Buscar fornecedores"}</button>
         </div>
+        <button className="vr-btn vr-btn--ghost vr-btn--small" type="submit" value="manual" disabled={creating || searching}>Ver links de busca</button>
         <details className="vr-home-options" open={reference ? true : undefined}>
           <summary>Orçamento e preço de venda (opcionais)</summary>
           <div className="vr-home-option-fields">
@@ -135,6 +164,24 @@ export function SourcingHome({ reference, focusCapital = false }: { reference: {
           </label>
           </div>
         </details>
+        {preview && <section className="vr-supplier-preview" aria-labelledby="vr-preview-heading">
+          <h3 id="vr-preview-heading">Resultados para {preview.title}</h3>
+          {preview.search.candidates.length > 0 ? <>
+            <p>São candidatos, não fornecedores confirmados. Confira produto, mínimo e frete antes de cotar.</p>
+            <ul className="vr-supplier-preview-list">{preview.search.candidates.slice(0,8).map(row => <li key={row.url}>
+              <a href={row.url} target="_blank" rel="noreferrer">{row.name} ↗</a>
+              <small>{KIND_LABEL[row.kind] ?? "Candidato"} · {row.domain}</small>
+            </li>)}</ul>
+          </> : <p>{preview.search.message ?? "Nenhum fornecedor foi confirmado nesta busca."}</p>}
+          {preview.search.manualLinks.length > 0 && <div className="vr-supplier-preview-actions" aria-label="Pesquisar fora do Radar">
+            {preview.search.manualLinks.slice(0,4).map(link => <a key={link.url} href={link.url} target="_blank" rel="noreferrer">{link.label} ↗</a>)}
+          </div>}
+          {preview.search.message && preview.search.candidates.length > 0 && <p>{preview.search.message}</p>}
+          <button type="submit" value="save" className="vr-btn vr-btn--ghost" disabled={creating || searching}>
+            {creating ? "Salvando…" : "Salvar estudo e registrar cotações"}
+          </button>
+          <small>Nenhum estudo é criado só por pesquisar.</small>
+        </section>}
       </form>
 
       {error && <p className="vr-alert" role="alert">{error}</p>}

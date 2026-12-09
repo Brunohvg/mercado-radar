@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { pilotSession } from "@/lib/pilot/actions";
 import { loadPilotData, PILOT_DAYS } from "@/lib/pilot/load";
-import { buildPurchaseOrders } from "@/lib/purchase-order";
+import { buildPurchaseOrders, purchaseCatalogEvidence } from "@/lib/purchase-order";
 import { buildProductDecision } from "@/lib/decision-engine";
 import { ECONOMICS_VERSION } from "@/lib/sales-economics";
 import { getSalesReport } from "@/lib/sales-report";
@@ -16,6 +16,17 @@ export async function GET() {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Sessão inválida." }, { status: 401 });
   }
   try {
+    const latestCatalogAttempt = () => prisma.syncRun.findFirst({
+      where: {
+        workspaceId: s.workspaceId,
+        kind: "ML_PRODUCTS",
+        metadata: { path: ["sellerUserId"], equals: s.sellerId },
+      },
+      orderBy: { startedAt: "desc" },
+      select: { id: true, status: true, startedAt: true, finishedAt: true, itemsRead: true, itemsSaved: true, metadata: true },
+    });
+    // A lista do cache não pode ficar entre o início e o fim de uma nova sincronização.
+    const catalogBefore = await latestCatalogAttempt();
     const [data, suppliers, report] = await Promise.all([
       loadPilotData({ workspaceId: s.workspaceId, sellerId: s.sellerId }),
       prisma.sourcingSupplier.findMany({
@@ -24,6 +35,9 @@ export async function GET() {
       }),
       getSalesReport(s.sellerId, PILOT_DAYS),
     ]);
+    const historyComplete = data.historyComplete;
+    const catalog = purchaseCatalogEvidence(catalogBefore, await latestCatalogAttempt(), s.sellerId);
+    const inputsConfirmed = catalog.state === "FRESH" && historyComplete;
     const unitsSold: Record<string, number> = {};
     for (const sale of data.sales) unitsSold[sale.mlItemId] = (unitsSold[sale.mlItemId] ?? 0) + sale.quantity;
     const decisions = new Map(data.products.map((product) => {
@@ -60,7 +74,7 @@ export async function GET() {
         knownRevenue: known.reduce((sum, item) => sum + Number(item.unitPrice) * item.quantity, 0),
         knownUnits,
         profit: known.reduce((sum, item) => sum + Number(item.profit), 0),
-        historyComplete: data.historyComplete,
+        historyComplete,
         windowDays,
         targetMargin: data.settings.targetMarginPercent,
         leadTimeDays: data.settings.leadTimeDays,
@@ -76,9 +90,10 @@ export async function GET() {
           mlItemId: p.mlItemId, title: p.title, stock: p.stock, cost: p.cost,
           supplier: p.supplier ?? null, status: p.status,
           eligibility: decision ? {
-            action: decision.action,
-            eligible: decision.action === "RESTOCK",
-            reason: decision.reason,
+            action: inputsConfirmed ? decision.action : "DATA_UNCONFIRMED",
+            eligible: inputsConfirmed && decision.action === "RESTOCK",
+            reason: catalog.state !== "FRESH" ? "Estoque e preço ainda não confirmados."
+              : !historyComplete ? "Histórico de vendas ainda não confirmado." : decision.reason,
             marginPercent: decision.marginPercent,
             profitCoveragePercent: decision.profitCoveragePercent,
           } : undefined,
@@ -90,7 +105,7 @@ export async function GET() {
       suppliers: suppliers.map((x) => ({ ...x, minOrderValue: x.minOrderValue == null ? null : Number(x.minOrderValue) })),
     });
     return NextResponse.json(
-      { orders, historyComplete: data.historyComplete, days: PILOT_DAYS, settings: { leadTimeDays: data.settings.leadTimeDays, safetyDays: data.settings.safetyDays, coverageDays: data.settings.coverageDays } },
+      { orders, catalog, historyComplete, days: PILOT_DAYS, settings: { leadTimeDays: data.settings.leadTimeDays, safetyDays: data.settings.safetyDays, coverageDays: data.settings.coverageDays } },
       { headers: { "cache-control": "no-store" } },
     );
   } catch (e) {

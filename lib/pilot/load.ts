@@ -30,7 +30,7 @@ export async function loadPilotData(input: { workspaceId: string; sellerId: stri
     }),
   ]);
   const historyComplete = (
-    await ordersHistoryCoverage({ workspaceId: input.workspaceId, days: PILOT_DAYS, maxAgeMs: 36 * 3_600_000 })
+    await ordersHistoryCoverage({ workspaceId: input.workspaceId, sellerUserId: input.sellerId, days: PILOT_DAYS, maxAgeMs: 36 * 3_600_000 })
   ).complete;
   // Frete (e tarifa, quando falta na linha) do pedido rateados entre as linhas pela receita de cada uma.
   const sales: PilotSale[] = orders.flatMap((order) => {

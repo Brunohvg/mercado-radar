@@ -79,6 +79,9 @@ jobs:
       - name: Listing improvement live context and review UX
         run: node tests/listing-improver-browser.mjs
 
+      - name: Listings mobile cards and confirmed editing
+        run: node tests/listings-browser.mjs
+
       - name: Seller home priorities and mobile layout
         run: node tests/seller-home-browser.mjs
 

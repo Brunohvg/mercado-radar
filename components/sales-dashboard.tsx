@@ -1,5 +1,6 @@
 "use client";
 
+import { parseListingNumber } from "@/lib/listing-number";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ReturnsPanel } from "@/components/returns-panel";
 import { BillingCheckPanel } from "@/components/billing-check-panel";
@@ -256,8 +257,6 @@ export function SalesDashboard() {
             </div>
           </section>
 
-          {data.daily && data.daily.length > 1 && <DailySalesChart points={data.daily} />}
-
           {productRows.length > 0 && (
             <section className="sales-attention-strip" aria-label="Resumo de atenção por produto">
               <div className="sales-attention-copy">
@@ -279,11 +278,12 @@ export function SalesDashboard() {
             </section>
           )}
 
-          <MeiPanel />
-
           {data.productRows && (
             <ProductTable rows={data.productRows} targetMargin={data.targetMarginPercent ?? 20} onSaved={() => void load(false)} />
           )}
+          {data.daily && data.daily.length > 1 && <DailySalesChart points={data.daily} />}
+
+          <MeiPanel />
           <BillingCheckPanel />
           <ReturnsPanel query={query} />
           <RadarImpact />
@@ -444,9 +444,9 @@ function ProductTable({
   const order: RowStatus[] = ["GOOD", "LOW", "LOSS", "NO_COST", "PENDING"];
 
   async function saveCost(row: ProductRow, override?: number) {
-    const value = override ?? Number((values[row.mlItemId] ?? "").replace(/\./g, "").replace(",", "."));
+    const value = override ?? parseListingNumber(values[row.mlItemId] ?? "");
     if (!Number.isFinite(value) || value <= 0) {
-      setMessages((m) => ({ ...m, [row.mlItemId]: "Informe o custo por unidade." }));
+      setMessages((m) => ({ ...m, [row.mlItemId]: "Informe um custo por unidade válido, como 3,42." }));
       return;
     }
     setSaving(row.mlItemId);

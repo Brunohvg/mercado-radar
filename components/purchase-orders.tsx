@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { orderMessage, type PurchaseOrder } from "@/lib/purchase-order";
+import { orderMessage, type PurchaseOrder, type purchaseCatalogEvidence } from "@/lib/purchase-order";
 
 type Payload = {
   orders: PurchaseOrder[];
   historyComplete: boolean;
+  catalog: ReturnType<typeof purchaseCatalogEvidence>;
   days: number;
   settings: { leadTimeDays: number; safetyDays: number; coverageDays: number };
   error?: string;
@@ -17,6 +18,7 @@ export function PurchaseOrders() {
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState("");
   const [focusedItem, setFocusedItem] = useState("");
+  const [expired, setExpired] = useState(false);
 
   useEffect(() => {
     setFocusedItem(new URLSearchParams(window.location.search).get("item") ?? "");
@@ -31,13 +33,28 @@ export function PurchaseOrders() {
     return () => { active = false; };
   }, []);
 
+  const expiresAt = Date.parse(data?.catalog?.validUntil ?? "");
+  useEffect(() => {
+    if (!Number.isFinite(expiresAt)) return;
+    const timer = window.setTimeout(() => setExpired(true), Math.max(0, expiresAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [expiresAt]);
+  const catalogConfirmed = !expired && data?.catalog?.state === "FRESH" && expiresAt > Date.now();
+  const inputsConfirmed = catalogConfirmed && data?.historyComplete === true;
+  const confirmationAction = !catalogConfirmed ? "Atualize os anúncios para confirmar estoque e preço"
+    : !data?.historyComplete ? "Sincronize as vendas para confirmar a demanda" : "";
+  const catalogPending = data?.catalog?.state === "RUNNING" ? "O Mercado Livre ainda está atualizando seus anúncios."
+    : data?.catalog?.state === "PARTIAL" ? "A última atualização não confirmou todos os anúncios."
+    : data?.catalog?.state === "FAILED" ? "A última tentativa de atualizar os anúncios falhou."
+    : "O estoque e os preços ainda não foram confirmados recentemente.";
+
   return (
     <section className="po-page">
       <header className="page-header clean-page-header">
         <div>
           <p className="page-kicker">Comprar</p>
           <h1>Reposição de estoque</h1>
-          <p>Revise as quantidades por fornecedor antes de preparar o pedido.</p>
+          <p>Confira o estoque, ajuste as quantidades por fornecedor e prepare a mensagem. Nada é enviado automaticamente.</p>
         </div>
       </header>
 
@@ -46,19 +63,30 @@ export function PurchaseOrders() {
 
       {data && (
         <>
-          {!data.historyComplete && <p className="po-warn" role="status">Histórico de vendas incompleto. <a href="/vendas">Ver vendas e sincronizar</a></p>}
+          {!catalogConfirmed && (
+            <div className="po-warn po-confirmation" role="status">
+              <div><strong>Prévia não confirmada</strong><p>{catalogPending} Revise as quantidades aqui. Em Anúncios, toque em “Atualizar dados” e volte para preparar o pedido.</p></div>
+              <a className="vr-btn vr-btn--ghost vr-btn--small" href="/anuncios">Abrir Anúncios</a>
+            </div>
+          )}
+          {!data.historyComplete && (
+            <div className="po-warn po-confirmation" role="status">
+              <div><strong>Histórico de vendas incompleto</strong><p>Em Vendas, toque em “Atualizar dados” e volte para confirmar a demanda.</p></div>
+              <a className="vr-btn vr-btn--ghost vr-btn--small" href="/vendas">Abrir Vendas</a>
+            </div>
+          )}
           <details className="work-details"><summary>Critérios de reposição</summary>
             <p>Prazo padrão de entrega de {data.settings.leadTimeDays} dias, com {data.settings.safetyDays} dias de segurança. O cálculo usa {data.days} dias de vendas e sugere cobertura para {data.settings.coverageDays} dias. O prazo cadastrado no fornecedor tem preferência.</p>
             <a href="/configuracoes">Ajustar prazos</a>
           </details>
           {!data.orders.length ? (
             <div className="clean-panel module-empty">
-              <strong>{data.historyComplete ? "Nada para repor agora" : "Aguardando histórico completo"}</strong>
-              <span>{data.historyComplete ? "O estoque dos produtos com vendas cobre o prazo de reposição." : "Sincronize as vendas para confirmar a necessidade de compra."}</span>
+              <strong>{inputsConfirmed ? "Nada para repor agora" : "Reposição ainda não confirmada"}</strong>
+              <span>{inputsConfirmed ? "O estoque dos produtos com vendas cobre o prazo de reposição." : "Nenhum item apareceu com os dados disponíveis. Atualize as informações antes de decidir o que comprar."}</span>
             </div>
           ) : (
             <div className="po-list">
-              {data.orders.map((order) => <OrderCard key={order.name} order={order} focusedItem={focusedItem} startOpen={data.orders.length <= 2} />)}
+              {data.orders.map((order) => <OrderCard key={order.name} order={order} focusedItem={focusedItem} startOpen={data.orders.length <= 2} confirmationAction={confirmationAction} expiresAt={expiresAt} />)}
             </div>
           )}
         </>
@@ -67,7 +95,9 @@ export function PurchaseOrders() {
   );
 }
 
-function OrderCard({ order, focusedItem, startOpen }: { order: PurchaseOrder; focusedItem: string; startOpen?: boolean }) {
+function OrderCard({ order, focusedItem, startOpen, confirmationAction, expiresAt }: {
+  order: PurchaseOrder; focusedItem: string; startOpen?: boolean; confirmationAction: string; expiresAt: number;
+}) {
   const [qty, setQty] = useState<Record<string, string>>(Object.fromEntries(order.lines.map((l) => [l.mlItemId, String(l.quantity)])));
   const [copyError, setCopyError] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -82,16 +112,16 @@ function OrderCard({ order, focusedItem, startOpen }: { order: PurchaseOrder; fo
 
   const minimumPending = (valueGap ?? 0) > 0 || (unitsGap ?? 0) > 0;
   const missingSupplier = order.name === "Sem fornecedor";
-  const pending = !lines.length ? "Selecione as unidades do pedido"
+  const pending = confirmationAction || (!lines.length ? "Selecione as unidades do pedido"
     : missingSupplier ? "Vincule um fornecedor ao produto"
     : !lines.every(line => line.purchaseEligible) ? "Revise a margem e o histórico dos produtos"
-    : minimumPending ? "Pedido abaixo do mínimo do fornecedor" : "";
+    : minimumPending ? "Pedido abaixo do mínimo do fornecedor" : "");
   const canContactSupplier = !pending;
   const message = canContactSupplier ? orderMessage(order, lines) : "";
   const whatsapp = phone && /^\d{10,11}$/.test(phone) ? "55" + phone : phone;
 
   async function copy() {
-    if (!canContactSupplier) return;
+    if (!canContactSupplier || expiresAt <= Date.now()) return;
     setCopyError(false);
     try {
       await navigator.clipboard.writeText(message);
@@ -101,7 +131,7 @@ function OrderCard({ order, focusedItem, startOpen }: { order: PurchaseOrder; fo
   }
 
   return (
-    <details open={startOpen || order.lines.some(line => line.mlItemId === focusedItem) || undefined} className={`clean-panel po-card${order.urgent ? " po-card--urgent" : ""}`}>
+    <details open={startOpen || order.lines.some(line => line.mlItemId === focusedItem) || undefined} className={`clean-panel po-card${!confirmationAction && order.urgent ? " po-card--urgent" : ""}`}>
       <summary className="po-card-head">
         <div>
           <strong className="po-supplier-name">{order.name}</strong>
@@ -115,7 +145,7 @@ function OrderCard({ order, focusedItem, startOpen }: { order: PurchaseOrder; fo
           </small>
         </div>
         <div className="po-total">
-          <span>{missingCost ? "Estimativa parcial" : "Compra estimada"}</span>
+          <span>{confirmationAction ? "Total não confirmado" : missingCost ? "Estimativa parcial" : "Compra estimada"}</span>
           <strong>{money.format(total)}</strong>
           <small>{lines.reduce((s, l) => s + l.quantity, 0)} un.</small>
         </div>
@@ -128,7 +158,7 @@ function OrderCard({ order, focusedItem, startOpen }: { order: PurchaseOrder; fo
               <th>Produto</th>
               <th className="num">Estoque</th>
               <th className="num">Cobertura</th>
-              <th className="num">Qtd. sugerida</th>
+              <th className="num">{confirmationAction ? "Qtd. preliminar" : "Qtd. sugerida"}</th>
               <th className="num">Custo un.</th>
               <th className="num">Subtotal</th>
             </tr>
@@ -141,13 +171,13 @@ function OrderCard({ order, focusedItem, startOpen }: { order: PurchaseOrder; fo
                   <td data-label="Produto">
                     <strong title={l.title}>{l.title}</strong>
                     <small>vende {l.dailyUnits.toLocaleString("pt-BR")} por dia</small>
-                    <small className={l.purchaseEligible ? "po-eligible" : "po-ineligible"}>
-                      {l.purchaseEligible ? "Elegível para reposição" : l.eligibilityReason}
+                    <small className={!confirmationAction && l.purchaseEligible ? "po-eligible" : "po-ineligible"}>
+                      {confirmationAction ? "Prévia não confirmada" : l.purchaseEligible ? "Elegível para reposição" : l.eligibilityReason}
                     </small>
                   </td>
                   <td className="num" data-label="Estoque">{l.stock}</td>
-                  <td className={`num ${l.urgent ? "danger-value" : ""}`} data-label="Cobertura">{l.stockDays} dia(s)</td>
-                  <td className="num" data-label="Qtd. sugerida">
+                  <td className={`num ${!confirmationAction && l.urgent ? "danger-value" : ""}`} data-label="Cobertura">{l.stockDays} dia(s)</td>
+                  <td className="num" data-label={confirmationAction ? "Qtd. preliminar" : "Qtd. sugerida"}>
                     <input
                       inputMode="numeric"
                       aria-label={`Quantidade de ${l.title}`}
@@ -176,12 +206,12 @@ function OrderCard({ order, focusedItem, startOpen }: { order: PurchaseOrder; fo
           {copied ? "Mensagem copiada" : "Copiar mensagem"}
         </button>
         {canContactSupplier && whatsapp && /^55\d{10,11}$/.test(whatsapp) && (
-          <a className="vr-btn vr-btn--ghost vr-btn--small" href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer">
+          <a className="vr-btn vr-btn--ghost vr-btn--small" href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer" onClick={(event) => { if (expiresAt <= Date.now()) event.preventDefault(); }}>
             Abrir no WhatsApp
           </a>
         )}
         {canContactSupplier && order.contact?.email && (
-          <a className="vr-btn vr-btn--ghost vr-btn--small" href={`mailto:${order.contact.email}?subject=${encodeURIComponent("Pedido de compra")}&body=${encodeURIComponent(message)}`}>
+          <a className="vr-btn vr-btn--ghost vr-btn--small" href={`mailto:${order.contact.email}?subject=${encodeURIComponent("Pedido de compra")}&body=${encodeURIComponent(message)}`} onClick={(event) => { if (expiresAt <= Date.now()) event.preventDefault(); }}>
             Abrir e-mail
           </a>
         )}
@@ -190,7 +220,7 @@ function OrderCard({ order, focusedItem, startOpen }: { order: PurchaseOrder; fo
       </div>
       {copyError && <p role="status">Seu navegador bloqueou a cópia. Selecione o texto em “Ver mensagem”.</p>}
       <details className="po-preview">
-        <summary>Ver mensagem</summary>
+        <summary>{confirmationAction ? "Por que não posso compartilhar?" : "Ver mensagem"}</summary>
         {canContactSupplier ? <pre>{message}</pre> : <p>{pending}.</p>}
       </details>
     </details>

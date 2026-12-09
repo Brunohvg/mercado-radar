@@ -23,6 +23,7 @@ export async function runBrowserChecks({ base, cookie }) {
   const routes = [
     "/",
     "/onboarding",
+    "/pedidos",
     "/integracoes",
     "/configuracoes",
     "/mercado",
@@ -36,9 +37,11 @@ export async function runBrowserChecks({ base, cookie }) {
     "/vendas",
     "/publicidade",
     "/reposicao",
+    "/estoque",
     "/promocoes",
     "/melhorar-anuncio",
     "/assistente-anuncios",
+    "/assistente-anuncios/catalogo",
     "/fornecedores",
     "/onde-comprar",
     "/extensao",
@@ -47,7 +50,7 @@ export async function runBrowserChecks({ base, cookie }) {
   ];
   let checks = 0;
   try {
-    for (const width of [1366, 1024, 768, 360, 390]) {
+    for (const width of [1366, 1024, 768, 320, 360, 390]) {
       await page.setViewportSize({ width, height: 960 });
       for (const path of routes) {
         const response = await page.goto(base + path, {
@@ -60,6 +63,7 @@ export async function runBrowserChecks({ base, cookie }) {
         if (path === "/") await page.getByRole("navigation", { name: "Atalhos de vendedor" }).waitFor();
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         assert.equal(await page.locator(".sidebar").count(), 1, path);
+        assert.equal(await page.getByRole("navigation", { name: "Acesso rápido no celular" }).isVisible(), width <= 720, `atalhos: ${path} em ${width}px`);
         assert.doesNotMatch(
           await page.locator("body").innerText(),
           /Application error:|Internal Server Error/,
@@ -103,7 +107,19 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.getByRole("button", {name:"Calcular",exact:true}).click();
     assert.equal((await calculatorRequest).postDataJSON().supplierPrice,3.96);
     checks++;
+    const dock = page.getByRole("navigation", { name: "Acesso rápido no celular" });
+    await dock.getByRole("link", { name: "Anúncios" }).click();
+    await page.waitForURL("**/anuncios");
+    await dock.locator('a[href="/anuncios"][aria-current="page"]').waitFor();
     const menuButton = page.getByRole("button", { name: "Abrir menu" });
+    await menuButton.click();
+    const drawer = page.getByRole("dialog", { name: "Menu do Radar" });
+    const close = drawer.getByRole("button", { name: "Fechar menu" });
+    await close.waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Fechar menu");
+    await page.keyboard.press("Escape");
+    await drawer.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Abrir menu");
     await menuButton.click();
     await page.getByRole("navigation", { name: "Navegação principal" }).getByRole("link", { name: "Reposição" }).click();
     await page.waitForURL("**/reposicao");
@@ -141,7 +157,7 @@ export async function runBrowserChecks({ base, cookie }) {
     if (!(await order.evaluate((el) => el.open))) await order.locator("summary").first().click();
     const quantity = order.getByRole("textbox", { name: /^Quantidade de/ }).first();
     await quantity.waitFor();
-    await order.getByText("Vincule um fornecedor ao produto", { exact: false }).first().waitFor();
+    await order.getByText("Atualize os anúncios para confirmar estoque e preço", { exact: false }).first().waitFor();
     assert.equal(await order.getByRole("button", { name: "Copiar mensagem" }).isDisabled(), true);
     assert.match(await order.getByRole("link", { name: "Vincular fornecedor" }).getAttribute("href"), /^\/produtos\?item=.+/);
     const originalQuantity = await quantity.inputValue();
@@ -161,7 +177,7 @@ export async function runBrowserChecks({ base, cookie }) {
       route.fulfill({ status: 503, json: { error: "Análise temporariamente indisponível" } }));
     const createListing = page.getByRole("link", { name: "Criar anúncio", exact: true }).filter({ visible: true }).last();
     assert.equal(await createListing.getAttribute("href"), "/assistente-anuncios");
-    await page.getByRole("button", { name: "Editar", exact: true }).first().click();
+    await page.getByRole("button", { name: /^Editar / }).first().click();
     const editor = page.getByRole("region", { name: "Editar anúncio" });
     const stock = editor.getByLabel("Estoque", { exact: true });
     await stock.fill("");

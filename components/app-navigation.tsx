@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ResponsiveTables } from "@/components/responsive-tables";
 import { ProductSearch } from "@/components/product-search";
 
@@ -63,6 +63,7 @@ const pageNames: Record<string, string> = {
   "/melhorar-anuncio": "Melhorar anúncio",
   "/promocoes": "Promoções",
   "/assistente-anuncios": "Criar anúncio",
+  "/assistente-anuncios/catalogo": "Buscar no catálogo",
   "/publicidade": "Publicidade",
   "/reposicao": "Reposição",
   "/estoque": "Dinheiro no estoque",
@@ -256,23 +257,48 @@ export function AppNavigation() {
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [mobile, setMobile] = useState(false);
+  const [keyboard, setKeyboard] = useState(false);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+  function openMenu(button: HTMLButtonElement) {
+    triggerRef.current = button;
+    setOpen(true);
+  }
+
+  function closeMenu(focusBack = true) {
+    const trigger = triggerRef.current;
+    setOpen(false);
+    if (focusBack && trigger) requestAnimationFrame(() => trigger.isConnected && trigger.focus({ preventScroll: true }));
+  }
 
   const [intelligenceEnabled, setIntelligenceEnabled] = useState(false);
   const [account, setAccount] = useState<{
     loaded: boolean;
     connected: boolean;
     nickname: string | null;
+    unavailable?: boolean;
   }>({ loaded: false, connected: false, nickname: null });
 
   useEffect(() => {
-    setCollapsed(window.localStorage.getItem("radar.sidebar.collapsed") === "1");
+    try { setCollapsed(window.localStorage.getItem("radar.sidebar.collapsed") === "1"); } catch {}
+    const narrow = window.matchMedia("(max-width: 960px)");
+    const onResize = () => {
+      setMobile(narrow.matches);
+      if (!narrow.matches) setOpen(false);
+    };
+    onResize();
+    narrow.addEventListener("change", onResize);
+    return () => narrow.removeEventListener("change", onResize);
   }, []);
 
   useEffect(() => {
     let active = true;
 
     fetch("/api/integrations/mercadolivre/status", { cache: "no-store" })
-      .then((response) => response.json())
+      .then((response) => { if (!response.ok) throw new Error("Status indisponível"); return response.json(); })
       .then((body) => {
         if (!active) return;
         setIntelligenceEnabled(body.intelligenceEnabled === true);
@@ -283,7 +309,7 @@ export function AppNavigation() {
         });
       })
       .catch(() => {
-        if (active) setAccount({ loaded: true, connected: false, nickname: null });
+        if (active) setAccount({ loaded: true, connected: false, nickname: null, unavailable: true });
       });
 
     return () => {
@@ -298,20 +324,49 @@ export function AppNavigation() {
     if (inMore && !mainItems.some((item) => item.href !== "/" && (pathname === item.href || pathname.startsWith(item.href + "/")))) setMoreOpen(true);
   }, [pathname]);
   useEffect(() => {
-    if (!open) return;
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const updateKeyboard = () => {
+      const active = document.activeElement;
+      const editable = active?.matches("textarea, input:not([type=checkbox]):not([type=radio]), [contenteditable=true]");
+      setKeyboard(Boolean(editable) && window.innerHeight - viewport.height > 140);
+    };
+    viewport.addEventListener("resize", updateKeyboard);
+    window.addEventListener("focusin", updateKeyboard);
+    window.addEventListener("focusout", updateKeyboard);
+    return () => {
+      viewport.removeEventListener("resize", updateKeyboard);
+      window.removeEventListener("focusin", updateKeyboard);
+      window.removeEventListener("focusout", updateKeyboard);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open || !mobile) return;
     const old = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
-    const desktop = window.matchMedia("(min-width: 961px)");
-    const closeOnDesktop = () => { if (desktop.matches) setOpen(false); };
-    desktop.addEventListener("change", closeOnDesktop);
-    window.addEventListener("keydown", close);
-    return () => {
-      document.body.style.overflow = old;
-      desktop.removeEventListener("change", closeOnDesktop);
-      window.removeEventListener("keydown", close);
+    const focus = requestAnimationFrame(() => closeRef.current?.focus({ preventScroll: true }));
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.preventDefault(); closeMenu(); return; }
+      if (event.key !== "Tab" || !sidebarRef.current) return;
+      const controls = Array.from(sidebarRef.current.querySelectorAll<HTMLElement>("a[href], button, input, summary, select, textarea"))
+        .filter((el) => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length > 0);
+      const first = controls[0], last = controls.at(-1);
+      if (first && last && !sidebarRef.current.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (first && last && (event.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
     };
-  }, [open]);
+    window.addEventListener("keydown", handleKey);
+    return () => {
+      cancelAnimationFrame(focus);
+      document.body.style.overflow = old;
+      window.removeEventListener("keydown", handleKey);
+    };
+  }, [open, mobile]);
 
   async function signOut() {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
@@ -321,7 +376,7 @@ export function AppNavigation() {
   function toggleCollapsed() {
     setCollapsed((current) => {
       const next = !current;
-      window.localStorage.setItem("radar.sidebar.collapsed", next ? "1" : "0");
+      try { window.localStorage.setItem("radar.sidebar.collapsed", next ? "1" : "0"); } catch {}
       return next;
     });
   }
@@ -356,36 +411,42 @@ export function AppNavigation() {
   return (
     <>
       <ResponsiveTables />
-      <div className="mobile-topbar">
-        <button
-          type="button"
-          className="mobile-nav-button"
-          aria-label={open ? "Fechar menu" : "Abrir menu"}
-          aria-expanded={open}
-          aria-controls="radar-sidebar"
-          onClick={() => setOpen((current) => !current)}
-        >
-          <span />
-          <span />
-          <span />
+      <header className="mobile-topbar">
+        <button type="button" className="mobile-nav-button mobile-tablet-menu"
+          aria-label="Abrir menu" aria-expanded={open} aria-controls="radar-sidebar"
+          onClick={(event) => openMenu(event.currentTarget)}>
+          <span /><span /><span />
         </button>
-        <Link className="mobile-topbar-brand" href="/">
+        <Link className="mobile-topbar-brand" href="/" aria-label="Vidalys Radar">
           <img src="/brand/mark.svg" alt="" aria-hidden="true" />
           <span>vidalys <b>radar</b></span>
         </Link>
-      </div>
+        <span className="mobile-page-label">{pageName(pathname)}</span>
+      </header>
 
-      {open && (
-        <button
-          type="button"
-          aria-label="Fechar menu"
-          className="mobile-nav-overlay"
-          onClick={() => setOpen(false)}
-        />
-      )}
+      <nav className={`mobile-dock${keyboard ? " is-keyboard-open" : ""}`} aria-label="Acesso rápido no celular">
+        {[
+          { href: "/", label: "Início", icon: "dashboard", active: isActive("/") },
+          { href: "/anuncios", label: "Anúncios", icon: "listings", active: ["/anuncios", "/melhorar-anuncio", "/promocoes", "/assistente-anuncios"].some(isActive) },
+          { href: "/vendas", label: "Vendas", icon: "sales", active: ["/vendas", "/pedidos"].some(isActive) },
+        ].map((item) => <Link key={item.href} href={item.href} aria-current={item.active ? (isActive(item.href) ? "page" : "location") : undefined}>
+          <MenuIcon name={item.icon as IconName} /><span>{item.label}</span>
+        </Link>)}
+        <button type="button" aria-label="Abrir menu" aria-expanded={open} aria-controls="radar-sidebar" onClick={(event) => openMenu(event.currentTarget)}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+          <span>Menu</span>
+        </button>
+      </nav>
+
+      {open && mobile && <div aria-hidden="true" className="mobile-nav-overlay" onClick={() => closeMenu()} />}
 
       <aside
         id="radar-sidebar"
+        ref={sidebarRef}
+        inert={mobile && !open}
+        role={mobile && open ? "dialog" : undefined}
+        aria-label={mobile && open ? "Menu do Radar" : undefined}
+        aria-modal={mobile && open ? true : undefined}
         className={[
           "sidebar",
           open ? "mobile-open" : "",
@@ -403,6 +464,9 @@ export function AppNavigation() {
             </div>
           </Link>
 
+          <button ref={closeRef} type="button" className="sidebar-mobile-close" aria-label="Fechar menu" onClick={() => closeMenu()}>
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
           <button
             type="button"
             className="sidebar-collapse-icon"
@@ -440,21 +504,19 @@ export function AppNavigation() {
             <strong>
               {account.connected
                 ? account.nickname || "Conta conectada"
-                : account.loaded
-                  ? "Sem conta conectada"
-                  : "Carregando..."}
+                : account.unavailable ? "Conexão não conferida" : account.loaded ? "Sem conta conectada" : "Carregando…"}
             </strong>
             <small>
               {account.connected
                 ? "Mercado Livre conectado"
-                : "Conecte em Integrações"}
+                : account.unavailable ? "Confira novamente em Integrações" : account.loaded ? "Conecte em Integrações" : "Verificando a conta"}
             </small>
           </div>
           <span
             className={
               "sidebar-account-status" + (account.connected ? "" : " is-offline")
             }
-            title={account.connected ? "Conectado" : "Desconectado"}
+            title={account.connected ? "Conectado" : account.unavailable ? "Conexão não conferida" : account.loaded ? "Desconectado" : "Verificando"}
           />
         </div>
 
@@ -478,7 +540,7 @@ export function AppNavigation() {
         <div className="app-topbar-right">
           {account.loaded && (account.connected
             ? <span className="app-status-pill">Mercado Livre conectado</span>
-            : <Link className="app-status-pill is-offline" href="/integracoes">Conectar Mercado Livre</Link>)}
+            : <Link className="app-status-pill is-offline" href="/integracoes">{account.unavailable ? "Verificar conexão" : "Conectar Mercado Livre"}</Link>)}
           <span className="app-avatar" title={account.nickname ?? undefined}>
             {(account.nickname?.trim()[0] || "V").toUpperCase()}
           </span>

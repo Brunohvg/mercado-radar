@@ -138,3 +138,19 @@
   .wiz-review img { width: 44px; height: 44px; }
   .wiz-review .wiz-review-price { grid-column: 2; justify-self: start; }
 }
+
+/* Keep the long form intact on desktop. Phones display a single stage without unmounting form fields. */
+.wiz-phone-actions { display: none; }
+@media (max-width: 640px) {
+  .wiz > [data-wiz-step][data-phone-active="false"] { display: none; }
+  .wiz-phone-actions { display: grid; gap: 8px; padding-top: 8px; }
+  .wiz-phone-actions > .vr-btn, .wiz-step .wiz-actions > .vr-btn, .wiz-new > .vr-btn { min-height: 44px; justify-content: center; text-align: center; white-space: normal; }
+  .wiz-new { display: grid; min-width: 0; }
+  .wiz input:not([type="checkbox"]):not([type="file"]), .wiz select, .wiz textarea { font-size: 16px; min-width: 0; }
+  .wiz input:not([type="checkbox"]):not([type="file"]), .wiz select { min-height: 44px; }
+  .wiz [data-wiz-step], .wiz [id^="wiz-"] { scroll-margin-top: 84px; }
+  .wiz-progress li > a, .wiz-progress-disabled { min-height: 44px; }
+  .wiz-step .wiz-actions { display: grid; }
+  .wiz-price { display: grid; }
+  .wiz-price > .vr-btn { min-height: 44px; justify-content: center; white-space: normal; }
+}

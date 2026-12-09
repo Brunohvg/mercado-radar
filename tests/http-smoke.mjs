@@ -438,10 +438,14 @@ try {
       assert.equal((await apply({ field: "title", title: "Ilhós Nº54 Dourado Baxmann", expectedTitle: "outro" })).status, 409);
       const tOk = await apply({ field: "title", title: "Ilhós Nº54 Dourado Baxmann", expectedTitle: liveTitle });
       assert.equal(tOk.status, 200, tOk.text);
-      assert.equal((await apply({ field: "description", description: "Ilhós nº54 dourado da Baxmann, para banner e lona." })).status, 200);
+      const newDescription = "Ilhós nº54 dourado da Baxmann, para banner e lona.";
+      const staleDescription = await apply({ field: "description", description: newDescription, expectedDescription: "Descrição antiga." });
+      assert.equal(staleDescription.status, 409, staleDescription.text);
+      const changedDescription = await apply({ field: "description", description: newDescription, expectedDescription: quality.json.item.description });
+      assert.equal(changedDescription.status, 200, changedDescription.text);
       assert.equal((await apply({ field: "attributes", attributes: [{ id: "INVENTADO", valueName: "x" }] })).status, 422);
       assert.equal((await apply({ field: "attributes", attributes: [{ id: "BRAND", valueName: "Baxmann" }] })).status, 200);
-      assert.equal((await req("/api/ml/listing-quality/apply", cookieA, "POST", { mlItemId: "MLB999000002", confirm: true, field: "description", description: "x".repeat(30) })).status, 404);
+      assert.equal((await req("/api/ml/listing-quality/apply", cookieA, "POST", { mlItemId: "MLB999000002", confirm: true, field: "description", description: "x".repeat(30), expectedDescription: "" })).status, 404);
       assert.equal((await db.query(`SELECT count(*)::int AS n FROM "PilotActionLog" WHERE kind='IMPROVE_LISTING' AND status='DONE'`)).rows[0].n, 3);
       await db.query('UPDATE "MercadoLivreProduct" SET "currentPrice" = 100 WHERE "mlItemId" = $1', ["MLB999000001"]);
       await db.query('UPDATE "MercadoLivreProduct" SET "categoryId" = $2 WHERE "mlItemId" = $1', ["MLB999000001", "MLB1234"]);

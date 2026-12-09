@@ -19,6 +19,9 @@ type Quality = {
     description: string | null;
     descriptionReadable: boolean;
     categoryName: string | null;
+    attributes?: Array<{ id: string; name: string; value: string | null }>;
+    soldQuantity?: number;
+    titleEditable?: boolean;
   };
   diagnosis: { score: number; checks: QualityCheck[]; missingAttributes: MissingAttribute[]; titleMax: number; competitorTerms: string[] };
   comparison: { date: string; source: string | null; items: Array<{ id: string; title: string; permalink: string | null; observedAt: string }> };
@@ -28,7 +31,9 @@ type Quality = {
   ai: { configured: boolean; message: string };
   error?: string;
 };
-type Suggestion = { title: string | null; description: string; notes: string[] };
+type Suggestion = { title: string | null; description: string; notes: string[];
+  evidence?: { source: "MERCADO_LIVRE"; checkedAt: string; confirmedAttributeCount: number; descriptionStatus: "READ" | "EMPTY" | "UNAVAILABLE"; keptCurrentDescription: boolean };
+};
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const ICON = { ok: "✓", warn: "!", bad: "✕" } as const;
@@ -40,35 +45,50 @@ export function ListingImprover() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  const [listError, setListError] = useState("");
+  const [listAttempt, setListAttempt] = useState(0);
+  const [selectionNote, setSelectionNote] = useState("");
   useEffect(() => {
-    const initial = new URLSearchParams(window.location.search).get("item") ?? "";
-    fetch("/api/ml/listing-quality", { cache: "no-store" })
+    const controller = new AbortController();
+    const initial = (new URLSearchParams(window.location.search).get("item") ?? "").trim().toUpperCase();
+    setListError("");
+    fetch("/api/ml/listing-quality", { cache: "no-store", signal: controller.signal })
       .then(async (r) => {
         const body = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(body.error ?? "Não foi possível listar seus anúncios.");
+        if (!r.ok || !Array.isArray(body.products)) throw new Error(body.error ?? "Não foi possível listar seus anúncios.");
+        if (controller.signal.aborted) return;
         setProducts(body.products);
-        const first = initial || body.products[0]?.mlItemId || "";
-        setSelected(first);
+        if (initial && !body.products.some((p: Pick) => p.mlItemId === initial)) {
+          setSelectionNote("O anúncio do link não está na lista sincronizada. Escolha outro anúncio, ou tente abrir o link mesmo assim.");
+          if (/^MLB\d{5,}$/.test(initial)) { setSelected(initial); return; }
+          setSelectionNote("O código no link não é válido. Escolha um anúncio para continuar.");
+          return;
+        }
+        setSelected(initial || body.products[0]?.mlItemId || "");
       })
-      .catch((e) => setError(e instanceof Error ? e.message : "Falha ao carregar."));
-  }, []);
+      .catch((e) => { if (!controller.signal.aborted) setListError(e instanceof Error ? e.message : "Falha ao carregar."); });
+    return () => controller.abort();
+  }, [listAttempt]);
 
   const request = useRef<AbortController | null>(null);
-  const load = useCallback(async (id: string) => {
+  const load = useCallback(async (id: string, refresh = false) => {
     request.current?.abort();
     if (!id) return;
     const controller = new AbortController();
     request.current = controller;
     setLoading(true);
     setError("");
-    setData(null);
+    if (!refresh) setData(null);
     try {
       const r = await fetch("/api/ml/listing-quality?id=" + encodeURIComponent(id), { cache: "no-store", signal: controller.signal });
       const body = (await r.json().catch(() => ({}))) as Quality;
-      if (!r.ok) throw new Error(body.error ?? "Não foi possível ler o anúncio.");
+      if (!r.ok || body.item?.mlItemId !== id) throw new Error(body.error ?? "Não foi possível ler o anúncio.");
       if (controller.signal.aborted) return;
       setData(body);
-      window.history.replaceState(null, "", "?item=" + id);
+      const url = new URL(window.location.href);
+      url.searchParams.set("item", id);
+      window.history.replaceState(null, "", url);
+      setSelectionNote("");
     } catch (e) {
       if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Falha ao ler o anúncio.");
     } finally {
@@ -78,44 +98,63 @@ export function ListingImprover() {
 
   useEffect(() => { void load(selected); return () => request.current?.abort(); }, [selected, load]);
 
+  const activeData = data?.item.mlItemId === selected ? data : null;
+  function updateItem(patch: Partial<Quality["item"]>) {
+    setData((current) => current && current.item.mlItemId === selected ? { ...current, item: { ...current.item, ...patch } } : current);
+    if (patch.title) setProducts((current) => current?.map((p) => p.mlItemId === selected ? { ...p, title: patch.title! } : p) ?? current);
+  }
+
   return (
     <section className="improve-page">
       <header className="page-header clean-page-header">
         <div>
 
           <h1>Melhorar anúncio</h1>
+          <p>Confira o que já está no Mercado Livre, compare as sugestões e envie apenas as mudanças que você aprovar.</p>
 
         </div>
       </header>
 
-      {products && (
+      {!products && !listError && <div className="clean-loading" role="status">Carregando seus anúncios…</div>}
+      {listError && <div className="clean-panel improve-state" role="alert">
+        <strong>Não foi possível carregar a lista</strong><p>{listError}</p>
+        <button type="button" className="vr-btn vr-btn--ghost" onClick={() => setListAttempt((n) => n + 1)}>Tentar carregar anúncios</button>
+      </div>}
+      {products && (products.length > 0 || selected) && (
         <label className="improve-picker">
-          <span>Anúncio</span>
-          <select className="clean-select" value={selected} onChange={(e) => setSelected(e.target.value)}>
+          <span>Anúncio da sua conta</span>
+          <select className="clean-select" value={selected} onChange={(e) => { setSelectionNote(""); setError(""); setSelected(e.target.value); }}>
+            {!selected && <option value="">Escolha um anúncio</option>}
+            {selected && !products.some((p) => p.mlItemId === selected) && <option value={selected}>Anúncio do link · {selected}</option>}
             {products.map((p) => (
               <option key={p.mlItemId} value={p.mlItemId}>
-                {p.title}{p.status === "paused" ? " (pausado)" : ""}
+                {p.title}{p.status === "paused" ? " (pausado)" : ""} · {p.mlItemId}
               </option>
             ))}
           </select>
         </label>
       )}
-      {products && !products.length && (
-        <div className="clean-panel module-empty"><strong>Nenhum anúncio ativo</strong><span>Sincronize seus anúncios em Anúncios.</span></div>
+      {selectionNote && <p className="improve-muted" role="status">{selectionNote}</p>}
+      {products && !products.length && !selected && (
+        <div className="clean-panel improve-state"><strong>Nenhum anúncio ativo ou pausado encontrado</strong><p>Sincronize seus anúncios para editar um produto da conta conectada.</p><a href="/anuncios">Ir para Anúncios</a></div>
       )}
-      {error && <div className="error">{error}</div>}
-      {loading && <div className="clean-loading">Lendo o anúncio, a categoria e os concorrentes no Mercado Livre...</div>}
-      {data && data.item.mlItemId === selected && <Improver key={data.item.mlItemId} data={data} onChanged={() => void load(data.item.mlItemId)} />}
-      {selected && <BuyerVoice mlItemId={selected} />}
+      {error && <div className="clean-panel improve-state" role="alert">
+        <strong>Não foi possível ler os dados do anúncio</strong><p>{error}</p>
+        <button type="button" className="vr-btn vr-btn--ghost" onClick={() => void load(selected, Boolean(activeData))}>Tentar ler novamente</button>
+      </div>}
+      {loading && <div className="clean-loading" role="status">Lendo dados do anúncio no Mercado Livre…</div>}
+      {activeData && <Improver key={activeData.item.mlItemId} data={activeData} onItemChanged={updateItem} onRefresh={() => void load(activeData.item.mlItemId, true)} />}
+      {activeData && <BuyerVoice mlItemId={activeData.item.mlItemId} />}
     </section>
   );
 }
 
-function Improver({ data, onChanged }: { data: Quality; onChanged: () => void }) {
+function Improver({ data, onRefresh, onItemChanged }: { data: Quality; onRefresh: () => void; onItemChanged: (patch: Partial<Quality["item"]>) => void }) {
   const { item, diagnosis, performance } = data;
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState("");
+  const liveFacts = (item.attributes ?? []).filter((field) => field.value);
   const shown = data.official?.score ?? diagnosis.score;
   const tone = shown >= 80 ? "good" : shown >= 50 ? "warn" : "risk";
 
@@ -126,7 +165,11 @@ function Improver({ data, onChanged }: { data: Quality; onChanged: () => void })
       const r = await fetch("/api/ml/listing-quality/suggest", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mlItemId: item.mlItemId }) });
       const body = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(body.error ?? "Não foi possível gerar sugestões.");
-      setSuggestion(body);
+      if (typeof body.description !== "string" || !Array.isArray(body.notes)) throw new Error("A sugestão veio incompleta. Seu texto continua no editor.");
+      setSuggestion({ title: typeof body.title === "string" && body.title.trim() !== item.title.trim() ? body.title : null,
+        description: body.description.trim() === (item.description ?? "").trim() ? "" : body.description,
+        notes: body.notes.filter((note: unknown): note is string => typeof note === "string"),
+        evidence: body.evidence?.source === "MERCADO_LIVRE" ? body.evidence : undefined });
     } catch (e) {
       setAiError(e instanceof Error ? e.message : "Falha na IA.");
     } finally {
@@ -141,9 +184,10 @@ function Improver({ data, onChanged }: { data: Quality; onChanged: () => void })
         <div className="improve-summary-main">
           <strong>{item.title}</strong>
           <small>
-            {money.format(item.price)} · {item.availableQuantity} em estoque{item.categoryName ? ` · ${item.categoryName}` : ""}
+            {item.mlItemId} · {item.status === "active" ? "Ativo" : item.status === "paused" ? "Pausado" : item.status} · {money.format(item.price)} · {item.availableQuantity} em estoque{item.categoryName ? ` · ${item.categoryName}` : ""}
             {item.permalink && <> · <a href={item.permalink} target="_blank" rel="noreferrer">ver no ML</a></>}
           </small>
+          <small>Dados obtidos do Mercado Livre · {item.pictures} {item.pictures === 1 ? "foto" : "fotos"}</small>
           <dl className="improve-perf">
             <div><dt>Vendas em {performance.days} dias</dt><dd>{performance.unitsSold ?? "—"}</dd></div>
             <div><dt>Visitas</dt><dd>{performance.visits?.toLocaleString("pt-BR") ?? "—"}</dd></div>
@@ -161,6 +205,32 @@ function Improver({ data, onChanged }: { data: Quality; onChanged: () => void })
           </div>
           <small>{data.official ? `Nota do Mercado Livre${data.official.level ? ` · ${data.official.level}` : ""}` : "Nota do Radar"}</small>
         </div>
+      </section>
+
+      <section className="clean-panel improve-ai">
+        <header>
+          <div>
+            <h2>Revisar título e descrição</h2>
+            <small>A IA usa dados do anúncio para sugerir texto. Gerar ou usar uma sugestão no editor não altera o Mercado Livre.</small>
+          </div>
+          {data.ai.configured && (
+            <button type="button" className="vr-btn vr-btn--small" disabled={aiBusy} onClick={() => void suggest()}>
+              {aiBusy ? "Gerando…" : suggestion ? "Gerar novas sugestões" : "Sugerir melhorias com IA"}
+            </button>
+          )}
+        </header>
+        {!data.ai.configured && <p className="improve-muted">IA indisponível: {data.ai.message} Você pode editar manualmente.</p>}
+        {aiBusy && <p role="status" className="improve-muted">Preparando sugestões. Seu texto continua no editor.</p>}
+        {aiError && <p className="pilot-exec-error" role="alert">{aiError} Você pode continuar editando à mão.</p>}
+        <details className="improve-facts">
+          <summary>Ficha técnica lida do Mercado Livre ({liveFacts.length})</summary>
+          {liveFacts.length ? <dl>{liveFacts.map((fact) => <div key={fact.id}><dt>{fact.name}</dt><dd>{fact.value}</dd></div>)}</dl>
+            : <p className="improve-muted">Nenhum valor da ficha técnica foi retornado nesta leitura.</p>}
+        </details>
+        {suggestion?.evidence && <p className="improve-muted">A IA recebeu {suggestion.evidence.confirmedAttributeCount} {suggestion.evidence.confirmedAttributeCount === 1 ? "campo confirmado" : "campos confirmados"} do Mercado Livre. {suggestion.evidence.descriptionStatus === "UNAVAILABLE" ? "A descrição não estava disponível nessa consulta." : suggestion.evidence.keptCurrentDescription ? "A sugestão reaproveita o conteúdo da descrição atual." : ""}</p>}
+        {!!suggestion?.notes.length && <ul className="improve-notes">{suggestion.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
+        <TextEditor item={item} field="title" suggested={suggestion?.title ?? null} generated={Boolean(suggestion)} max={Math.min(60, diagnosis.titleMax || 60)} terms={diagnosis.competitorTerms} onDone={onItemChanged} onRefresh={onRefresh} />
+        <TextEditor item={item} field="description" suggested={suggestion?.description ?? null} generated={Boolean(suggestion)} max={50_000} onDone={onItemChanged} onRefresh={onRefresh} />
       </section>
 
       {data.official && data.official.pending.length > 0 && (
@@ -204,29 +274,8 @@ function Improver({ data, onChanged }: { data: Quality; onChanged: () => void })
         </ul>
       </section>
 
-      <section className="clean-panel improve-ai">
-        <header>
-          <div>
-            <strong>Sugestões da IA</strong>
-            <small>Usa só a sua ficha técnica e a descrição atual; os títulos dos concorrentes mostram como o comprador busca.</small>
-          </div>
-          {data.ai.configured ? (
-            <button type="button" className="vr-btn vr-btn--small" disabled={aiBusy} onClick={() => void suggest()}>
-              {aiBusy ? "Gerando..." : suggestion ? "Gerar de novo" : "Gerar sugestões"}
-            </button>
-          ) : null}
-        </header>
-        {!data.ai.configured && <p className="improve-muted">{data.ai.message}</p>}
-        {aiError && <p className="pilot-exec-error" role="alert">{aiError}</p>}
-        {suggestion?.notes.length ? (
-          <ul className="improve-notes">{suggestion.notes.map((n) => <li key={n}>{n}</li>)}</ul>
-        ) : null}
-        <TitleEditor item={item} suggested={suggestion?.title ?? null} max={diagnosis.titleMax} terms={diagnosis.competitorTerms} onDone={onChanged} />
-        <DescriptionEditor item={item} suggested={suggestion?.description ?? null} />
-      </section>
-
       {!!diagnosis.missingAttributes.length && (
-        <AttributesEditor item={item} missing={diagnosis.missingAttributes} onDone={onChanged} />
+        <AttributesEditor item={item} missing={diagnosis.missingAttributes} onDone={onRefresh} />
       )}
 
       <PriceSection item={item} suggestion={data.priceSuggestion} />
@@ -261,9 +310,9 @@ function ApplyButtons({ label, disabled, apply, onConfirm }: { label: string; di
         <button type="button" className="vr-btn vr-btn--small" disabled={disabled} onClick={() => setState((s) => ({ ...s, confirming: true }))}>{label}</button>
       ) : (
         <>
-          <span>Enviar ao Mercado Livre?</span>
-          <button type="button" className="vr-btn vr-btn--small" disabled={state.busy} onClick={onConfirm}>{state.busy ? "Enviando..." : "Sim, aplicar"}</button>
-          <button type="button" className="vr-btn vr-btn--ghost vr-btn--small" disabled={state.busy} onClick={() => setState((s) => ({ ...s, confirming: false }))}>Voltar</button>
+          <span>Confirma o envio desta mudança ao Mercado Livre?</span>
+          <button type="button" className="vr-btn vr-btn--small" disabled={disabled || state.busy} onClick={onConfirm}>{state.busy ? "Enviando…" : "Confirmar envio"}</button>
+          <button type="button" className="vr-btn vr-btn--ghost vr-btn--small" disabled={state.busy} onClick={() => setState((s) => ({ ...s, confirming: false }))}>Continuar editando</button>
         </>
       )}
       {state.error && <p className="pilot-exec-error" role="alert">{state.error}</p>}
@@ -271,49 +320,78 @@ function ApplyButtons({ label, disabled, apply, onConfirm }: { label: string; di
   );
 }
 
-function TitleEditor({ item, suggested, max, terms, onDone }: { item: Quality["item"]; suggested: string | null; max: number; terms: string[]; onDone: () => void }) {
-  const [value, setValue] = useState(item.title);
+function TextEditor({ item, field, suggested, generated, max, terms = [], onDone, onRefresh }: {
+  item: Quality["item"]; field: "title" | "description"; suggested: string | null; generated: boolean;
+  max: number; terms?: string[]; onDone: (patch: Partial<Quality["item"]>) => void; onRefresh: () => void;
+}) {
+  const title = field === "title";
+  const label = title ? "Título" : "Descrição";
+  const current = title ? item.title : item.description ?? "";
+  const [draft, setDraft] = useState<string | null>(null);
+  const [before, setBefore] = useState<string | null>(null);
+  const value = draft ?? current;
+  const freshSuggestion = suggested?.trim() && suggested.trim() !== current.trim() ? suggested : null;
+  const comparisonChanged = before != null && before !== current;
   const apply = useApply();
-  useEffect(() => { if (suggested) setValue(suggested); }, [suggested]);
-  const len = value.trim().length;
+  const { state } = apply;
+  const editable = title ? item.titleEditable !== false : item.descriptionReadable;
+  const proposedText = title ? value.trim() : value.replace(/<[^>]+>/g, "").trim();
+  const len = proposedText.length;
+  const dirty = proposedText !== current.trim();
+  const canSend = editable && !comparisonChanged && len >= (title ? 10 : 20) && len <= max && dirty;
+  function useText(text: string) {
+    setBefore((original) => original ?? current);
+    setDraft(text);
+    apply.setState({ confirming: false, busy: false, error: "", done: "" });
+  }
+  async function submit() {
+    if (!canSend || !state.confirming || state.busy) return;
+    const proposed = proposedText;
+    const ok = await apply.send(title
+      ? { field, mlItemId: item.mlItemId, title: proposed, expectedTitle: current }
+      : { field, mlItemId: item.mlItemId, description: proposed, expectedDescription: current },
+    title ? "Título enviado ao Mercado Livre." : "Descrição enviada ao Mercado Livre.");
+    if (ok) {
+      setDraft(null);
+      setBefore(null);
+      onDone(title ? { title: proposed } : { description: proposed, descriptionReadable: true });
+    }
+  }
   return (
-    <div className="improve-field">
+    <section className="improve-field" aria-labelledby={`improve-${field}-heading`}>
       <div className="improve-field-head">
-        <strong>Título</strong>
-        <small className={len > max ? "danger-value" : ""}>{len}/{max}</small>
+        <h3 id={`improve-${field}-heading`}>{label}</h3>
+        <small className={len > max ? "danger-value" : ""}>{len.toLocaleString("pt-BR")}/{max.toLocaleString("pt-BR")} caracteres</small>
       </div>
-      <p className="improve-current">Atual: {item.title}</p>
-      <input className="improve-input" value={value} maxLength={max + 20} onChange={(e) => setValue(e.target.value)} aria-label="Novo título" />
-      {terms.length > 0 && <small className="improve-muted">Os concorrentes usam: {terms.join(", ")}. Use só o que vale para o seu produto.</small>}
-      <ApplyButtons
-        label="Aplicar título"
-        apply={apply}
-        disabled={len < 10 || len > max || value.trim() === item.title}
-        onConfirm={() => void apply.send({ field: "title", mlItemId: item.mlItemId, title: value.trim(), expectedTitle: item.title }, "Título alterado no Mercado Livre.").then((ok) => ok && setTimeout(onDone, 1200))}
-      />
-    </div>
-  );
-}
-
-function DescriptionEditor({ item, suggested }: { item: Quality["item"]; suggested: string | null }) {
-  const [value, setValue] = useState(item.description ?? "");
-  const apply = useApply();
-  useEffect(() => { if (suggested) setValue(suggested); }, [suggested]);
-  return (
-    <div className="improve-field">
-      <div className="improve-field-head">
-        <strong>Descrição</strong>
-        <small>{value.trim().length} caracteres</small>
+      <div className="improve-compare">
+        <div className="improve-read">
+          <strong>{label} atual no Mercado Livre</strong>
+          {title ? <p>{current}</p> : item.descriptionReadable ? (
+            <details><summary>Ver descrição atual</summary><p>{current || "Este anúncio não tem descrição."}</p></details>
+          ) : <p>Descrição atual indisponível. Para evitar sobrescrever um texto que não conseguimos ler, atualize os dados antes de editar.</p>}
+        </div>
+        <div className="improve-read improve-proposal">
+          <strong>Sugestão da IA</strong>
+          {freshSuggestion ? <><p>{freshSuggestion}</p><button type="button" className="vr-btn vr-btn--ghost vr-btn--small" disabled={state.busy || state.confirming || !editable}
+            onClick={() => useText(freshSuggestion)}>{dirty ? `Substituir ${label.toLowerCase()} do editor` : title ? "Usar título sugerido" : "Usar descrição sugerida"}</button></>
+            : <p>{generated ? "Não há uma alternativa para este campo. Se precisar, edite à mão." : "Nenhuma sugestão gerada. Você pode editar à mão."}</p>}
+        </div>
       </div>
-      {!item.descriptionReadable && <p className="improve-muted">Não conseguimos ler a descrição atual pela API.</p>}
-      <textarea className="improve-input" rows={8} value={value} onChange={(e) => setValue(e.target.value)} aria-label="Descrição" />
-      <ApplyButtons
-        label="Aplicar descrição"
-        apply={apply}
-        disabled={value.trim().length < 20 || value.trim() === (item.description ?? "").trim()}
-        onConfirm={() => void apply.send({ field: "description", mlItemId: item.mlItemId, description: value.trim() }, "Descrição alterada no Mercado Livre.")}
-      />
-    </div>
+      {!editable && title && <p className="improve-muted">Este título não pode ser alterado pelo Radar. Priorize a descrição e a ficha técnica.</p>}
+      {!editable && !title && <button type="button" className="vr-btn vr-btn--ghost vr-btn--small improve-refresh" onClick={onRefresh}>Reler descrição no Mercado Livre</button>}
+      {editable && <>
+        <label className="improve-editor">
+          <span>{state.confirming ? `${label} que será ${title ? "enviado" : "enviada"}` : `${label} para editar`}</span>
+          {title ? <input className="improve-input" value={state.confirming ? proposedText : value} maxLength={max + 20} readOnly={state.confirming} onChange={(e) => useText(e.target.value)} />
+            : <textarea className="improve-input" rows={7} value={state.confirming ? proposedText : value} maxLength={max} readOnly={state.confirming} onChange={(e) => useText(e.target.value)} />}
+        </label>
+        {comparisonChanged && <div className="improve-state" role="alert"><p>O conteúdo atual mudou desde que você começou. Seu texto foi preservado; compare as versões antes de enviar.</p>
+          <button type="button" className="vr-btn vr-btn--ghost vr-btn--small" onClick={() => { useText(value); setBefore(current); }}>Já comparei com o conteúdo atual</button></div>}
+        {state.error && <button type="button" className="vr-btn vr-btn--ghost vr-btn--small improve-refresh" onClick={onRefresh}>Reler dados sem apagar minha edição</button>}
+        {terms.length > 0 && <small className="improve-muted">Palavras nas referências: {terms.join(", ")}. Use só o que vale para seu produto.</small>}
+        <ApplyButtons label={`Revisar mudança de ${label.toLowerCase()}`} apply={apply} disabled={!canSend} onConfirm={() => void submit()} />
+      </>}
+    </section>
   );
 }
 
@@ -334,6 +412,7 @@ function AttributesEditor({ item, missing, onDone }: { item: Quality["item"]; mi
             {a.values.length ? (
               <select
                 className="clean-select"
+                disabled={apply.state.confirming}
                 value={values[a.id]?.valueId ?? ""}
                 onChange={(e) => {
                   const v = a.values.find((x) => x.id === e.target.value);
@@ -346,6 +425,7 @@ function AttributesEditor({ item, missing, onDone }: { item: Quality["item"]; mi
             ) : (
               <input
                 className="improve-input"
+                readOnly={apply.state.confirming}
                 placeholder={a.hint ?? ""}
                 value={values[a.id]?.valueName ?? ""}
                 onChange={(e) => setValues((s) => ({ ...s, [a.id]: { valueName: e.target.value } }))}
@@ -355,13 +435,13 @@ function AttributesEditor({ item, missing, onDone }: { item: Quality["item"]; mi
         ))}
       </div>
       <ApplyButtons
-        label={`Salvar ${filled.length || ""} campo(s) no ML`}
+        label={filled.length ? `Revisar ${filled.length} ${filled.length === 1 ? "campo" : "campos"}` : "Revisar ficha técnica"}
         apply={apply}
         disabled={!filled.length}
         onConfirm={() =>
           void apply
             .send({ field: "attributes", mlItemId: item.mlItemId, attributes: filled.map(([id, v]) => ({ id, ...v, valueName: v.valueName.trim() })) }, "Ficha técnica atualizada no Mercado Livre.")
-            .then((ok) => ok && setTimeout(onDone, 1200))
+            .then((ok) => { if (ok) { setValues({}); onDone(); } })
         }
       />
     </section>

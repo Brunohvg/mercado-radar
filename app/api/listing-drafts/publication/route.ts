@@ -16,7 +16,8 @@ import { buildPublicationBody, type PublicationModel } from "@/lib/ml-publicatio
 import { loadSellerPublicationCapabilities } from "@/lib/ml-publication-capabilities";
 import {
   allowsCategoryLogistic, checkNativeListing, isOnlyDocumentedMe1Warning,
-  marketplaceAttributeValue, marketplaceMe2Matches, parseRequiredAttributeRows, readNativeListing, sameDescription, skuKey,
+  marketplaceAttributeValue, marketplaceMe2Matches, parseRequiredAttributeRows, readNativeListing, sameDescription, skuKey, trustedNativeListingPermalink,
+  type NativeListingExpectation,
 } from "@/lib/ml-native-publication";
 import { normalizeSellerPackage, sellerPackageAttributes } from "@/lib/ml-physical-measures";
 import { effectiveMarketplaceFreight, isMe1Conflict, isPublicationRequiredAttribute, marketplaceFreightPolicy, parsePublicationShippingModes,
@@ -26,7 +27,7 @@ export const dynamic = "force-dynamic";
 const IMAGE_ROOT = process.env.RADAR_UPLOAD_DIR || "/app/uploads";
 const schema = z.object({
   id: z.string().cuid(),
-  action: z.enum(["validate", "publish"]),
+  action: z.enum(["validate", "publish", "reconcile"]),
   confirmed: z.boolean().optional(),
   acceptMe2PreviewWarning: z.boolean().optional(),
 });
@@ -49,6 +50,10 @@ const itemData = z.object({
   logisticType: z.enum(["drop_off", "cross_docking", "xd_drop_off", "fulfillment", "self_service"]),
   freeShipping: z.boolean(), weightGrams: z.number().int().positive(),
   heightCm: z.number().positive(), widthCm: z.number().positive(), lengthCm: z.number().positive(),
+});
+const reconcileData = itemData.pick({
+  title: true, description: true, categoryId: true, suggestedPrice: true, stock: true,
+  listingType: true, logisticType: true, freeShipping: true, sku: true,
 });
 type Listing = z.infer<typeof itemData>;
 type Picture = { id: string } | { source: string };
@@ -354,6 +359,57 @@ async function prepare(
   };
   return { body, real, shippingPreview, confirmWarningLogistic };
 }
+type ReconciledDraft = {
+  id: string; workspaceId: string; mlItemId: string | null; status: string;
+  updatedAt: Date; content: unknown; validation: import("@/generated/prisma/client").Prisma.JsonValue;
+};
+async function reconcilePublishedDraft(row: ReconciledDraft, input: { token: string; sellerId: string }) {
+  if (row.status !== "PUBLISHED" || !row.mlItemId || !/^MLB\d+$/.test(row.mlItemId)) {
+    return responseError("Ainda não existe um anúncio confirmado para este rascunho. Não reenvie sem conferir.", 409);
+  }
+  const saved = reconcileData.safeParse(row.content);
+  const validation = row.validation && typeof row.validation === "object" && !Array.isArray(row.validation) ? row.validation : {};
+  const model = validation.model;
+  if (!saved.success || (model !== "LEGACY" && model !== "USER_PRODUCTS")) {
+    return responseError("O Radar não tem os dados de controle para conferir este anúncio sem mudar o rascunho.", 422);
+  }
+  const { data } = saved;
+  const expected: NativeListingExpectation = {
+    itemId: row.mlItemId, sellerId: input.sellerId, categoryId: data.categoryId, title: data.title, model,
+    price: data.suggestedPrice, quantity: data.stock, listingType: data.listingType,
+    logisticType: data.logisticType, freeShipping: data.freeShipping, ...(data.sku ? { sku: data.sku } : {}),
+  };
+  const item = await readNativeListing({ itemId: expected.itemId, accessToken: input.token });
+  if (!item) return responseError("O Mercado Livre ainda não confirmou a consulta deste anúncio. Nenhum estado foi alterado.", 502);
+  const checks = checkNativeListing(item, expected);
+  if (!checks.owned) return responseError("O Mercado Livre não confirmou este anúncio na conta vinculada.", 404);
+  const description = await readNativeListing({ itemId: expected.itemId, accessToken: input.token, description: true });
+  const descriptionAdded = sameDescription(description, data.description);
+  const verified = checks.detailsVerified && checks.shippingVerified && descriptionAdded;
+  const publicationResult = {
+    active: checks.active, paused: checks.paused, status: checks.status,
+    detailsVerified: checks.detailsVerified, shippingVerified: checks.shippingVerified, descriptionAdded,
+    differences: [...checks.differences, ...(!checks.shippingVerified ? ["shipping"] : []), ...(!descriptionAdded ? ["description"] : [])],
+    warningFallback: validation.preflight === "ME2_WARNING_ONLY",
+    permalink: trustedNativeListingPermalink(item),
+    message: !verified
+      ? "Anúncio encontrado no Mercado Livre. Alguns dados não coincidem com o rascunho ou não puderam ser confirmados."
+      : checks.active ? "Anúncio ativo e conferido diretamente no Mercado Livre."
+      : checks.paused ? "Anúncio conferido. Continua pausado no Mercado Livre."
+      : "Dados conferidos, mas o Mercado Livre não confirmou o anúncio como ativo ou pausado.",
+  };
+  // No create, edit, activation, or description write here: only update our
+  // local projection, and refuse to overwrite a concurrently saved outcome.
+  const updated = await prisma.listingDraft.updateMany({
+    where: { id: row.id, workspaceId: row.workspaceId, mlItemId: row.mlItemId, status: "PUBLISHED", updatedAt: row.updatedAt },
+    data: { validation: { ...validation, publicationResult, productExpectation: expected } },
+  });
+  if (!updated.count) return responseError("A situação mudou durante a consulta. Consulte o anúncio novamente.", 409);
+  return NextResponse.json({ reconciled: true, mlItemId: row.mlItemId, ...publicationResult }, {
+    headers: { "cache-control": "no-store" },
+  });
+}
+
 export async function POST(request: Request) {
   // Behind Coolify's reverse proxy, request.url may be an internal
   // 0.0.0.0:3000 address even when the browser is on the public HTTPS domain.
@@ -378,14 +434,20 @@ export async function POST(request: Request) {
     where: { id: parsed.data.id, workspaceId: user.workspaceId },
   });
   if (!row) return responseError("Rascunho não encontrado.", 404);
-  if (row.mlItemId || row.status === "PUBLISHING" || row.status === "PUBLISHED") {
+  if (parsed.data.action !== "reconcile" && (row.mlItemId || row.status === "PUBLISHING" || row.status === "PUBLISHED")) {
     return responseError("O anúncio já foi enviado ou está em processamento. Confira antes de tentar novamente.", 409);
+  }
+  let session;
+  try { session = await getMlSession(); }
+  catch { return responseError("Não foi possível acessar a conta vinculada do Mercado Livre.", 502); }
+  if (session.account.workspaceId !== user.workspaceId) return responseError("Conta Mercado Livre incompatível.", 403);
+  const sellerId = session.account.mercadoLivreUserId;
+  if (parsed.data.action === "reconcile") {
+    try { return await reconcilePublishedDraft(row, { token: session.accessToken, sellerId }); }
+    catch { return responseError("Não foi possível conferir o anúncio. Nenhum anúncio foi criado ou alterado.", 502); }
   }
   const data = itemData.safeParse(row.content);
   if (!data.success) return responseError("O rascunho está incompleto. Salve os campos, foto, preço e ficha técnica.", 422);
-  const session = await getMlSession();
-  if (session.account.workspaceId !== user.workspaceId) return responseError("Conta Mercado Livre incompatível.", 403);
-  const sellerId = session.account.mercadoLivreUserId;
   if (!session.account.scopes?.split(/\s+/).includes("write")) {
     return responseError("A conta vendedora está conectada sem permissão de escrita. Habilite Publicação e sincronização com leitura/escrita no DevCenter e reconecte o vendedor.", 403);
   }
@@ -574,10 +636,10 @@ export async function POST(request: Request) {
       const desc = await readNativeListing({ itemId: product.id, accessToken: session.accessToken, description: true });
       descriptionAdded = sameDescription(desc, data.data.description);
     }
-    const canonicalLink = (observed as { permalink?: unknown } | null)?.permalink;
     const publicationResult = {
-      paused, descriptionAdded, shippingVerified, detailsVerified, warningFallback,
-      permalink: typeof canonicalLink === "string" ? canonicalLink : null,
+      paused, active: checks.active, status: checks.status, descriptionAdded, shippingVerified, detailsVerified, warningFallback,
+      differences: [...checks.differences, ...(!shippingVerified ? ["shipping"] : []), ...(!descriptionAdded ? ["description"] : [])],
+      permalink: trustedNativeListingPermalink(observed),
       message: !paused
         ? "O Mercado Livre criou o anúncio, mas o Radar não confirmou a pausa. Não reenvie; confira o anúncio."
         : !detailsVerified || !shippingVerified

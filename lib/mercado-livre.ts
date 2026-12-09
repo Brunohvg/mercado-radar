@@ -1726,14 +1726,16 @@ export async function getProductAdsCampaigns(input: {
   dateTo: string;
   limit?: number;
   offset?: number;
+  daily?: boolean;
 }) {
   const params = new URLSearchParams({
     limit: String(Math.min(Math.max(input.limit ?? 50, 1), 50)),
     offset: String(Math.max(input.offset ?? 0, 0)),
     date_from: input.dateFrom,
     date_to: input.dateTo,
-    metrics: PRODUCT_ADS_CAMPAIGN_METRICS,
-    metrics_summary: "true",
+    ...(input.daily
+      ? { metrics: "cost,total_amount", aggregation_type: "DAILY" }
+      : { metrics: PRODUCT_ADS_CAMPAIGN_METRICS, metrics_summary: "true" }),
   });
 
   return jsonFetch<{

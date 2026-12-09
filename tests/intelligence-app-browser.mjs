@@ -92,10 +92,12 @@ export async function runBrowserChecks({ base, cookie }) {
       reason: "Sincronize os pedidos dos últimos 30 dias para avaliar", daily: 0,
     }] } }));
     await page.goto(base + "/publicidade");
+    await page.getByRole("heading", { name: "Como os anúncios evoluíram" }).waitFor();
+    await page.getByRole("button", { name: /O que fazer/ }).click();
     await page.getByRole("button", {name:"Sincronizar 30 dias e avaliar"}).waitFor();
     await page.unroute(adsRecommendation);
     assert.equal(await page.locator(".ads-review-budget:visible").count(), 0);
-    await page.getByText("Como o Radar decide?").waitFor();
+    await page.getByRole("heading", { name: "O que revisar nos anúncios" }).waitFor();
     checks++;
     await page.goto(base + "/analisar");
     await page.getByRole("button", {name:/Produto novo ou kit/}).click();

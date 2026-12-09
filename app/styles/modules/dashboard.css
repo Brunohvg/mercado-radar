@@ -714,3 +714,57 @@
   .home-resume-draft strong { grid-row: 2; grid-column: 1; }
   .home-resume-draft span:last-child { grid-row: 1 / span 2; grid-column: 2; }
 }
+
+/* Início: a decisão vem antes dos relatórios. */
+.home-focus { gap: clamp(10px, 2vw, 22px); }
+.home-focus-hero { border-bottom: 1px solid var(--line, #dbe5f0); padding-bottom: 18px; align-items: center; }
+.home-focus-hero h1 { margin: 4px 0 0; font-size: clamp(24px, 3.4vw, 38px); overflow-wrap: anywhere; }
+.home-focus-hero .home-hero-copy > p:last-child { margin-top: 7px; }
+.home-focus-links { display: flex; align-items: stretch; flex-wrap: wrap; gap: 8px; }
+.home-focus-links a { min-height: 42px; }
+.home-focus-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(290px, .9fr); align-items: start; gap: clamp(12px, 2vw, 24px); }
+.home-focus-grid > * { min-width: 0; }
+.home-focus .pilot { min-height: 200px; }
+.home-focus .pilot-head h2, .home-focus-score h2 { font-size: clamp(18px, 2vw, 23px); line-height: 1.22; margin: 4px 0; }
+.home-focus .pilot-list { margin-top: 14px; gap: 9px; }
+.home-focus .pilot-item { background: var(--surface, #fff); border: 1px solid #dce6f0; border-left: 3px solid #6491b9; padding: 12px 14px; border-radius: 12px; }
+.home-focus .pilot-item--risk { border-left-color: #b7494e; }
+.home-focus .pilot-item--warn { border-left-color: #aa6a1d; }
+.home-focus .pilot-headline { font-size: 15px; color: var(--ink-900); }
+.home-focus .pilot-product { margin: 2px 0 6px; color: var(--ink-650, #475569); font-size: 13px; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
+.home-focus .pilot-plain-reason { margin: 0; font-size: 13px; color: #425570; }
+.home-focus .pilot-coverage { margin-top: 12px; }
+.home-focus .pilot-item-side { min-width: 0; max-width: 100%; }
+.home-focus .pilot-item:has(.pilot-inline-action[open]) { grid-template-columns: minmax(0, 1fr); display: grid; }
+.home-focus .pilot-item:has(.pilot-inline-action[open]) .pilot-item-side { align-items: stretch; }
+.home-focus .pilot-inline-action summary { color: #24457b; cursor: pointer; font-weight: 700; padding: 7px 0; }
+.home-focus-score-head { display: grid; gap: 10px; }
+.home-focus-score .vr-segmented { justify-self: start; max-width: 100%; }
+.home-focus-money { display: grid; gap: 12px; margin: 15px 0; }
+.home-focus-money article { display: grid; padding: 13px 14px; gap: 2px; border-radius: 13px; background: #f0f6fd; color: #1c3558; }
+.home-focus-money article:nth-child(2) { background: #eaf5ef; color: #194935; }
+.home-focus-money article > span, .home-focus-money article small { font-size: 13px; }
+.home-focus-money article > strong { font-size: clamp(21px, 2.4vw, 29px); line-height: 1.3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.home-focus-money article > strong.home-focus-loss { color: #9c293b; }
+.home-focus-money .home-delta { margin-top: 4px; }
+.home-focus-score-links { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.home-focus-score-links a { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }
+.home-focus-source { margin-top: 14px; border-top: 1px solid #dce6f0; padding-top: 10px; }
+.home-focus-source summary, .home-focus-drawer summary { cursor: pointer; font-weight: 700; }
+.home-focus-source p { color: #425570; font-size: 13px; margin-top: 7px; }
+.home-focus-drawer { padding: 0; }
+.home-focus-drawer > summary { padding: 14px 18px; }
+.home-focus-drawer > summary > span { display: inline-grid; gap: 3px; vertical-align: middle; }
+.home-focus-drawer > summary small { color: #425570; font-weight: 400; }
+.home-focus-drawer-content { display: grid; gap: 16px; padding: 0 18px 18px; min-width: 0; }
+.home-stock-summary small { color: #425570; }
+.home-tools-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px; }
+@media (max-width: 900px) {
+  .home-focus-grid, .home-tools-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 540px) {
+  .home-focus-hero { align-items: stretch; }
+  .home-focus-links a { flex: 1 1 auto; text-align: center; justify-content: center; }
+  .home-focus .pilot-item { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .home-focus .pilot-item-side { align-items: flex-start; }
+}

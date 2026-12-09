@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
+import type { AdsOriginBreakdown } from "@/lib/ads-origin";
+import { AdsSaleOrigin } from "@/components/ads-sale-origin";
 import type { AdsDay } from "@/lib/ads-daily";
 
 export type AdsTrend = { dateFrom?: string; dateTo?: string; status: string; points: AdsDay[] };
@@ -15,7 +17,7 @@ function dailyDates(from: string, to: string, days: number) {
     .filter((date) => date <= to);
 }
 
-export function AdsPerformance({ days, version, campaign }: { days: 7 | 30; version: number; campaign?: { id: string; name: string } }) {
+export function AdsPerformance({ days, version, campaign, saleOrigins, originsLoading }: { days: 7 | 30; version: number; campaign?: { id: string; name: string }; saleOrigins?: AdsOriginBreakdown; originsLoading?: boolean }) {
   const headingId = useId();
   const [view, setView] = useState<{ days: number; version: number; campaignId?: string; data: AdsTrend | null }>();
   const campaignId = campaign?.id;
@@ -41,6 +43,7 @@ export function AdsPerformance({ days, version, campaign }: { days: 7 | 30; vers
       <div><h2 id={headingId}>{campaign ? "Evolução da campanha: " + campaign.name : "Como os anúncios evoluíram"}</h2><p>Dados diários do Mercado Ads. Faturamento não é lucro.</p></div>
       {trend?.dateFrom && trend.dateTo && <small>{shortDate(trend.dateFrom)} a {shortDate(trend.dateTo)}</small>}
     </div>
+    <AdsSaleOrigin values={saleOrigins} campaign={Boolean(campaign)} loading={originsLoading} />
     {pending ? <p className="pub-empty" role="status">Carregando gráfico…</p> :
       !trend?.points.length || !dates.length ? <p className="pub-empty">{campaign ? "Não foi possível confirmar os dados diários desta campanha. Os totais da conta não foram usados no lugar dela." : "O Mercado Ads não retornou dados diários para este período."}</p> :
       <>

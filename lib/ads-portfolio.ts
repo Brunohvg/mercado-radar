@@ -2,7 +2,7 @@ export type Sponsorship =
   | "unknown"
   | "none"
   | "group"
-  | { spent: number; directUnits: number };
+  | { spent: number; directUnits: number; indirectUnits?: number | null };
 
 export type AdsEvidence = {
   price: number;
@@ -61,7 +61,9 @@ export function assessSponsorship(e: AdsEvidence) {
     !e.orders &&
     typeof e.sponsorship === "object" &&
     e.sponsorship.spent >= ADS_NOISE_SPEND &&
-    e.sponsorship.directUnits === 0
+    e.sponsorship.directUnits === 0 &&
+    e.sponsorship.indirectUnits !== null &&
+    !(e.sponsorship.indirectUnits && e.sponsorship.indirectUnits > 0)
   )
     return result(
       "Pausar e revisar",
@@ -95,12 +97,22 @@ export function assessSponsorship(e: AdsEvidence) {
   // custa menos do que o produto deixa. A margem desejada não bloqueia o anúncio;
   // ela só aparece como referência na tela.
   if (typeof e.sponsorship === "object") {
-    const { spent, directUnits } = e.sponsorship;
+    const { spent, directUnits, indirectUnits } = e.sponsorship;
+    const assisted = indirectUnits != null && indirectUnits > 0;
+    if (indirectUnits === null && (directUnits === 0 || floorMoney(spent / directUnits) > net))
+      return result("Aguardar dados", "O Mercado Ads não informou as vendas indiretas. Confira esses dados antes de sugerir uma pausa.", 0, net);
+    if (assisted && (directUnits === 0 || floorMoney(spent / directUnits) > net))
+      return result(
+        "Aguardar dados",
+        "O Mercado Ads atribuiu " + indirectUnits + " unidade(s) de outros produtos a este anúncio. Não use só as vendas diretas para decidir se deve pausar; confira a margem dessas vendas indiretas.",
+        0,
+        net,
+      );
     if (directUnits === 0)
       return spent >= Math.max(ADS_NOISE_SPEND, net)
         ? result(
             "Pausar e revisar",
-            "Gastou " + brl(spent) + " sem nenhuma venda vinda do anúncio. Pause ou revise o anúncio.",
+            "Gastou " + brl(spent) + " sem nenhuma venda direta atribuída. Pause ou revise o anúncio.",
             0,
             net,
           )
@@ -118,7 +130,7 @@ export function assessSponsorship(e: AdsEvidence) {
         0,
         net,
       );
-    if (perSale <= net / 2 && directUnits >= 5 && e.stock > directUnits)
+    if (perSale <= net / 2 && directUnits >= 5 && e.stock > directUnits && indirectUnits !== null)
       return result(
         "Aumentar orçamento",
         "Cada venda pelo anúncio custa " + brl(perSale) + " e ainda sobram " + brl(net - perSale) + " de lucro. Há espaço para investir mais.",
@@ -200,10 +212,12 @@ export type PortfolioItem = ReturnType<typeof assessSponsorship> & {
   stock: number;
   median: number | null;
   offers: number;
+  adsEvidence?: { directUnits: number; indirectUnits: number | null; spent: number } | null;
   costSuggestion?: { supplierPrice: number; reason: string } | null;
 };
 export type Portfolio = {
   checkedAt: string;
+  evidenceVersion?: number;
   items: PortfolioItem[];
   targetMargin: number;
 };

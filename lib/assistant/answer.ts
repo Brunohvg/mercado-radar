@@ -21,6 +21,7 @@ export type ProductFact = {
     daily: number;
     perUnit: number;
     acosTarget: number | null;
+    evidence?: { directUnits: number; indirectUnits: number | null; spent: number } | null;
   } | null;
 };
 
@@ -38,7 +39,7 @@ export type StoreFacts = {
 };
 
 export type AssistantAnswer = {
-  intent: "STOCK" | "ADS" | "REVENUE" | "PROFIT" | "BEST" | "LOSS" | "TODAY" | "PRODUCT" | "REPUTATION" | "UNKNOWN";
+  intent: "STOCK" | "ADS" | "ADS_ORIGIN" | "REVENUE" | "PROFIT" | "BEST" | "LOSS" | "TODAY" | "PRODUCT" | "REPUTATION" | "UNKNOWN";
   title: string;
   lines: string[];
   product?: { id: string; title: string } | null;
@@ -121,6 +122,10 @@ export function detectDays(question: string, fallback: number) {
 export function detectIntent(question: string): AssistantAnswer["intent"] {
   const q = norm(question);
   if (/\b(reputacao|termometro|cor da (minha )?conta|reclamac|cancelament|atrasad|mercadolider|medalha)/.test(q)) return "REPUTATION";
+  if (/\b(organica?s?|organicos?)\b/.test(q) ||
+      (/\b(vendas?|vendeu|vendi|compras?|pedido|origem)\b/.test(q) &&
+        /\b(veio|vieram|saiu|foram?|atribui\w*|origem|sem|por)\b.{0,38}\b(ads|publicidade|patrocin\w*)\b/.test(q)))
+    return "ADS_ORIGIN";
   if (/\b(estoque|repor|reposicao|comprar|compra|quantos? (preciso|devo)|acaba|durar)/.test(q)) return "STOCK";
   if (/\b(ads|publicidade|patrocin|impulsion|anunciar|anuncio pago|campanha|investir em anuncio|fazer (um )?anuncio)/.test(q)) return "ADS";
   if (/\b(prejuizo|perdendo|perda|nao da lucro|no vermelho)/.test(q)) return "LOSS";
@@ -174,7 +179,7 @@ function adsAnswer(p: ProductFact): AssistantAnswer {
     "Testar Ads": "Sim, vale testar um anúncio pago.",
     "Aumentar orçamento": "Sim. O anúncio que já existe dá lucro e pode receber mais verba.",
     Manter: "Pode manter como está.",
-    "Pausar e revisar": "Não. Hoje o anúncio pago está tirando dinheiro deste produto.",
+    "Pausar e revisar": "Vale pausar ou revisar antes de investir mais.",
     "Revisar oferta": "Ainda não. Primeiro ajuste o anúncio: as pessoas visitam, mas pouca gente compra.",
     "Sem aporte": "Não agora.",
     "Aguardar dados": "Ainda não dá para decidir com segurança.",
@@ -186,6 +191,9 @@ function adsAnswer(p: ProductFact): AssistantAnswer {
         (a.acosTarget != null ? " e ACOS máximo de " + num(a.acosTarget, 1) + "%" : "") +
         ". ACOS é quanto do valor da venda vai para o anúncio.",
     );
+  if (a.evidence) lines.push("Em 30 dias: " + brl(a.evidence.spent) + " em Ads, " + num(a.evidence.directUnits) +
+    " unidade(s) atribuída(s) diretamente; " + (a.evidence.indirectUnits == null ? "indiretas não informadas" :
+    num(a.evidence.indirectUnits) + " atribuída(s) indiretamente em outros produtos") + ".");
   if (p.profitPerUnit != null)
     lines.push("Cada venda deste produto deixa " + brl(p.profitPerUnit) + " de lucro antes do anúncio.");
   return { ...base, lines };
@@ -201,6 +209,20 @@ export function answerQuestion(question: string, facts: StoreFacts): AssistantAn
     lines,
     candidates: candidates.map((c) => ({ id: c.id, title: c.title })),
   });
+
+  if (intent === "ADS_ORIGIN") {
+    const evidence = product?.ads?.evidence;
+    return {
+      intent,
+      title: "Origem da venda",
+      lines: [
+        "O Mercado Ads informa totais, mas não identifica se um pedido específico veio de publicidade. Sem confirmação, o Radar não marca o pedido como orgânico.",
+        ...(evidence && product ? ["Para " + product.title + ", o Mercado Ads informa " + num(evidence.directUnits) +
+          " unidade(s) atribuída(s) diretamente nos últimos 30 dias. Esse total não identifica o seu pedido."] : []),
+      ],
+      link: { href: "/publicidade", label: "Conferir em Publicidade" },
+    };
+  }
 
   if (intent === "STOCK") {
     const days = detectDays(question, 15);

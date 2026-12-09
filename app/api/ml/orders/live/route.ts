@@ -74,6 +74,8 @@ export async function GET(request: Request) {
         at: o.dateCreated.toISOString(),
         status: o.status,
         statusLabel: orderStatusLabel(o.status),
+        // Product Ads exposes aggregate metrics, not the attribution of this order.
+        saleOrigin: null,
         shipment: shipmentStatusLabel(shipments.get(o.id)),
         buyer: o.buyerNickname,
         total: Number(o.totalAmount),

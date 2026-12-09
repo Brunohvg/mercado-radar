@@ -88,3 +88,11 @@ test("does not suggest an ads test that only pays off below 5% ACOS", () => {
   assert.equal(r.daily, 0);
   assert.match(r.reason, /ACOS/);
 });
+
+test("venda indireta confirmada impede sugerir pausa só pelas vendas diretas", () => {
+  for (const directUnits of [0, 1]) {
+    const result = assess({ ...base, sponsorship: { spent: 24, directUnits, indirectUnits: 3 } });
+    assert.equal(result.action, "Aguardar dados");
+    assert.match(result.reason, /margem dessas vendas indiretas/);
+  }
+});

@@ -66,7 +66,7 @@ export async function loadStoreFacts(session: Session): Promise<StoreFacts> {
         // Lucro por unidade só das vendas com custo apurado.
         profitPerUnit: known && row.units - row.unitsWithoutCost > 0 ? Math.round((row.profit! / (row.units - row.unitsWithoutCost)) * 100) / 100 : null,
         cost: p.supplierPrice == null ? null : Number(p.supplierPrice) * (1 - Number(p.discountPercent) / 100),
-        ads: ad ? { action: ad.action, reason: ad.reason, daily: ad.daily, perUnit: ad.perUnit, acosTarget: ad.acosTarget ?? null } : null,
+        ads: ad ? { action: ad.action, reason: ad.reason, daily: ad.daily, perUnit: ad.perUnit, acosTarget: ad.acosTarget ?? null, evidence: ad.adsEvidence ?? null } : null,
       };
     }),
   };

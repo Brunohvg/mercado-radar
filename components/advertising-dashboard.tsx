@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Portfolio, PortfolioItem } from "@/lib/ads-portfolio";
 import type { AdsMarginResult } from "@/lib/ads-margin";
+import type { AdsOriginBreakdown } from "@/lib/ads-origin";
 import { AdsPerformance } from "@/components/ads-performance";
 import { groupListings, type ListingGroup } from "@/lib/listing-groups";
 
@@ -23,6 +24,7 @@ type Campaign = {
   status: string;
   budget: number | null;
   metricsConfirmed?: boolean;
+  saleOrigins?: AdsOriginBreakdown;
   metrics: { cost: number; totalAmount: number; acos: number };
 };
 
@@ -37,6 +39,7 @@ type AdsPayload = {
     cost: number;
     total_amount: number;
     units_quantity: number;
+    saleOrigins?: AdsOriginBreakdown;
     realizedProfitBeforeAds: number;
     realizedProfitAfterAds: number | null;
     profitCoveragePercent: number;
@@ -228,7 +231,7 @@ export function AdvertisingDashboard() {
           <article className="clean-kpi-card"><span>Orçamento médio por dia</span><strong>{totalBudget != null && !loadingStats ? money.format(totalBudget) : "—"}</strong><small>{active.length ? active.length + " campanha(s) ativa(s) · valor configurado" : "Campanhas ativas · valor configurado"}</small></article>
           <article className={"clean-kpi-card " + (postAds != null && postAds < 0 ? "radar-loss" : "")}><span>Resultado dos pedidos após Ads</span><strong>{postAds != null && !loadingStats ? money.format(postAds) : "A apurar"}</strong><small>{postAds == null ? "Precisa de custos completos e gasto confirmado." : "Vendas com e sem publicidade. Não é o lucro da campanha."}</small></article>
         </section>
-        <AdsPerformance days={days} version={version} />
+        <AdsPerformance days={days} version={version} saleOrigins={loadingStats ? undefined : summary?.saleOrigins} originsLoading={loadingStats} />
         <section className="clean-panel pub-overview-next">
           <div><h2>Próxima revisão</h2><p>{loading ? "Conferindo a base dos últimos 30 dias." : hiddenSignal ? "Conecte ou atualize os dados antes de tomar uma decisão." : decisionSignals.length ? decisionSignals.length + " anúncio(s) com um ponto para revisar." : "Nenhum ajuste foi sinalizado com os dados disponíveis."}</p></div>
           <button type="button" className="clean-secondary" onClick={() => setSection("decisions")}>Ver o que fazer</button>
@@ -312,6 +315,7 @@ export function AdvertisingDashboard() {
                 <div>
                   <strong>{i.title}</strong>
                   <p>{i.reason}</p>
+                  {i.adsEvidence && <small>{money.format(i.adsEvidence.spent)} em Ads · {integer.format(i.adsEvidence.directUnits)} un. diretas{ i.adsEvidence.indirectUnits == null ? " · indiretas não informadas" : " · " + integer.format(i.adsEvidence.indirectUnits) + " un. indiretas"}</small>}
                 </div>
                 {i.reason.startsWith("Revise custos") && i.costSuggestion ? (
                   <div className="ads-cost-suggestion">
@@ -350,7 +354,7 @@ export function AdvertisingDashboard() {
               {c.id && /^\d{1,20}$/.test(c.id) && <button type="button" className="clean-secondary pub-campaign-view" aria-expanded={openCampaign === c.id} onClick={() => setOpenCampaign(openCampaign === c.id ? null : c.id)}>
                 {openCampaign === c.id ? "Fechar gráficos" : "Ver gráficos da campanha"}
               </button>}
-              {c.id && openCampaign === c.id && <AdsPerformance days={days} version={version} campaign={{ id: c.id, name: c.name }} />}
+              {c.id && openCampaign === c.id && <AdsPerformance days={days} version={version} campaign={{ id: c.id, name: c.name }} saleOrigins={c.saleOrigins} />}
             </li>;
           })}
         </ul>}

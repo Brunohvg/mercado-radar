@@ -127,7 +127,8 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.getByRole("heading", { name: "Não foi possível carregar as prioridades" }).waitFor();
     offline = false;
     await page.getByRole("button", { name: "Tentar novamente" }).click();
-    await page.getByRole("heading", { name: "Nada urgente hoje" }).waitFor();
+    await page.getByRole("heading", { name: "O que merece atenção" }).waitFor();
+    await page.getByText(/Ainda não há uma prioridade confirmada/).waitFor();
     await page.unroute("**/api/pilot/briefing");
     checks++;
     await page.goto(base + "/reposicao");

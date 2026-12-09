@@ -15,6 +15,7 @@ import {
 import { calculateSearchOpportunityScore } from "@/lib/opportunity-intelligence";
 import { prisma } from "@/lib/prisma";
 import { getMarketInsights } from "@/lib/market-intel";
+import { opportunityTerms as tokens, matchesOpportunitySearch, opportunitySimilarity as similarity } from "@/lib/opportunity-relevance";
 import { bestSellerPriceBand, categoryBestSellers } from "@/lib/market-highlights";
 
 export const dynamic = "force-dynamic";
@@ -24,76 +25,6 @@ const schema = z.object({
   categoryId: z.string().trim().min(3).max(40).optional(),
   limit: z.coerce.number().int().min(8).max(24).default(16),
 });
-
-const STOPWORDS = new Set([
-  "de",
-  "da",
-  "do",
-  "das",
-  "dos",
-  "com",
-  "sem",
-  "para",
-  "por",
-  "em",
-  "um",
-  "uma",
-  "kit",
-  "pacote",
-  "un",
-  "und",
-  "unid",
-  "unidade",
-  "unidades",
-  "novo",
-  "nova",
-  "original",
-  "cor",
-]);
-
-function normalize(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
-function tokens(value: string) {
-  return normalize(value)
-    .split(/\s+/)
-    .filter((token) => token.length >= 2 && !STOPWORDS.has(token));
-}
-
-function criticalTokens(value: string) {
-  return tokens(value).filter((token) => /\d/.test(token));
-}
-
-function similarity(query: string, title: string) {
-  const queryTokens = [...new Set(tokens(query))];
-  const titleTokens = new Set(tokens(title));
-  const queryCritical = [...new Set(criticalTokens(query))];
-  const titleCritical = new Set(criticalTokens(title));
-
-  if (!queryTokens.length) return 0;
-
-  const matches = queryTokens.filter((token) => titleTokens.has(token)).length;
-  const coverage = matches / queryTokens.length;
-
-  const criticalCoverage =
-    queryCritical.length === 0
-      ? 1
-      : queryCritical.filter((token) => titleCritical.has(token)).length /
-        queryCritical.length;
-
-  const missingCritical = queryCritical.some(
-    (token) => !titleCritical.has(token),
-  );
-
-  const base = coverage * 0.76 + criticalCoverage * 0.24;
-  return Math.max(0, Math.min(1, missingCritical ? base * 0.5 : base));
-}
 
 function percentile(sorted: number[], p: number) {
   if (!sorted.length) return null;
@@ -120,7 +51,7 @@ function competitionLevel(uniqueSellers: number) {
 }
 
 export async function POST(request: Request) {
-  const parsed = schema.safeParse(await request.json());
+  const parsed = schema.safeParse(await request.json().catch(() => null));
 
   if (!parsed.success) {
     return NextResponse.json(
@@ -165,12 +96,12 @@ export async function POST(request: Request) {
       select: { id: true, title: true, lastPrice: true, lastSeenAt: true, sellerName: true },
       orderBy: { lastSeenAt: "desc" }, take: 300,
     }) : [];
-    const matches = observedRows.filter(row => queryTerms.every(term => tokens(row.title).includes(term)))
+    const matches = observedRows.filter(row => matchesOpportunitySearch(query, row.title))
       .slice(0, limit).map(row => ({ id: row.id, title: row.title, price: Number(row.lastPrice), at: row.lastSeenAt, seller: row.sellerName }));
     const live = await searchMarketplaceDirect({accessToken: session.accessToken, query, limit: 24}).catch(() => []);
     const references = new Map(matches.map(row => [row.id, {...row, source: "Captura do Radar"}]));
     for (const offer of live) {
-      if (!queryTerms.length || !queryTerms.every(term => tokens(offer.title).includes(term)) ||
+      if (!matchesOpportunitySearch(query, offer.title) ||
           offer.currencyId !== "BRL" || !(offer.price > 0) || offer.sellerId === session.account.mercadoLivreUserId) continue;
       references.set(offer.id, {id:offer.id, title:offer.title, price:offer.price, at:new Date(), seller:offer.sellerId, source:"Busca do Mercado Livre"});
     }
@@ -193,7 +124,7 @@ export async function POST(request: Request) {
         catalogPosition: index + 1,
         similarity: similarity(query, product.name),
       }))
-      .filter((product) => product.similarity >= 0.28)
+      .filter((product) => matchesOpportunitySearch(query, product.name))
       .sort((a, b) => {
         const relevance = b.similarity - a.similarity;
         if (Math.abs(relevance) > 0.08) return relevance;
@@ -201,32 +132,30 @@ export async function POST(request: Request) {
       })
       .slice(0, Math.min(16, limit));
 
-    // Sem comparável exato, os mais vendidos da categoria ainda dão preço e demanda reais.
-    const categoryFallback = async () => {
-      if (!categoryId) return { bestSellers: [], bestSellersBand: null };
-      const bestSellers = await categoryBestSellers({ accessToken: session.accessToken, categoryId, limit: 12, sellerId: session.account.mercadoLivreUserId }).catch(() => []);
-      return { bestSellers, bestSellersBand: bestSellerPriceBand(bestSellers) };
+    // A category prediction is a lookup hint, not a comparable offer. Never substitute a whole
+    // category for the query; any fallback item must also match the buyer's search.
+    const noResults = async (message: string) => {
+      const grounded = categorySource === "USER" || observed.length > 0 || rankedCatalog.length > 0;
+      const bestSellers = categoryId && grounded ? (await categoryBestSellers({
+        accessToken: session.accessToken, categoryId, limit: 12, sellerId: session.account.mercadoLivreUserId,
+      }).catch(() => [])).filter((row) =>
+        row.price != null && row.price > 0 && !row.own && matchesOpportunitySearch(query, row.title)) : [];
+      return NextResponse.json({
+        bestSellers, bestSellersBand: bestSellerPriceBand(bestSellers),
+        generatedAt: new Date().toISOString(), query, source: "CATALOG_SEARCH", observed,
+        category: {
+          id: bestSellers.length ? categoryId : null,
+          name: bestSellers.length ? categoryName : null,
+          source: categorySource,
+        },
+        summary: null, opportunities: [], extensionRecommended: true, message,
+      });
     };
 
     if (!rankedCatalog.length) {
-      const fallback = await categoryFallback();
-      return NextResponse.json({
-        ...fallback,
-        generatedAt: new Date().toISOString(),
-        query,
-        source: "CATALOG_SEARCH",
-        observed,
-        category: {
-          id: categoryId,
-          name: categoryName,
-          source: categorySource,
-        },
-        summary: null,
-        opportunities: [],
-        extensionRecommended: true,
-        message: catalogUnavailable ? "O catálogo do Mercado Livre está indisponível agora." :
-          "O buscador oficial de produtos não encontrou comparáveis de catálogo. Para anúncios tradicionais e todos os resultados do marketplace, use a Extensão Radar diretamente na busca do Mercado Livre.",
-      });
+      return noResults(catalogUnavailable
+        ? "O catálogo do Mercado Livre não respondeu. Isso não significa que não existam ofertas para o produto."
+        : "Não encontrei fichas de catálogo compatíveis com o termo. Isso não é sinal de baixa demanda.");
     }
 
     const productDetails = await Promise.all(
@@ -265,7 +194,7 @@ export async function POST(request: Request) {
             ? winnerId
             : (fallback?.itemId ?? null);
 
-        if (!itemId || !/^MLB\d+$/i.test(itemId)) return null;
+        if (!itemId || !/^MLB\d+$/i.test(itemId) || !matchesOpportunitySearch(query, detail?.name ?? product.name)) return null;
         const usingFallback = itemId !== winnerId;
 
         return {
@@ -295,24 +224,7 @@ export async function POST(request: Request) {
       );
 
     if (!winnerCandidates.length) {
-      const fallback = await categoryFallback();
-      return NextResponse.json({
-        ...fallback,
-        generatedAt: new Date().toISOString(),
-        query,
-        source: "CATALOG_SEARCH",
-        observed,
-        category: {
-          id: categoryId,
-          name: categoryName,
-          source: categorySource,
-        },
-        summary: null,
-        opportunities: [],
-        extensionRecommended: true,
-        message:
-          "Encontramos produtos de catálogo, mas o Mercado Livre não liberou ofertas utilizáveis para o seu aplicativo nesta busca (nem o vencedor nem a lista de ofertas). Abra a busca no Mercado Livre com a Extensão Radar para analisar os anúncios visíveis.",
-      });
+      return noResults("Achei fichas parecidas, mas não consegui confirmar anúncios e preços suficientes no catálogo.");
     }
 
     const itemIds = [...new Set(winnerCandidates.map((item) => item.itemId))];
@@ -329,6 +241,7 @@ export async function POST(request: Request) {
 
     const detailById = new Map(details.map((item) => [item.id, item]));
 
+    const seenCandidates = new Set<string>();
     const candidates = winnerCandidates
       .map((candidate, index) => {
         const item = detailById.get(candidate.itemId);
@@ -345,8 +258,15 @@ export async function POST(request: Request) {
         };
       })
       .filter(
-        (candidate) => Number.isFinite(candidate.price) && candidate.price > 0,
-      );
+        (candidate) => Number.isFinite(candidate.price) && candidate.price > 0 &&
+          (candidate.sellerId ?? candidate.item?.sellerId) !== session.account.mercadoLivreUserId &&
+          (!candidate.item?.title || matchesOpportunitySearch(query, candidate.item.title)),
+      ).filter((candidate) => {
+        if (seenCandidates.has(candidate.itemId)) return false;
+        seenCandidates.add(candidate.itemId);
+        return true;
+      });
+    if (!candidates.length) return noResults("Achei fichas parecidas, mas ainda não tenho preços comparáveis confirmados.");
 
     const prices = candidates.map((item) => item.price).sort((a, b) => a - b);
 

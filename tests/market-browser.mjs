@@ -461,6 +461,8 @@ try {
       );
       await page.goto(base + "/opportunities?q=kit");
       await page.locator(".opp-row").first().waitFor();
+      await page.getByRole("heading", {name:"Há preços, mas a amostra é pequena",exact:true}).waitFor();
+      await page.getByRole("link", {name:"Ver ofertas e preços",exact:true}).waitFor();
       assert.match(
         await page.locator(".opp-row").first().innerText(),
         /Excelente.*demanda histórica[\s\S]*Receita de referência · catálogo[\s\S]*Potencial forte/,
@@ -497,6 +499,34 @@ try {
       }
     },
   );
+  await check("busca sem comparáveis aponta o próximo passo e não troca fita por discos", async () => {
+    await page.unroute("**/api/ml/opportunity-search");
+    await page.unroute("**/api/ml/opportunity-trends");
+    let trendCalls = 0;
+    await page.route("**/api/ml/opportunity-trends", (route) => {
+      trendCalls += 1;
+      return route.fulfill({ json: { trends: [{ keyword: "iphone 15", position: 1 }] } });
+    });
+    await page.route("**/api/ml/opportunity-search", (route) => route.fulfill({ json: {
+      generatedAt: stamp, query: "fita floral", category: { id: "MLB123", name: "Música", source: "PREDICTED" },
+      summary: null, observed: [], opportunities: [],
+      bestSellers: [{ id: "MLB12345678", title: "Disco de vinil", price: 90, position: 1 }],
+      message: "O catálogo não retornou fichas compatíveis.",
+    }}));
+    await page.setViewportSize({width: 320,height: 850});
+    await page.goto(base + "/opportunities?q=fita+floral");
+    await page.getByRole("heading", {name:"Ainda não dá para decidir", exact:true}).waitFor();
+    assert.equal(await page.getByText("Disco de vinil", { exact: true }).count(), 0);
+    assert.equal(await page.getByText("O que mais vende em Música", { exact: true }).count(), 0);
+    assert.equal(await page.getByRole("link", { name:/Ver busca no Mercado Livre/ }).getAttribute("href"), "https://lista.mercadolivre.com.br/fita-floral");
+    assert.equal(trendCalls, 0);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.getByRole("button", {name:"Limpar busca",exact:true}).click();
+    assert.equal(new URL(page.url()).searchParams.has("q"), false);
+    await page.getByText("Explorar ideias sem um produto em mente", {exact:true}).click();
+    await page.getByRole("button", {name:/iphone 15/}).waitFor();
+    assert.equal(trendCalls, 1);
+  });
   const competitionItems = [2, 4, 6, 8, 10].map((quantity, index) => ({
     id: "MLB777000" + String(index).padStart(3, "0"),
     title: `Kit ${quantity} Canetas Fantasminha Montovani Azul`,

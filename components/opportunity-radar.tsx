@@ -1,5 +1,6 @@
 "use client";
 
+import { matchesOpportunitySearch } from "@/lib/opportunity-relevance";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { assessMarket } from "@/lib/market-assessment";
 import {
@@ -241,30 +242,33 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
   const [trends, setTrends] = useState<Trend[]>([]);
   const [categoryTrends, setCategoryTrends] = useState<Array<{ categoryId: string; name: string | null; keywords: string[] }>>([]);
   const [loading, setLoading] = useState(false);
-  const [trendsLoading, setTrendsLoading] = useState(true);
+  const [trendsLoading, setTrendsLoading] = useState(false);
+  const [ideasOpen, setIdeasOpen] = useState(false);
+  const [trendsLoaded, setTrendsLoaded] = useState(false);
   const [error, setError] = useState("");
   const [monitored, setMonitored] = useState<Set<string>>(new Set());
   const [monitoringId, setMonitoringId] = useState<string | null>(null);
 
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [sort, setSort] = useState<SortKey>("SCORE");
-  const [filtersOpen, setFiltersOpen] = useState(true);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const searchController = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    // em tela estreita o painel começa recolhido para não empurrar os resultados
-    if (typeof window !== "undefined" && window.innerWidth < 900)
-      setFiltersOpen(false);
-  }, []);
+  useEffect(() => () => searchController.current?.abort(), []);
 
   const searchRun = useRef(0);
   const runSearch = useCallback(async (term: string) => {
-    const run = ++searchRun.current;
     const normalized = term.trim();
     if (normalized.length < 2) {
       setError("Digite pelo menos 2 caracteres para pesquisar.");
       return;
     }
 
+    const run = ++searchRun.current;
+    searchController.current?.abort();
+    const controller = new AbortController();
+    searchController.current = controller;
+    setQuery(normalized);
     setLoading(true);
     setData(null);
     setError("");
@@ -272,6 +276,7 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
     try {
       const response = await fetch("/api/ml/opportunity-search", {
         method: "POST",
+        signal: controller.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           query: normalized,
@@ -280,7 +285,7 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
       });
 
       const payload = await response.json();
-      if (run !== searchRun.current) return;
+      if (controller.signal.aborted || run !== searchRun.current) return;
 
       if (!response.ok) {
         throw new Error(payload.error ?? "Falha ao pesquisar oportunidades.");
@@ -295,7 +300,7 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
       url.searchParams.set("q", normalized);
       window.history.replaceState({}, "", url);
     } catch (caught) {
-      if (run !== searchRun.current) return;
+      if (controller.signal.aborted || run !== searchRun.current) return;
       setError(
         caught instanceof Error
           ? caught.message
@@ -329,23 +334,6 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
       }
     }
 
-    async function loadTrends() {
-      setTrendsLoading(true);
-      try {
-        const response = await fetch("/api/ml/opportunity-trends", {
-          cache: "no-store",
-        });
-        const payload = await response.json();
-        if (!cancelled && response.ok) {
-          setTrends(payload.trends ?? []);
-          setCategoryTrends(payload.categoryTrends ?? []);
-        }
-      } finally {
-        if (!cancelled) setTrendsLoading(false);
-      }
-    }
-
-    void loadTrends();
     void loadMonitored();
 
     const initialQuery = new URLSearchParams(window.location.search)
@@ -361,6 +349,38 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
       cancelled = true;
     };
   }, [runSearch]);
+
+  useEffect(() => {
+    if (!ideasOpen || trendsLoaded) return;
+    const controller = new AbortController();
+    setTrendsLoading(true);
+    void fetch("/api/ml/opportunity-trends", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => response.ok ? await response.json() : null)
+      .then((payload) => {
+        if (!controller.signal.aborted) {
+          setTrendsLoading(false);
+          setTrends(payload?.trends ?? []);
+          setCategoryTrends(payload?.categoryTrends ?? []);
+          setTrendsLoaded(true);
+        }
+      })
+      .catch(() => { if (!controller.signal.aborted) { setTrendsLoading(false); setTrendsLoaded(true); } })
+      .finally(() => { if (!controller.signal.aborted) setTrendsLoading(false); });
+    return () => controller.abort();
+  }, [ideasOpen, trendsLoaded]);
+
+  function clearSearch() {
+    ++searchRun.current;
+    searchController.current?.abort();
+    setQuery("");
+    setData(null);
+    setError("");
+    setLoading(false);
+    setIdeasOpen(false);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("q");
+    window.history.replaceState({}, "", url);
+  }
 
   const all = useMemo(() => data?.opportunities ?? [], [data]);
   const avail = useMemo(() => availability(all), [all]);
@@ -470,14 +490,22 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
 
   const summary = data?.summary ?? null;
   const measuredCount = all.filter((i) => i.rhythm === "MEDIDO").length;
+  const observedCount = data?.observed?.length ?? 0;
+  const comparableBest = data?.bestSellers?.filter((row) => row.price != null && row.price > 0 &&
+    !row.own && matchesOpportunitySearch(data.query, row.title)) ?? [];
+  const offers = new Set([...all.map((item) => item.id), ...(data?.observed ?? []).map((item) => item.id),
+    ...comparableBest.map((item) => item.id)]).size;
+  const narrowSample = offers > 0 && offers < 3;
+  const liveObserved = data?.observed?.some((row) => row.daily != null) ?? false;
+  const directSearch = data ? "https://lista.mercadolivre.com.br/" + encodeURIComponent(data.query.trim().replace(/\s+/g, "-")) : "";
 
   return (
     <section className="opportunity-page">
       <header className="page-header clean-page-header opportunity-page-header">
         <div>
           <p className="vr-eyebrow">Oportunidades</p>
-          <h1>O que vale a pena vender</h1>
-          <p className="opp-lead">Escreva um produto ou toque num termo em alta. O Radar mostra preço, concorrência e o que mais vende, com dados do Mercado Livre.</p>
+          <h1>O que vale estudar para revender</h1>
+          <p className="opp-lead">Pesquise um produto para ver preços de ofertas parecidas e entender o que falta confirmar antes de comprar estoque.</p>
         </div>
       </header>
 
@@ -512,8 +540,15 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
           <button type="submit" className="primary" disabled={loading}>
             {loading ? "Lendo mercado..." : "Pesquisar"}
           </button>
+          {(data || query || error) && <button type="button" className="clean-secondary" onClick={clearSearch}>Limpar busca</button>}
         </form>
+      </section>
 
+      {!loading && !data && !error && !query && <details className="clean-panel opp-discovery" onToggle={(event) => setIdeasOpen(event.currentTarget.open)}>
+        <summary>Explorar ideias sem um produto em mente</summary>
+        <p>Termos em alta são sugestões para pesquisar, não indicações de compra.</p>
+        {ideasOpen && <>
+        {discovery}
         <div className="opportunity-trends">
           <span>
             {trendsLoading ? "Lendo tendências..." : "Em alta no Mercado Livre"}
@@ -543,7 +578,8 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
             ))}
           </div>
         ))}
-      </section>
+        </>}
+      </details>}
 
       {error && (
         <div className="error opportunity-error" role="alert">
@@ -562,6 +598,23 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
           <div className="opportunity-loading-card" />
         </section>
       )}
+
+      {!loading && data && <section className="clean-panel opp-decision" aria-labelledby="opp-decision-title">
+        <div>
+          <p className="vr-eyebrow">Sua pesquisa · {data.query}</p>
+          <h2 id="opp-decision-title">{!offers ? "Ainda não dá para decidir" : narrowSample ? "Há preços, mas a amostra é pequena" : "Há ofertas para comparar"}</h2>
+          <p>{offers ? `${offers} ${offers === 1 ? "oferta parecida" : "ofertas parecidas"} na amostra. ` : ""}
+            {offers ? (measuredCount || liveObserved ? "Parte da amostra tem histórico de vendas." : "Ainda não há histórico recente suficiente para confirmar o ritmo de vendas.")
+              : data.message ?? "Não consegui confirmar ofertas comparáveis."}</p>
+          {offers > 0 && <p>Antes de comprar, compare embalagens iguais, confirme o custo do fornecedor e calcule o lucro.</p>}
+        </div>
+        <div className="vr-actions">
+          {offers > 0 && <a className="clean-primary" href={observedCount ? "#opp-observed" : summary ? "#opp-comparables" : "#opp-best-title"}>Ver ofertas e preços</a>}
+          {offers >= 3 && <a className="clean-secondary" href={"/onde-comprar?q=" + encodeURIComponent(data.query)}>Cotar fornecedores</a>}
+          <a className={offers ? "clean-secondary" : "clean-primary"} href={directSearch} target="_blank" rel="noreferrer">Ver busca no Mercado Livre ↗</a>
+          {!offers && <a className="clean-secondary" href="/extensao">Como registrar ofertas com a extensão</a>}
+        </div>
+      </section>}
 
       {!loading && summary && (
         <>
@@ -584,7 +637,7 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
             </span>
           </div>
 
-          <section className="opp-strip" aria-label="Resumo do mercado">
+          <section id="opp-comparables" className="opp-strip" aria-label="Resumo do mercado">
             <div className="opp-strip__cell is-main">
               <span>Preço mediano</span>
               <strong className="num">
@@ -1178,7 +1231,7 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
       )}
 
       {!loading && !!data?.observed?.length && (
-        <section className="clean-panel">
+        <section id="opp-observed" className="clean-panel">
           <h2>Preços observados para “{data.query}”</h2>
           <p>{data.observed.length} anúncios de concorrentes registrados nos últimos sete dias. Confira a composição do kit antes de comparar preços.</p>
           <ul className="ads-margin-list">{data.observed.map(row =>
@@ -1189,18 +1242,15 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
               <p><a href={"/onde-comprar?q=" + encodeURIComponent(row.title)}>Pesquisar fornecedores</a></p></div></li>)}</ul>
         </section>
       )}
-      {!loading && data && !data.summary && !!data.bestSellers?.length && (
+      {!loading && data && !data.summary && comparableBest.length > 0 && (
         <section className="clean-panel opp-best" aria-labelledby="opp-best-title">
           <p className="vr-eyebrow">Referência real do mercado</p>
-          <h2 id="opp-best-title">O que mais vende {data.category?.name ? "em " + data.category.name : "nesta categoria"}</h2>
+          <h2 id="opp-best-title">Mais vendidos que correspondem à busca</h2>
           <p>
-            Não achei ofertas iguais a “{data.query}” no catálogo, então trouxe os mais vendidos da categoria no Mercado Livre.
-            {data.bestSellersBand && (
-              <> O comprador paga, no meio da lista, <strong>{money.format(data.bestSellersBand.median)}</strong> (a maioria entre {money.format(data.bestSellersBand.p25)} e {money.format(data.bestSellersBand.p75)}).</>
-            )}
+            Estes anúncios têm termos compatíveis com “{data.query}”. Confira medidas e quantidades antes de comparar.
           </p>
           <ol className="opp-best-list">
-            {data.bestSellers.map((row) => (
+            {comparableBest.map((row) => (
               <li key={row.id}>
                 <span className="opp-best-pos">{row.position}º</span>
                 {row.thumbnail ? <img src={row.thumbnail} alt="" loading="lazy" /> : <span className="opp-best-thumb" aria-hidden="true" />}
@@ -1218,16 +1268,6 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
           </ol>
         </section>
       )}
-      {!loading && data && !data.summary && !data.bestSellers?.length && (
-        <section className="clean-panel opportunity-no-result">
-          <h2>{data.observed?.length ? "Ampliar a amostra" : `Sem preços comparáveis para “${data.query}”`}</h2>
-          <p>{data.message}</p>
-          <div className="vr-actions"><a className="clean-primary" href={"https://lista.mercadolivre.com.br/" + encodeURIComponent(data.query.trim().replace(/\s+/g, "-"))} target="_blank" rel="noreferrer">Ver ofertas no Mercado Livre ↗</a>
-          <a className="clean-secondary" href="/extensao">Registrar ofertas com a extensão</a></div>
-        </section>
-      )}
-
-      {!loading && !data && discovery}
     </section>
   );
 }

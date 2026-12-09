@@ -149,11 +149,6 @@ type SearchPayload = {
   };
 };
 
-type Trend = {
-  keyword: string;
-  position: number;
-};
-
 const money = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
@@ -241,15 +236,10 @@ const TOGGLES: Array<{ key: ToggleKey; label: string }> = [
   { key: "highEvidence", label: "Alta confiança" },
 ];
 
-export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode }) {
+export function OpportunityRadar() {
   const [query, setQuery] = useState("");
   const [data, setData] = useState<SearchPayload | null>(null);
-  const [trends, setTrends] = useState<Trend[]>([]);
-  const [categoryTrends, setCategoryTrends] = useState<Array<{ categoryId: string; name: string | null; keywords: string[] }>>([]);
   const [loading, setLoading] = useState(false);
-  const [trendsLoading, setTrendsLoading] = useState(false);
-  const [ideasOpen, setIdeasOpen] = useState(false);
-  const [trendsLoaded, setTrendsLoaded] = useState(false);
   const [error, setError] = useState("");
   const [monitored, setMonitored] = useState<Set<string>>(new Set());
   const [referenceText, setReferenceText] = useState("");
@@ -345,7 +335,7 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
           );
         }
       } catch {
-        // Monitoring is optional for opportunity discovery.
+        // Monitoring is optional for price comparison.
       }
     }
 
@@ -357,33 +347,12 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
     if (initialQuery) {
       setQuery(initialQuery);
       void runSearch(initialQuery);
-    } else if (entry.get("explorar") === "1") {
-      setIdeasOpen(true);
     }
 
     return () => {
       cancelled = true;
     };
   }, [runSearch]);
-
-  useEffect(() => {
-    if (!ideasOpen || trendsLoaded) return;
-    const controller = new AbortController();
-    setTrendsLoading(true);
-    void fetch("/api/ml/opportunity-trends", { cache: "no-store", signal: controller.signal })
-      .then(async (response) => response.ok ? await response.json() : null)
-      .then((payload) => {
-        if (!controller.signal.aborted) {
-          setTrendsLoading(false);
-          setTrends(payload?.trends ?? []);
-          setCategoryTrends(payload?.categoryTrends ?? []);
-          setTrendsLoaded(true);
-        }
-      })
-      .catch(() => { if (!controller.signal.aborted) { setTrendsLoading(false); setTrendsLoaded(true); } })
-      .finally(() => { if (!controller.signal.aborted) setTrendsLoading(false); });
-    return () => controller.abort();
-  }, [ideasOpen, trendsLoaded]);
 
   function clearSearch() {
     ++searchRun.current;
@@ -396,10 +365,8 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
     setData(null);
     setError("");
     setLoading(false);
-    setIdeasOpen(false);
     const url = new URL(window.location.href);
     url.searchParams.delete("q");
-    url.searchParams.delete("explorar");
     window.history.replaceState({}, "", url);
   }
 
@@ -537,9 +504,9 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
     <section className="opportunity-page">
       <header className="page-header clean-page-header opportunity-page-header">
         <div>
-          <p className="vr-eyebrow">Oportunidades</p>
-          <h1>O que vale estudar para revender</h1>
-          <p className="opp-lead">Pesquise um produto para ver preços de ofertas parecidas e entender o que falta confirmar antes de comprar estoque.</p>
+          <p className="vr-eyebrow">Preços do mercado</p>
+          <h1>Comparar preços</h1>
+          <p className="opp-lead">Consulte preços capturados recentemente, do catálogo ou de links que você conferir. Para ideias de teste, abra Oportunidades.</p>
         </div>
       </header>
 
@@ -577,43 +544,6 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
           {(data || query || error) && <button type="button" className="clean-secondary" onClick={clearSearch}>Limpar busca</button>}
         </form>
       </section>
-
-      {!loading && !data && !error && !query && <details className="clean-panel opp-discovery" open={ideasOpen} onToggle={(event) => setIdeasOpen(event.currentTarget.open)}>
-        <summary>Explorar ideias sem um produto em mente</summary>
-        <p>Termos em alta são sugestões para pesquisar, não indicações de compra.</p>
-        {ideasOpen && <>
-        {discovery}
-        <div className="opportunity-trends">
-          <span>
-            {trendsLoading ? "Lendo tendências..." : "Em alta no Mercado Livre"}
-          </span>
-          {!trendsLoading &&
-            trends.slice(0, 8).map((trend) => (
-              <button
-                type="button"
-                key={trend.keyword}
-                onClick={() => void runSearch(trend.keyword)}
-              >
-                <b>{trend.position}</b>
-                {trend.keyword}
-              </button>
-            ))}
-          {!trendsLoading && trends.length === 0 && (
-            <small>
-              Tendências indisponíveis agora. A pesquisa funciona normalmente.
-            </small>
-          )}
-        </div>
-        {!trendsLoading && categoryTrends.map((c) => (
-          <div className="opportunity-trends is-yours" key={c.categoryId}>
-            <span>Em alta {c.name ? "em " + c.name : "na sua categoria"}</span>
-            {c.keywords.map((keyword) => (
-              <button type="button" key={keyword} onClick={() => void runSearch(keyword)}>{keyword}</button>
-            ))}
-          </div>
-        ))}
-        </>}
-      </details>}
 
       {error && (
         <div className="error opportunity-error" role="alert">

@@ -559,7 +559,7 @@ export function MarketIntelligence() {
     <section className="market-page" aria-busy={loading}>
       <header className="page-header clean-page-header">
         <div>
-          <h1>Encontre seu próximo produto</h1>
+          <h1>Preços do mercado</h1>
         </div>
         <div className="page-header-actions">
           <Link className="clean-secondary" href="/extensao">
@@ -569,11 +569,11 @@ export function MarketIntelligence() {
             className="clean-primary"
             href={
               query.trim()
-                ? `/oportunidades?q=${encodeURIComponent(query.trim())}`
-                : "/oportunidades"
+                ? `/mercado/comparar?q=${encodeURIComponent(query.trim())}`
+                : "/mercado/comparar"
             }
           >
-            Pesquisar novos produtos →
+            Comparar preços →
           </Link>
         </div>
       </header>
@@ -887,7 +887,7 @@ export function MarketIntelligence() {
             <p>
               {all.length
                 ? "Ajuste os filtros para ampliar a comparação."
-                : "Pesquise novos produtos ou abra anúncios no Mercado Livre com a extensão. Suas leituras ficam organizadas aqui."}
+                : "Compare preços ou abra anúncios no Mercado Livre com a extensão. Suas leituras ficam organizadas aqui."}
             </p>
             {all.length ? (
               <button onClick={resetFilters}>Limpar filtros</button>
@@ -896,11 +896,11 @@ export function MarketIntelligence() {
                 className="clean-primary"
                 href={
                   query
-                    ? `/oportunidades?q=${encodeURIComponent(query)}`
-                    : "/oportunidades"
+                    ? `/mercado/comparar?q=${encodeURIComponent(query)}`
+                    : "/mercado/comparar"
                 }
               >
-                Pesquisar produtos
+                Comparar preços
               </Link>
             )}
           </div>

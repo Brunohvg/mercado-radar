@@ -125,7 +125,8 @@ Cada etapa funcional revisa esta matriz e identifica impactos diretos e cruzados
 | `/configuracoes`                  | Imposto/zero confirmado, metas, operação, clientes e limites por workspace                                                                |
 | `/`                               | Dados próprios, lucro parcial, prioridades, período e acesso à pesquisa                                                                   |
 | `/mercado`                        | Identidade, demanda/fonte, receita de referência, filtros, ordenação, comparação e histórico                                              |
-| `/oportunidades`                  | Busca, ausência de acesso, catálogo/oferta, concorrentes, respostas atrasadas e monitorar                                                 |
+| `/oportunidades` | Testes a partir dos pedidos pagos, evidência, dados pendentes e teto de compra simulado |
+| `/mercado/comparar` | Busca auxiliar, captura, catálogo/oferta, comparação por link e monitoramento |
 | `/monitoramento`                  | Modo PAGE/API, regras compartilhadas, atualização, snapshots e deduplicação de alertas                                                    |
 | `/analisar`                       | Cotação, custo/kit/desconto, margem/ROI, teto/piso, metas impossíveis e salvar cenário                                                    |
 | `/historico`                      | Parâmetros congelados, origem, cenário Ads, reabertura e isolamento de registros                                                          |

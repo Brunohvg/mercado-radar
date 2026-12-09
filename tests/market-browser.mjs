@@ -388,9 +388,6 @@ try {
   await check(
     "discovery uses the same demand and potential, keeps catalog source and renders on mobile",
     async () => {
-      await page.route("**/api/ml/opportunity-trends", (route) =>
-        route.fulfill({ json: { trends: [] } }),
-      );
       await page.route("**/api/monitoring/watchlist", (route) =>
         route.fulfill({ json: { items: [] } }),
       );
@@ -501,12 +498,6 @@ try {
   );
   await check("busca sem comparáveis aponta o próximo passo e não troca fita por discos", async () => {
     await page.unroute("**/api/ml/opportunity-search");
-    await page.unroute("**/api/ml/opportunity-trends");
-    let trendCalls = 0;
-    await page.route("**/api/ml/opportunity-trends", (route) => {
-      trendCalls += 1;
-      return route.fulfill({ json: { trends: [{ keyword: "iphone 15", position: 1 }] } });
-    });
     let requests = [];
     await page.route("**/api/ml/opportunity-search", (route) => {
       const request = route.request().postDataJSON();
@@ -532,7 +523,6 @@ try {
     assert.equal(await page.getByText("Disco de vinil", { exact: true }).count(), 0);
     assert.equal(await page.getByText("O que mais vende em Música", { exact: true }).count(), 0);
     assert.equal(await page.getByRole("link", { name:/Ver busca no Mercado Livre/ }).getAttribute("href"), "https://lista.mercadolivre.com.br/fita-floral");
-    assert.equal(trendCalls, 0);
     await page.getByText("De onde vieram os preços?", { exact: true }).click();
     await page.getByText(/Busca geral do Mercado Livre: acesso negado/).waitFor();
     await page.getByText(/Catálogo: 0 fichas compatíveis e 0 ofertas/).waitFor();
@@ -580,9 +570,6 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.getByRole("button", {name:"Limpar busca",exact:true}).click();
     assert.equal(new URL(page.url()).searchParams.has("q"), false);
-    await page.getByText("Explorar ideias sem um produto em mente", {exact:true}).click();
-    await page.getByRole("button", {name:/iphone 15/}).waitFor();
-    assert.equal(trendCalls, 1);
   });
   const competitionItems = [2, 4, 6, 8, 10].map((quantity, index) => ({
     id: "MLB777000" + String(index).padStart(3, "0"),

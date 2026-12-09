@@ -166,7 +166,7 @@ export function SourcingHome({ reference, focusCapital = false }: { reference: {
 
       <section className="vr-home-tools" aria-labelledby="vr-tools-title">
         <h2 id="vr-tools-title">Outras formas de começar</h2>
-        <Link className="vr-home-tool" href="/oportunidades?explorar=1">Descobrir produtos para revender →</Link>
+        <Link className="vr-home-tool" href="/oportunidades">Descobrir produtos para revender →</Link>
         <details id="vr-capital-tool" className="vr-home-tool" open={capitalOpen} onToggle={(event) => setCapitalOpen(event.currentTarget.open)}>
           <summary><strong>Quanto investir?</strong><span>Veja quais estudos cabem no seu capital, respeitando mínimos e margem.</span></summary>
           <CapitalRadar />

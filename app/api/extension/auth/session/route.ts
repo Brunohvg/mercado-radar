@@ -1,10 +1,10 @@
 import { getWorkspaceSettings } from "@/lib/workspace-settings";
 import { NextResponse } from "next/server";
-import { getExtensionSession } from "@/lib/extension-auth";
+import { getExtensionRadarSession } from "@/lib/extension-auth";
 
 export async function GET(request: Request) {
   try {
-    const session = await getExtensionSession(request);
+    const session = await getExtensionRadarSession(request);
     if (!session) {
       return NextResponse.json({ authenticated: false }, { status: 401 });
     }

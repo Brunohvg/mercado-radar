@@ -657,7 +657,7 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
       {!loading && data && (!offers || lookupBlocked) && (
         <section className="clean-panel opp-recovery" aria-label="Buscar com a extensão do Radar">
           <h2>Traga os anúncios que aparecem na busca do Mercado Livre</h2>
-          <p>No computador com a <a href="/extensao">extensão do Radar conectada</a>, abra a busca acima. Depois volte aqui e clique em Atualizar ofertas.</p>
+          <p>No computador com a <a href="/extensao">extensão do Radar conectada</a>, abra a busca acima. Quando aparecer a confirmação na barra da extensão, clique em Ver no Radar. Se já estiver nesta tela, use Atualizar ofertas.</p>
           <div className="vr-actions"><button type="button" className="clean-secondary" onClick={() => {
             let ids: string[] = [];
             if (manual?.requested) {

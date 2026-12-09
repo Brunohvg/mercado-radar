@@ -96,3 +96,10 @@ test("venda indireta confirmada impede sugerir pausa só pelas vendas diretas", 
     assert.match(result.reason, /margem dessas vendas indiretas/);
   }
 });
+
+test("gasto zero não vira sugestão de gastar até alcançar um valor mínimo", () => {
+  const result = assess({ ...base, orders: 1, units: 1, sponsorship: { spent: 0, directUnits: 0, indirectUnits: 0 } });
+  assert.equal(result.action, "Aguardar dados");
+  assert.match(result.reason, /Não aumente o orçamento/);
+  assert.equal(result.daily, 0);
+});

@@ -72,7 +72,6 @@ const pageNames: Record<string, string> = {
   "/fornecedores": "Fornecedores",
   "/oportunidades": "Oportunidades",
   "/mercado": "Preços do mercado",
-  "/mercado/comparar": "Comparar preços",
   "/monitoramento": "Monitoramento",
   "/onde-comprar": "Onde comprar",
   "/analisar": "Calcular lucro",

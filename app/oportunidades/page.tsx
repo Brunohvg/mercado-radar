@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function OpportunitiesPage({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
   const query = (await searchParams).q;
   // Deep links already emitted by installed extensions remain valid.
-  if (typeof query === "string" && query.trim()) redirect("/mercado/comparar?q=" + encodeURIComponent(query.trim().slice(0,180)));
+  if (typeof query === "string" && query.trim()) redirect("/mercado?q=" + encodeURIComponent(query.trim().slice(0,120)));
   const user = await getUserSession();
   if (!user) redirect("/login");
   const loaded = await loadStoreOpportunities(user.workspaceId)
@@ -27,7 +27,6 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
         <header className="page-header clean-page-header">
           <div><p className="vr-eyebrow">Oportunidades</p><h1>O que vale testar na sua loja?</h1>
             <p>Ideias que partem dos seus pedidos pagos, não dos anúncios que você visitou.</p></div>
-          <Link href="/mercado/comparar" className="store-idea-support">Comparar preços já observados</Link>
         </header>
         {loaded.failed ? <section className="clean-panel"><h2>Não consegui ler suas vendas agora</h2><p>Atualize a página para tentar novamente.</p></section>
           : !data ? <section className="clean-panel"><h2>Conecte sua loja</h2><p>Com seus pedidos pagos, o Radar consegue mostrar de onde veio cada ideia.</p><Link href="/integracoes">Conectar Mercado Livre</Link></section>

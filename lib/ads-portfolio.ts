@@ -99,6 +99,13 @@ export function assessSponsorship(e: AdsEvidence) {
   if (typeof e.sponsorship === "object") {
     const { spent, directUnits, indirectUnits } = e.sponsorship;
     const assisted = indirectUnits != null && indirectUnits > 0;
+    if (spent === 0 && directUnits === 0 && !assisted)
+      return result(
+        "Aguardar dados",
+        "O Mercado Ads registrou R$ 0,00 de gasto neste produto no período. Não aumente o orçamento só para gerar dados. Antes de testar, confira se há vendas suficientes, estoque e margem.",
+        0,
+        net,
+      );
     if (indirectUnits === null && (directUnits === 0 || floorMoney(spent / directUnits) > net))
       return result("Aguardar dados", "O Mercado Ads não informou as vendas indiretas. Confira esses dados antes de sugerir uma pausa.", 0, net);
     if (assisted && (directUnits === 0 || floorMoney(spent / directUnits) > net))

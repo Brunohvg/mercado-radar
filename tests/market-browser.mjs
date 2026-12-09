@@ -520,7 +520,13 @@ try {
     assert.equal(await page.getByText("O que mais vende em Música", { exact: true }).count(), 0);
     assert.equal(await page.getByRole("link", { name:/Ver busca no Mercado Livre/ }).getAttribute("href"), "https://lista.mercadolivre.com.br/fita-floral");
     assert.equal(trendCalls, 0);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    const layout = await page.evaluate(() => ({
+      width: innerWidth, page: document.documentElement.scrollWidth,
+      overflow: [...document.querySelectorAll(".opportunity-page *")]
+        .filter((node) => node.getBoundingClientRect().right > innerWidth + 1 || node.clientWidth && node.scrollWidth > node.clientWidth + 1)
+        .slice(0, 14).map((node) => [node.tagName, node.className, Math.round(node.getBoundingClientRect().right), node.clientWidth, node.scrollWidth]),
+    }));
+    assert.ok(layout.page <= layout.width, JSON.stringify(layout));
     await page.getByRole("button", {name:"Limpar busca",exact:true}).click();
     assert.equal(new URL(page.url()).searchParams.has("q"), false);
     await page.getByText("Explorar ideias sem um produto em mente", {exact:true}).click();

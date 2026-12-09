@@ -76,6 +76,9 @@ jobs:
       - name: Listing wizard AI and save-resume browser regression
         run: node tests/listing-wizard-browser.mjs
 
+      - name: Listing improvement live context and review UX
+        run: node tests/listing-improver-browser.mjs
+
       - name: Seller home priorities and mobile layout
         run: node tests/seller-home-browser.mjs
 

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getCategoryAttributes, getItemsBulk, updateItem, updateItemDescription } from "@/lib/mercado-livre";
+import { getCategoryAttributes, getItemDescription, getItemsBulk, updateItem, updateItemDescription } from "@/lib/mercado-livre";
 import { logPilotAction, pilotSession } from "@/lib/pilot/actions";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +19,7 @@ const schema = z.discriminatedUnion("field", [
     field: z.literal("description"),
     mlItemId: z.string().regex(/^MLB\d{5,}$/),
     description: z.string().trim().min(20).max(50_000),
+    expectedDescription: z.string().max(50_000),
     confirm: z.literal(true),
   }),
   z.object({
@@ -61,7 +62,18 @@ export async function POST(request: Request) {
       write = () => updateItem({ accessToken, itemId: input.mlItemId, body: { title: input.title } });
     } else if (input.field === "description") {
       const text = input.description.replace(/<[^>]+>/g, "").trim();
-      before = null;
+      if (text.length < 20) return NextResponse.json({ error: "A descrição precisa ter pelo menos 20 caracteres de texto." }, { status: 422 });
+      // Read the authoritative description again so a suggestion cannot
+      // overwrite edits made in another tab or in Mercado Livre.
+      const current = await getItemDescription({ accessToken, itemId: input.mlItemId })
+        .then(row => row.plain_text ?? row.text ?? null)
+        .catch((e: { status?: number } | null) => e?.status === 404 ? "" : null);
+      if (typeof current !== "string") return NextResponse.json({ error: "Não consegui conferir a descrição atual. Nenhuma mudança foi enviada." }, { status: 502 });
+      const normalize = (value: string) => value.replace(/\r\n/g, "\n").split("\n").map(line => line.trimEnd()).join("\n").trim();
+      if (normalize(current) !== normalize(input.expectedDescription))
+        return NextResponse.json({ error: "A descrição mudou no Mercado Livre. Atualize a leitura antes de substituir o texto." }, { status: 409 });
+      if (normalize(current) === normalize(text)) return NextResponse.json({ error: "A descrição nova é igual à atual." }, { status: 400 });
+      before = { descriptionLength: current.length };
       after = { descriptionLength: text.length };
       write = () => updateItemDescription({ accessToken, itemId: input.mlItemId, plainText: text });
     } else {

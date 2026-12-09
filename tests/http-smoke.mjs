@@ -542,6 +542,10 @@ try {
     assert.equal(preview.json.search.status,"DESLIGADO");
     assert.ok(preview.json.search.manualLinks.length > 0);
     assert.ok(preview.json.previewId);
+    const manual = await req("/api/sourcing/preview", cookieA, "POST", {title:query, manual:true});
+    assert.equal(manual.status,200);
+    assert.match(manual.json.search.message, /Pesquisa manual/);
+    assert.ok(manual.json.search.manualLinks.every(link=>link.url.startsWith("https://")));
     assert.equal((await req("/api/sourcing/opportunities", cookieA)).json.opportunities.length, options.json.opportunities.length);
     assert.equal((await req("/api/sourcing/preview","", "POST",{title:query})).status,401);
     assert.equal((await req("/api/sourcing/preview",cookieB,"POST",{title:"Anúncio MLBU888000012",mlItemId:"MLBU888000012"})).status,422);

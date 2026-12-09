@@ -66,7 +66,8 @@ export function SourcingHome({ reference, focusCapital = false }: { reference: {
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (creating || searching) return;
-    const save = ((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === "save";
+    const action = ((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value;
+    const save = action === "save";
     const form = new FormData(event.currentTarget);
     const query = String(form.get("query") ?? "").trim();
     const isUrl = /^https?:\/\//i.test(query);
@@ -96,7 +97,7 @@ export function SourcingHome({ reference, focusCapital = false }: { reference: {
       setError("");
       try {
         const outcome = await api<Omit<SupplierPreview, "query">>("/api/sourcing/preview", {
-          method: "POST", body: JSON.stringify({ title, mlItemId: mxId }),
+          method: "POST", body: JSON.stringify({ title, mlItemId: mxId, manual:action === "manual" }),
         });
         setPreview({ ...outcome, query });
       } catch (caught) {
@@ -150,6 +151,7 @@ export function SourcingHome({ reference, focusCapital = false }: { reference: {
           <input ref={queryRef} readOnly={Boolean(reference) || searching || creating} onChange={() => { setPreview(null); setError(""); }} defaultValue={reference?.title} name="query" required maxLength={500} aria-label="Link do anúncio ou nome do produto" placeholder="Cole o link do anúncio no Mercado Livre ou escreva o nome" />
           <button className="vr-btn" type="submit" value="search" disabled={creating || searching}>{searching ? "Buscando…" : "Buscar fornecedores"}</button>
         </div>
+        <button className="vr-btn vr-btn--ghost vr-btn--small" type="submit" value="manual" disabled={creating || searching}>Ver links de busca</button>
         <details className="vr-home-options" open={reference ? true : undefined}>
           <summary>Orçamento e preço de venda (opcionais)</summary>
           <div className="vr-home-option-fields">

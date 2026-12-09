@@ -281,12 +281,12 @@
     );
     inner.append(copy, actions);
     box.append(inner);
-    if (value.query && value.items.some(i => Number(i.price) > 0)) {
+    if (value.query) {
       const handoff = el("div", null, "foot");
       const status = el("p");
       status.setAttribute("role", "status");
       if (searchAnalysis.receipt > 0) {
-        status.textContent = searchAnalysis.receipt + " ofertas com preço enviadas ao Radar.";
+        status.textContent = searchAnalysis.receipt + " ofertas com preço enviadas ao Radar para esta busca.";
         if (searchAnalysis.origin) {
           const link = el("a", "Ver no Radar ↗", "action");
           const url = new URL("/oportunidades", searchAnalysis.origin);
@@ -299,9 +299,11 @@
       } else {
         status.textContent = searchAnalysis.status === "loading"
           ? "Enviando as ofertas com preço…"
-          : searchAnalysis.error || "Envie os preços visíveis para comparar no Radar.";
+          : !value.items.some(i => Number(i.price) > 0)
+            ? "Não encontrei preços legíveis nesta página."
+            : searchAnalysis.error || "Envie os preços visíveis para comparar no Radar.";
         handoff.append(status);
-        if (searchAnalysis.status !== "loading") {
+        if (searchAnalysis.status !== "loading" && value.items.some(i => Number(i.price) > 0) && !searchAnalysis.noMatches) {
           if (searchAnalysis.needsLogin) {
             handoff.append(button("Conectar ao Radar", () => openPanel("connection"), "primary"));
           } else {
@@ -353,6 +355,7 @@
     origin: null,
     error: "",
     needsLogin: false,
+    noMatches: false,
   };
   function fit(node, attribute) {
     if (!node) return;
@@ -393,6 +396,7 @@
     searchAnalysis.origin = null;
     searchAnalysis.error = "";
     searchAnalysis.needsLogin = false;
+    searchAnalysis.noMatches = false;
   }
   async function loadSearchAnalysis(value, retry = false) {
     if (!enabled || value.page !== "search") {
@@ -402,7 +406,13 @@
     // A connection change clears this flag. Redrawing prices while signed out
     // stays local and does not keep attempting an upload.
     if (searchAnalysis.needsLogin) return;
-    const key = JSON.stringify([value.url, value.items]);
+    // Thumbnail, rating and layout updates don't require another write or reset
+    // an upload in progress. Submit again when relevant text/price changes.
+    if (!value.items.some(i => Number(i.price) > 0)) return;
+    const key = JSON.stringify([value.query, value.items
+      .filter(i => Number(i.price) > 0)
+      .map(i => [i.id, i.title, i.price])
+      .sort((a, b) => a[0].localeCompare(b[0]))]);
     if (searchAnalysis.key === key && (!retry || searchAnalysis.status === "loading")) return;
     resetSearchAnalysis();
     const revision = searchAnalysis.generation;
@@ -430,9 +440,14 @@
         const ids = new Set(value.items.map((i) => i.id));
         searchAnalysis.insights = new Map((response.body?.items || [])
           .filter(item => ids.has(item.id)).map(item => [item.id, item]));
-        searchAnalysis.receipt = Number.isSafeInteger(response.body?.captured) ? response.body.captured : 0;
+        const count = Number.isSafeInteger(response.body?.captured) ? response.body.captured : 0;
+        const comparable = response.body?.comparable;
+        searchAnalysis.receipt = Number.isSafeInteger(comparable) ? comparable : count;
         searchAnalysis.origin = response.origin || null;
-        if (!searchAnalysis.receipt) searchAnalysis.error = "O Radar não confirmou o recebimento de ofertas com preço.";
+        searchAnalysis.noMatches = count > 0 && comparable === 0;
+        if (!searchAnalysis.receipt) searchAnalysis.error = searchAnalysis.noMatches
+          ? "Os preços chegaram, mas não encontrei ofertas de outros vendedores que batam com esta busca. Tente um termo mais curto."
+          : "O Radar não confirmou o recebimento de ofertas com preço.";
       }
       searchAnalysis.status = response?.ok && searchAnalysis.receipt ? "ready" : "local";
     } catch {
@@ -722,7 +737,7 @@
     links,
     visibilityButton,
     positionButton,
-    el("div", "Vidalys Radar · 0.15.3", "version"),
+    el("div", "Vidalys Radar · 0.15.4", "version"),
   );
   const launcherNotice = el("div", "", "notice");
   launcherNotice.hidden = true;

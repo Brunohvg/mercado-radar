@@ -23,6 +23,7 @@
     edited: new Set(),
     automaticTimer: null,
     calculatorQuote: null,
+    calculatorCostSource: "",
     editCostInputs: false,
   };
   const brl = (n) =>
@@ -67,7 +68,10 @@
     $("autoAnalysis").hidden = !s.obs || s.obs.id !== obs?.id;
     if (!s.obs || s.obs.id !== obs?.id) return;
     const automaticIds = [
+      "salePrice",
       "supplierPrice",
+      "taxPercent",
+      "operatingCost",
       "listingType",
       "logisticType",
       "packageWeight",
@@ -82,7 +86,7 @@
     const d = A.demand(s.insight),
       o = A.decision(obs, s.insight, s.result),
       quote = s.quotes[s.listingType],
-      payout = A.receipt(quote, obs.price);
+      payout = A.receipt(quote, A.listingPrice(s.item, obs));
     const reading = globalThis.RadarMarketModel.assessMarket(obs, s.insight),
       card = A.cardMetrics(obs, s.insight);
     // Sem período de vendas: faixa estimada (visitas × conversão), rotulada e com a conta.
@@ -155,6 +159,13 @@
         (fee == null ? "" : " · " + pct(fee));
     }
     if (s.item) state.item = s.item;
+    if (s.item?.isOwn && s.item.price > 0 && !state.edited.has("salePrice"))
+      $("salePrice").value = Number(s.item.price).toFixed(2).replace(".", ",");
+    if (!state.edited.has("supplierPrice")) state.calculatorCostSource = s.costSource || "";
+    if (!state.edited.has("taxPercent") && s.auth?.authenticated && s.fields.tax !== "")
+      $("taxPercent").value = s.fields.tax;
+    if (!state.edited.has("operatingCost") && s.auth?.authenticated)
+      $("operatingCost").value = s.fields.operating;
     if (s.item?.shippingPackage) {
       for (const [id, key] of [
         ["packageWeight", "weightGrams"],
@@ -192,12 +203,13 @@
     ) {
       state.calcRevision++;
       state.result = null;
+      state.calculatorQuote = null;
       $("calcResult").hidden = true;
     }
     if (
       quote &&
       !$("manualFees").checked &&
-      M.money($("salePrice").value) === obs.price &&
+      M.money($("salePrice").value) === A.listingPrice(s.item, obs) &&
       $("listingType").value === s.listingType &&
       ![
         "salePrice",
@@ -232,6 +244,17 @@
           ? q.fees.shippingCost
           : null;
     $("salePriceReadout").textContent = brl(price);
+    $("calcTaxSettings").hidden = !state.auth?.authenticated || tax != null;
+    $("calcPriceSource").textContent = state.edited.has("salePrice")
+      ? "· valor simulado"
+      : state.item?.isOwn && state.item.price > 0
+        ? "· seu anúncio"
+        : price != null ? "· preço da página" : "";
+    $("editSalePrice").textContent = price == null ? "Informar preço" : "Alterar preço";
+    const cost = M.money($("supplierPrice").value);
+    if (!$("costField").contains(document.activeElement))
+      $("costField").hidden = !state.editCostInputs && !state.edited.has("supplierPrice") &&
+        !!state.calculatorCostSource && cost != null;
     for (const [id, known] of [
       ["shippingField", manualShipping != null || quotedShipping != null],
       ["taxField", tax != null && tax <= 50],
@@ -277,14 +300,22 @@
         tax == null ? "Confirme a alíquota da sua operação" : "Configuração da sua operação",
         tax == null ? "pending" : "confirmed",
       ],
+      ...(state.calculatorCostSource && !state.edited.has("supplierPrice") && cost != null
+        ? [["Custo do produto ou kit", brl(cost), state.calculatorCostSource, "confirmed"]]
+        : []),
     ]) {
       const fact = node("span", null, "calc-fact " + tone);
       fact.append(node("small", label), node("strong", value), node("small", source));
       facts.append(fact);
     }
     $("editCostInputs").textContent = state.editCostInputs
-      ? "Recolher custos confirmados"
-      : "Revisar frete e imposto";
+      ? "Recolher ajustes"
+      : "Ajustar custos";
+    const payout = A.receipt(q, price);
+    const partial = $("calcPartialPayout");
+    partial.hidden = !payout || !!state.result;
+    partial.textContent = !payout ? "" : payout.label + ": " + brl(payout.value) +
+      ". Ainda não é lucro.";
     renderCalculatorComparison();
   }
   function renderCalculatorComparison() {
@@ -439,7 +470,8 @@
     showTab("calculator");
     // Move a keyboard or screen-reader user straight to the one field
     // needed to get started; the remaining controls keep their normal order.
-    const first = $("priceField").hidden ? $("supplierPrice") : $("salePrice");
+    const first = !$("priceField").hidden ? $("salePrice") :
+      !$("costField").hidden ? $("supplierPrice") : $("calculate");
     first.focus();
   });
   $("prepareDraft").addEventListener("click", openDraftAssistant);
@@ -644,6 +676,7 @@
     state.server = "https://radar.optarys.com.br";
     $("dashboardLink").href = state.server;
     $("monitorLink").href = state.server + "/monitoramento";
+    $("calcTaxSettings").href = state.server + "/configuracoes";
     $("menuMonitorLink").href = state.server + "/monitoramento";
   }
   function resetAnalysis() {
@@ -657,6 +690,7 @@
     state.calcRevision++;
     state.result = null;
     state.calculatorQuote = null;
+    state.calculatorCostSource = "";
     state.editCostInputs = false;
     $("priceField").hidden = true;
     state.calcBusy = false;
@@ -700,6 +734,7 @@
             minimumFractionDigits: 2,
             maximumFractionDigits: 2,
           });
+    $("priceField").hidden = M.money($("salePrice").value) != null;
     $("supplierPrice").value = "";
     $("shippingCost").value = "";
     $("kitQuantity").value = "1";
@@ -1199,6 +1234,7 @@
         return;
       }
       state.result = body;
+      renderCalculatorFields();
       const r = body.result;
       $("calcResult").hidden = false;
       const ads = body.adsSimulation;
@@ -1610,6 +1646,8 @@
         "packageHeight",
         "packageWidth",
         "packageLength",
+        "packageFreeShipping",
+        "shippingCost",
         "manualFees",
         "commissionPercent",
         "fixedFee",
@@ -1680,11 +1718,13 @@
       analysis.selectType(button.dataset.autoType),
     );
   $("usePagePrice").addEventListener("click", () => {
-    const price = current()?.price;
+    const price = A.listingPrice(state.item, current());
     if (!(price > 0)) return;
     $("salePrice").value = Number(price).toFixed(2).replace(".", ",");
     $("salePrice").dispatchEvent(new Event("input", { bubbles: true }));
+    state.edited.delete("salePrice");
     $("priceField").hidden = true;
+    renderCalculatorFields();
   });
   $("editSalePrice").addEventListener("click", () => {
     $("priceField").hidden = !$("priceField").hidden;
@@ -1863,6 +1903,7 @@
         $(id).value = "";
       state.result = null;
       state.calculatorQuote = null;
+      state.calculatorCostSource = "";
       state.editCostInputs = false;
       renderCalculatorFields();
       state.calcRevision++;

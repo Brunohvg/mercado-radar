@@ -14,7 +14,7 @@
           <img src="icons/icon48.png" alt="" />
           <div>
             <strong>Vidalys Radar</strong
-            ><small>Inteligência para revender · 0.15.3</small>
+            ><small>Inteligência para revender · 0.15.4</small>
           </div>
         </div>
         <div class="brand-actions">
@@ -215,7 +215,7 @@
             </button>
           </div>
           <p class="calc-price">
-            Preço de venda <strong id="salePriceReadout">—</strong>
+            Preço de venda <strong id="salePriceReadout">—</strong> <small id="calcPriceSource"></small>
           </p>
           <div class="grid fields">
             <div id="priceField" hidden>
@@ -226,7 +226,7 @@
                 required
                 placeholder="Ex.: 59,90"
               /><button id="usePagePrice" type="button" class="text-action">
-                Restaurar preço da página
+                Restaurar preço do anúncio
               </button>
             </div>
             <div id="costField">
@@ -255,6 +255,7 @@
                 inputmode="decimal"
                 placeholder="Obrigatório para concluir a simulação"
               />
+              <a id="calcTaxSettings" target="_blank" rel="noopener noreferrer" hidden>Salvar imposto padrão no Radar ↗</a>
               <div class="segments" aria-label="Atalhos de imposto">
                 <button type="button" data-input="taxPercent" data-value="0">
                   0%</button
@@ -267,12 +268,13 @@
             </div>
           </div>
           <p id="calcAutoFacts" class="muted" aria-live="polite"></p>
+          <p id="calcPartialPayout" class="muted" hidden></p>
           <button id="editCostInputs" type="button" class="text-action">
-            Revisar frete e imposto
+            Ajustar custos
           </button>
           <button id="calculate" type="submit">Calcular lucro</button>
           <p id="calcHint" class="muted">
-            Tarifas e frete vêm da conta autorizada quando disponíveis. Confirme custos ausentes antes de ver uma conclusão financeira.
+            O Radar preenche o que vem do anúncio e da conta. Só complete o que estiver faltando.
           </p>
           <p id="calcStatus" class="notice" role="status" hidden></p>
           <div id="reverseResult" class="reverse-result" hidden>

@@ -657,7 +657,8 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
       {!loading && data && (!offers || lookupBlocked) && (
         <section className="clean-panel opp-recovery" aria-label="Buscar com a extensão do Radar">
           <h2>Traga os anúncios que aparecem na busca do Mercado Livre</h2>
-          <p>No computador com a <a href="/extensao">extensão do Radar conectada</a>, abra a busca acima. Quando aparecer a confirmação na barra da extensão, clique em Ver no Radar. Se já estiver nesta tela, use Atualizar ofertas.</p>
+          <p>Abra a busca no Mercado Livre. Na página dos resultados, a barra da extensão mostra se os preços chegaram, se falta conectar ou se a leitura falhou. O selo “Mercado Livre conectado” aqui não confirma essa captura.</p>
+          <p>Depois que a barra confirmar o envio, clique em <strong>Ver no Radar</strong> lá ou atualize as ofertas aqui. <a href="/extensao">Ver conexão da extensão</a></p>
           <div className="vr-actions"><button type="button" className="clean-secondary" onClick={() => {
             let ids: string[] = [];
             if (manual?.requested) {

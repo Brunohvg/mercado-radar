@@ -1105,6 +1105,7 @@ try {
                 ? {
                     id: "MLB999000001",
                     isOwn: true,
+                    price: 100,
                     listingTypeId: "gold_special",
                     logisticType: "drop_off",
                     categoryId: "MLB1234",
@@ -1878,7 +1879,7 @@ try {
         __qa.autoItem = true;
         __qa.context = {
           page: "product",
-          items: [{ ...__qa.obs, price: 100 }],
+          items: [{ ...__qa.obs, price: 99.5 }],
           tabId: 1,
           updatedAt: new Date().toISOString(),
         };
@@ -1889,14 +1890,21 @@ try {
       );
       await page.locator('[data-tab="calculator"]').click();
       await page.locator("#profit").filter({ hasText: "31,15" }).waitFor();
+      assert.match(await page.locator("#calcPriceSource").innerText(), /seu anúncio/);
       assert.equal(await page.locator("#supplierPrice").inputValue(), "40");
       assert.match(await page.locator("#priceFloorValue").innerText(), /82,02/);
       assert.equal(
         await page.locator("#calculatorForm input:visible").count(),
-        1,
+        0,
+        "a loja já preencheu os custos conhecidos",
       );
+      assert.equal(await page.locator("#calcPartialPayout").isVisible(), false);
       const feeFacts = page.locator("#calcAutoFacts .calc-fact");
-      assert.equal(await feeFacts.count(), 3);
+      assert.equal(await feeFacts.count(), 4);
+      assert.match(await feeFacts.nth(3).innerText(), /Custo cadastrado neste anúncio/);
+      await page.locator("#editCostInputs").click();
+      assert.equal(await page.locator("#supplierPrice").isVisible(), true);
+      await page.locator("#editCostInputs").click();
       assert.match(await feeFacts.nth(0).innerText(), /Clássico/);
       assert.match(await feeFacts.nth(1).innerText(), /6,85/);
       assert.match(await feeFacts.nth(1).innerText(), /50% de desconto aplicado/);

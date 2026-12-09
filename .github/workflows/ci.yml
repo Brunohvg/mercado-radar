@@ -84,6 +84,9 @@ jobs:
         env:
           APP_ENCRYPTION_KEY: build-only-key-not-for-production
 
+      - name: Catalog search and exact-ficha mobile browser regression
+        run: node tests/catalog-review-browser.mjs
+
       - name: Migrations on clean PostgreSQL
         run: npm run db:deploy
 

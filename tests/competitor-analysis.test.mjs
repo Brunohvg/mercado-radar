@@ -172,3 +172,13 @@ test("concorrentes: marca, modelo, cor e quantidade alteram a correspondência e
     false,
   );
 });
+
+test("oportunidades: aceita links e códigos de anúncios, não IDs de catálogo ou outros sites", async () => {
+  const { parseOpportunityReferenceIds: parse } = await loadTs("../lib/competitor-analysis.ts");
+  assert.deepEqual(parse("https://produto.mercadolivre.com.br/MLB-2016900886-kit-floral-_JM?tracking=" + "x".repeat(800) + "\nMLB2016900886\nMLB-2026900886"), ["MLB2016900886","MLB2026900886"]);
+  assert.deepEqual(parse("https://www.mercadolivre.com.br/acessorios/p/MLB33445566?wid=MLB2016900886"), ["MLB2016900886"]);
+  assert.throws(() => parse("https://www.mercadolivre.com.br/acessorios/p/MLB33445566"), /oferta específica/);
+  assert.throws(() => parse("https://mercadolivre.com.br.example.org/MLB-2016900886"), /Use o link completo/);
+  assert.throws(() => parse("https://meli.la/xyz"), /Links encurtados/);
+  assert.throws(() => parse(Array.from({length:9}, (_,i) => "MLB201690088" + i).join("\n")), /até 8 anúncios/);
+});

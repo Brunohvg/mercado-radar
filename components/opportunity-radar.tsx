@@ -1,5 +1,6 @@
 "use client";
 
+import { parseOpportunityReferenceIds } from "@/lib/competitor-analysis";
 import { matchesOpportunitySearch } from "@/lib/opportunity-relevance";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { assessMarket } from "@/lib/market-assessment";
@@ -105,7 +106,9 @@ function marketReading(item: Opportunity) {
 type SearchPayload = {
   bestSellers?: Array<{ position: number; id: string; kind: string; own?: boolean; title: string; price: number | null; thumbnail: string | null; permalink: string | null; soldQuantity: number | null }>;
   bestSellersBand?: { count: number; p25: number; median: number; p75: number } | null;
-  observed?: Array<{id: string; title: string; price: number; source:string; at: string; daily:number|null; days:number|null; seller: string | null}>;
+  marketStatus?: "AVAILABLE" | "RESTRICTED" | "UNAVAILABLE";
+  manual?: {requested:number; accepted:number};
+  observed?: Array<{permalink?: string | null; id: string; title: string; price: number; source:string; at: string; daily:number|null; days:number|null; seller: string | null}>;
   generatedAt: string;
   query: string;
   category: {
@@ -247,6 +250,9 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
   const [trendsLoaded, setTrendsLoaded] = useState(false);
   const [error, setError] = useState("");
   const [monitored, setMonitored] = useState<Set<string>>(new Set());
+  const [referenceText, setReferenceText] = useState("");
+  const [referenceError, setReferenceError] = useState("");
+  const [referenceOpen, setReferenceOpen] = useState(false);
   const [monitoringId, setMonitoringId] = useState<string | null>(null);
 
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
@@ -257,7 +263,7 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
   useEffect(() => () => searchController.current?.abort(), []);
 
   const searchRun = useRef(0);
-  const runSearch = useCallback(async (term: string) => {
+  const runSearch = useCallback(async (term: string, references: string[] = []) => {
     const normalized = term.trim();
     if (normalized.length < 2) {
       setError("Digite pelo menos 2 caracteres para pesquisar.");
@@ -268,6 +274,11 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
     searchController.current?.abort();
     const controller = new AbortController();
     searchController.current = controller;
+    if (!references.length) {
+      setReferenceText("");
+      setReferenceOpen(false);
+    }
+    setReferenceError("");
     setQuery(normalized);
     setLoading(true);
     setData(null);
@@ -281,6 +292,7 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
         body: JSON.stringify({
           query: normalized,
           limit: 24,
+          ...(references.length ? {referenceIds: references} : {}),
         }),
       });
 
@@ -374,6 +386,9 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
     ++searchRun.current;
     searchController.current?.abort();
     setQuery("");
+    setReferenceText("");
+    setReferenceOpen(false);
+    setReferenceError("");
     setData(null);
     setError("");
     setLoading(false);
@@ -499,6 +514,8 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
     ...comparableBest.map((item) => item.id)]).size;
   const narrowSample = offers > 0 && offers < 3;
   const liveObserved = data?.observed?.some((row) => row.daily != null) ?? false;
+  const lookupBlocked = data?.marketStatus === "RESTRICTED";
+  const manual = data?.manual;
   const directSearch = data ? "https://lista.mercadolivre.com.br/" + encodeURIComponent(data.query.trim().replace(/\s+/g, "-")) : "";
 
   return (
@@ -604,19 +621,52 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
       {!loading && data && <section className="clean-panel opp-decision" aria-labelledby="opp-decision-title">
         <div>
           <p className="vr-eyebrow">Sua pesquisa · {data.query}</p>
-          <h2 id="opp-decision-title">{!offers ? "Ainda não dá para decidir" : narrowSample ? "Há preços, mas a amostra é pequena" : "Há ofertas para comparar"}</h2>
+          <h2 id="opp-decision-title">{!offers ? "Nenhuma oferta confirmada no Radar" : narrowSample ? "Há preços, mas a amostra é pequena" : "Há ofertas para comparar"}</h2>
           <p>{offers ? `${offers} ${offers === 1 ? "oferta parecida" : "ofertas parecidas"} na amostra. ` : ""}
             {offers ? (measuredCount || liveObserved ? "Parte da amostra tem histórico de vendas." : "Ainda não há histórico recente suficiente para confirmar o ritmo de vendas.")
-              : data.message ?? "Não consegui confirmar ofertas comparáveis."}</p>
+              : lookupBlocked ? "O Mercado Livre não liberou a busca aberta para o Radar. Isso não quer dizer que o produto não exista." :
+                data.message ?? "Não consegui confirmar ofertas comparáveis."}</p>
+          {!!manual?.requested && <p role="status">{manual.accepted} de {manual.requested} links entraram na comparação.
+            {manual.accepted < manual.requested ? " Os demais não tinham preço confirmado, estavam indisponíveis ou não batiam com a busca." : ""}</p>}
           {offers > 0 && <p>Antes de comprar, compare embalagens iguais, confirme o custo do fornecedor e calcule o lucro.</p>}
         </div>
         <div className="vr-actions">
           {offers > 0 && <a className="clean-primary" href={observedCount ? "#opp-observed" : summary ? "#opp-comparables" : "#opp-best-title"}>Ver ofertas e preços</a>}
           {offers >= 3 && <a className="clean-secondary" href={"/onde-comprar?q=" + encodeURIComponent(data.query)}>Cotar fornecedores</a>}
           <a className={offers ? "clean-secondary" : "clean-primary"} href={directSearch} target="_blank" rel="noreferrer">Ver busca no Mercado Livre ↗</a>
-          {!offers && <a className="clean-secondary" href="/extensao">Como registrar ofertas com a extensão</a>}
+          <button type="button" className="clean-secondary" aria-expanded={referenceOpen} aria-controls="opp-reference-links"
+            onClick={() => setReferenceOpen(open => !open)}>Comparar por link</button>
         </div>
       </section>}
+
+      {!loading && data && referenceOpen && (
+        <form id="opp-reference-links" className="clean-panel opp-recovery" onSubmit={event => {
+          event.preventDefault();
+          try { void runSearch(data.query, parseOpportunityReferenceIds(referenceText)); }
+          catch (error) { setReferenceError((error as Error).message); }
+        }}>
+          <h2>Comparar anúncios pelo link</h2>
+          <label htmlFor="opp-reference-text">Cole links completos ou códigos MLB, um por linha (até 8).</label>
+          <textarea id="opp-reference-text" rows={3} maxLength={12000} value={referenceText}
+            onChange={event => { setReferenceText(event.target.value); setReferenceError(""); }} />
+          {referenceError && <p role="alert">{referenceError}</p>}
+          <div className="vr-actions"><button className="clean-primary" type="submit">Conferir ofertas</button></div>
+        </form>
+      )}
+
+      {!loading && data && (!offers || lookupBlocked) && (
+        <section className="clean-panel opp-recovery" aria-label="Buscar com a extensão do Radar">
+          <h2>Traga os anúncios que aparecem na busca do Mercado Livre</h2>
+          <p>No computador com a <a href="/extensao">extensão do Radar conectada</a>, abra a busca acima. Depois volte aqui e clique em Atualizar ofertas.</p>
+          <div className="vr-actions"><button type="button" className="clean-secondary" onClick={() => {
+            let ids: string[] = [];
+            if (manual?.requested) {
+              try { ids = parseOpportunityReferenceIds(referenceText); } catch { /* refresh the search anyway */ }
+            }
+            void runSearch(data.query, ids);
+          }}>Atualizar ofertas</button></div>
+        </section>
+      )}
 
       {!loading && summary && (
         <>
@@ -1235,9 +1285,9 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
       {!loading && !!data?.observed?.length && (
         <section id="opp-observed" className="clean-panel">
           <h2>Preços observados para “{data.query}”</h2>
-          <p>{data.observed.length} anúncios de concorrentes registrados nos últimos sete dias. Confira a composição do kit antes de comparar preços.</p>
+          <p>{data.observed.length} anúncios de concorrentes consultados agora ou registrados nos últimos sete dias. Confira a composição do kit antes de comparar preços.</p>
           <ul className="ads-margin-list">{data.observed.map(row =>
-            <li key={row.id} className="ads-margin-row"><div><strong>{row.title}</strong>
+            <li key={row.id} className="ads-margin-row"><div><strong>{row.permalink ? <a href={row.permalink} target="_blank" rel="noreferrer">{row.title}</a> : row.title}</strong>
               <p>{row.source} · {row.seller || row.id} · {new Date(row.at).toLocaleDateString("pt-BR")}</p>
               <small>{row.daily != null ? `${row.daily.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} vendas/dia estimadas em ${row.days} dias de histórico` : "Histórico insuficiente para medir vendas"}</small>
             </div><div><strong>{money.format(row.price)}</strong>
@@ -1258,7 +1308,7 @@ export function OpportunityRadar({ discovery }: { discovery?: React.ReactNode })
                 {row.thumbnail ? <img src={row.thumbnail} alt="" loading="lazy" /> : <span className="opp-best-thumb" aria-hidden="true" />}
                 <div>
                   {row.own && <span className="vr-chip-inline">Seu anúncio</span>}
-                  {row.permalink ? <a href={row.permalink} target="_blank" rel="noreferrer"><strong>{row.title}</strong></a> : <strong>{row.title}</strong>}
+                  {row.permalink ? <a href={row.permalink} target="_blank" rel="noreferrer"><strong>{row.permalink ? <a href={row.permalink} target="_blank" rel="noreferrer">{row.title}</a> : row.title}</strong></a> : <strong>{row.permalink ? <a href={row.permalink} target="_blank" rel="noreferrer">{row.title}</a> : row.title}</strong>}
                   <small>
                     {row.price != null ? money.format(row.price) : "preço não informado"}
                     {row.soldQuantity ? " · " + row.soldQuantity.toLocaleString("pt-BR") + " vendidos no total" : ""}

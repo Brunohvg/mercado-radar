@@ -8,6 +8,7 @@ import {
   getItemsBulk,
   getItemsVisitTotals,
   getMlSession,
+  MlApiError,
   predictCategory,
   searchCatalogProducts,
   searchMarketplaceDirect,
@@ -16,6 +17,7 @@ import { calculateSearchOpportunityScore } from "@/lib/opportunity-intelligence"
 import { prisma } from "@/lib/prisma";
 import { getMarketInsights } from "@/lib/market-intel";
 import { opportunityTerms as tokens, matchesOpportunitySearch, opportunitySimilarity as similarity } from "@/lib/opportunity-relevance";
+import { safeMlLink } from "@/lib/competitor-analysis";
 import { bestSellerPriceBand, categoryBestSellers } from "@/lib/market-highlights";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +25,7 @@ export const dynamic = "force-dynamic";
 const schema = z.object({
   query: z.string().trim().min(2).max(180),
   categoryId: z.string().trim().min(3).max(40).optional(),
+  referenceIds: z.array(z.string().regex(/^MLB\d{6,20}$/)).max(8).default([]),
   limit: z.coerce.number().int().min(8).max(24).default(16),
 });
 
@@ -63,6 +66,7 @@ export async function POST(request: Request) {
   try {
     const session = await getMlSession();
     const { query, limit } = parsed.data;
+    const referenceIds = [...new Set(parsed.data.referenceIds)];
 
     let categoryId = parsed.data.categoryId ?? null;
     let categoryName: string | null = null;
@@ -93,23 +97,44 @@ export async function POST(request: Request) {
         lastPrice: { gt: 0 }, lastSeenAt: { gte: new Date(Date.now() - 7 * 86400000) },
         OR: query.split(/\s+/).filter(word => tokens(word).length).map(word => ({ title: { contains: word, mode: "insensitive" as const } })),
       },
-      select: { id: true, title: true, lastPrice: true, lastSeenAt: true, sellerName: true },
+      select: { id: true, title: true, lastPrice: true, lastSeenAt: true, sellerName: true, permalink: true },
       orderBy: { lastSeenAt: "desc" }, take: 300,
     }) : [];
     const matches = observedRows.filter(row => matchesOpportunitySearch(query, row.title))
-      .slice(0, limit).map(row => ({ id: row.id, title: row.title, price: Number(row.lastPrice), at: row.lastSeenAt, seller: row.sellerName }));
-    const live = await searchMarketplaceDirect({accessToken: session.accessToken, query, limit: 24}).catch(() => []);
+      .slice(0, limit).map(row => ({ id: row.id, title: row.title, price: Number(row.lastPrice), at: row.lastSeenAt, seller: row.sellerName, permalink: safeMlLink(row.permalink) }));
+    const [market, requested] = await Promise.all([
+      searchMarketplaceDirect({accessToken: session.accessToken, query, limit: 24})
+        .then(items => ({items, status: "AVAILABLE" as const}))
+        .catch((error: unknown) => ({items: [], status: error instanceof MlApiError && error.status === 403
+          ? "RESTRICTED" as const : "UNAVAILABLE" as const})),
+      getItemsBulk({accessToken: session.accessToken, itemIds: referenceIds}).catch(() => []),
+    ]);
     const references = new Map(matches.map(row => [row.id, {...row, source: "Captura do Radar"}]));
-    for (const offer of live) {
+    const permalink = (id: string) => /^MLB\d{6,20}$/.test(id)
+      ? `https://produto.mercadolivre.com.br/${id.replace(/^MLB/, "MLB-")}_JM` : null;
+    for (const offer of market.items) {
       if (!matchesOpportunitySearch(query, offer.title) ||
-          offer.currencyId !== "BRL" || !(offer.price > 0) || offer.sellerId === session.account.mercadoLivreUserId) continue;
-      references.set(offer.id, {id:offer.id, title:offer.title, price:offer.price, at:new Date(), seller:offer.sellerId, source:"Busca do Mercado Livre"});
+          offer.currencyId !== "BRL" || !Number.isFinite(offer.price) || !(offer.price > 0) ||
+          offer.sellerId === session.account.mercadoLivreUserId) continue;
+      references.set(offer.id, {id:offer.id, title:offer.title, price:offer.price, at:new Date(), seller:offer.sellerId,
+        permalink:safeMlLink(offer.permalink) ?? permalink(offer.id), source:"Busca do Mercado Livre"});
     }
-    const rows = [...references.values()].sort((a,b) => b.at.getTime() - a.at.getTime()).slice(0, limit);
-    const histories = await getMarketInsights(session.account.workspaceId, rows.map(row => row.id));
+    // Links são apenas IDs: nenhuma URL informada é acessada pelo servidor.
+    for (const item of requested) {
+      const currency = (item.raw as {body?: {currency_id?: string}} | null)?.body?.currency_id;
+      if ((currency && currency !== "BRL") || !referenceIds.includes(item.id) || item.status !== "active" || !Number.isFinite(item.currentPrice) ||
+          !(item.currentPrice > 0) || !item.sellerId || item.sellerId === session.account.mercadoLivreUserId ||
+          !matchesOpportunitySearch(query, item.title)) continue;
+      references.set(item.id, {id:item.id, title:item.title, price:item.currentPrice, at:new Date(), seller:item.sellerId,
+        permalink:safeMlLink(item.permalink) ?? permalink(item.id), source:"Link conferido no Mercado Livre"});
+    }
+    const manual = {requested: referenceIds.length, accepted: referenceIds.filter(id => references.has(id)).length};
+    const priority = (id: string) => Number(referenceIds.includes(id));
+    const rows = [...references.values()].sort((a,b) => priority(b.id) - priority(a.id) || b.at.getTime() - a.at.getTime()).slice(0, limit);
+    const histories = await getMarketInsights(session.account.workspaceId, rows.map(row => row.id)).catch(() => []);
     const rates = new Map(histories.filter(h => h.estimate.method === "HISTORICO").map(h => [h.id, h.estimate]));
     const observed = rows.map(row => ({
-      ...row, daily: rates.get(row.id)?.salesPerDay.value ?? null, days: rates.get(row.id)?.windowDays ?? null,
+      ...row, permalink: row.permalink ?? permalink(row.id), daily: rates.get(row.id)?.salesPerDay.value ?? null, days: rates.get(row.id)?.windowDays ?? null,
     }));
     let catalogUnavailable = false;
     const catalog = await searchCatalogProducts({
@@ -142,7 +167,7 @@ export async function POST(request: Request) {
         row.price != null && row.price > 0 && !row.own && matchesOpportunitySearch(query, row.title)) : [];
       return NextResponse.json({
         bestSellers, bestSellersBand: bestSellerPriceBand(bestSellers),
-        generatedAt: new Date().toISOString(), query, source: "CATALOG_SEARCH", observed,
+        generatedAt: new Date().toISOString(), query, source: "CATALOG_SEARCH", observed, marketStatus: market.status, manual,
         category: {
           id: bestSellers.length ? categoryId : null,
           name: bestSellers.length ? categoryName : null,
@@ -170,13 +195,15 @@ export async function POST(request: Request) {
         let fallback:
           | Awaited<ReturnType<typeof getCatalogProductOffers>>[number]
           | null = null;
-        if (!/^MLB\d+$/i.test(String(detail?.buy_box_winner?.item_id ?? ""))) {
+        const winner = detail?.buy_box_winner;
+        if (!/^MLB\d+$/i.test(String(winner?.item_id ?? "")) || !(Number(winner?.price) > 0) ||
+            String(winner?.seller_id) === session.account.mercadoLivreUserId) {
           const offers = await getCatalogProductOffers({
             accessToken: session.accessToken,
             productId: product.id,
             limit: 20,
           }).catch(() => []);
-          fallback = [...offers].sort((a, b) => a.price - b.price)[0] ?? null;
+          fallback = offers.filter(offer => offer.sellerId !== session.account.mercadoLivreUserId).sort((a, b) => a.price - b.price)[0] ?? null;
         }
 
         return { product, detail, fallback };
@@ -190,9 +217,7 @@ export async function POST(request: Request) {
           ? String(winner.item_id).toUpperCase()
           : null;
         const itemId =
-          winnerId && /^MLB\d+$/i.test(winnerId)
-            ? winnerId
-            : (fallback?.itemId ?? null);
+          fallback?.itemId ?? (winnerId && /^MLB\d+$/i.test(winnerId) ? winnerId : null);
 
         if (!itemId || !/^MLB\d+$/i.test(itemId) || !matchesOpportunitySearch(query, detail?.name ?? product.name)) return null;
         const usingFallback = itemId !== winnerId;
@@ -442,7 +467,7 @@ export async function POST(request: Request) {
       generatedAt: new Date().toISOString(),
       query,
       source: "CATALOG_SEARCH",
-      observed,
+      observed, marketStatus: market.status, manual,
       category: {
         id: effectiveCategoryId,
         name: categoryName,

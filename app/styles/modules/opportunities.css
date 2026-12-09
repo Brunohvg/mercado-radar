@@ -1205,12 +1205,35 @@
 .opp-decision { display: grid; gap: 12px; margin-block: 12px; border-inline-start: 4px solid var(--brand); min-width: 0; }
 .opp-decision h2 { margin: 4px 0; font-size: clamp(1.12rem, 2vw, 1.4rem); overflow-wrap: anywhere; }
 .opp-decision .vr-actions { margin: 0; }
-.opp-decision .vr-actions > a { min-height: 44px; text-align: center; min-inline-size: 0; max-inline-size: 100%; padding-block: 8px; box-sizing: border-box; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+.opp-decision .vr-actions > :is(a,button) { min-height: 44px; text-align: center; min-inline-size: 0; max-inline-size: 100%; padding-block: 8px; box-sizing: border-box; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
 @media (min-width: 721px) {
   .opportunity-search-form:has(> .clean-secondary) { grid-template-columns: minmax(0, 1fr) auto auto; }
 }
 #opp-comparables, #opp-observed { scroll-margin-top: 75px; }
 @media (max-width: 580px) {
-  .opp-decision .vr-actions > a { width: 100%; }
+  .opp-decision .vr-actions > :is(a,button) { width: 100%; }
   .opportunity-search-form > .clean-secondary { min-height: 44px; }
+}
+
+.opportunity-page .opp-recovery {
+  display: grid;
+  gap: .625rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.opportunity-page .opp-recovery > :is(h2,p) {
+  margin: 0;
+}
+.opportunity-page .opp-recovery textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid currentColor;
+  border-radius: .625rem;
+  padding: .75rem;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+}
+.opportunity-page .opp-recovery .vr-actions {
+  flex-wrap: wrap;
 }

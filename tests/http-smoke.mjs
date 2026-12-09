@@ -352,6 +352,21 @@ try {
     assert.equal(result.json.summary, null);
     assert.equal(result.json.category.id, null);
   });
+  await check("opportunities can compare verified links even when open search is denied", async () => {
+    const result = await req("/api/ml/opportunity-search", cookieA, "POST", {
+      query:"Kit ilhós", referenceIds:["MLB999000002", "MLB777000025", "MLB777000003", "MLB999000002"],
+    });
+    assert.equal(result.status, 200, result.text);
+    assert.equal(result.json.marketStatus, "RESTRICTED");
+    assert.deepEqual(result.json.manual, {requested:3, accepted:1});
+    assert.deepEqual(result.json.observed.map(row => [row.id,row.price,row.source]), [
+      ["MLB999000002",100,"Link conferido no Mercado Livre"],
+    ]);
+    const invalid = await req("/api/ml/opportunity-search", cookieA, "POST", {
+      query:"Kit ilhós", referenceIds:["https://example.org/MLB999000002"],
+    });
+    assert.equal(invalid.status,400);
+  });
   await check("market observations match the query and stay within the workspace when catalog offers are missing", async () => {
     for (const user of [userA, userB]) await insert("MarketItem", {
       workspaceId:user.workspaceId, id:prefix+user.id, title:"Microfone condensador QA", lastPrice:87.5, updatedAt:now,

@@ -1,3 +1,4 @@
+import { adsDate } from "@/lib/ads-daily";
 import { ECONOMICS_VERSION } from "@/lib/sales-economics";
 import { evaluateAdsMargin } from "@/lib/ads-margin";
 import { NextResponse } from "next/server";
@@ -11,10 +12,6 @@ import {
 } from "@/lib/mercado-livre";
 
 export const dynamic = "force-dynamic";
-
-function dateOnly(date: Date) {
-  return date.toISOString().slice(0, 10);
-}
 
 function numberValue(
   source: Record<string, any> | null | undefined,
@@ -116,7 +113,7 @@ export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
     const days = Math.min(
-      Math.max(Number(url.searchParams.get("days") ?? 7) || 7, 1),
+      Math.max(Math.floor(Number(url.searchParams.get("days") ?? 7)) || 7, 1),
       90,
     );
 
@@ -160,10 +157,9 @@ export async function GET(request: Request) {
     }
 
     const now = new Date();
-    const from = new Date(now.getTime() - (days - 1) * 24 * 60 * 60 * 1000);
-    from.setUTCHours(0, 0, 0, 0);
-    const dateFrom = dateOnly(from);
-    const dateTo = dateOnly(now);
+    const dateFrom = adsDate(1 - days, now);
+    const dateTo = adsDate(0, now);
+    const from = new Date(dateFrom + "T00:00:00-03:00");
 
     const [campaignResult, adGroupResult, orders, orderItems, products] =
       await Promise.all([
@@ -272,6 +268,12 @@ export async function GET(request: Request) {
       } => Boolean(issue),
     );
 
+    if ((campaignPayload?.paging?.total ?? 0) > campaignRows.length) {
+      issues.push({ source: "CAMPAIGNS", message: "Lista de campanhas incompleta." });
+    }
+    if ((adGroupPayload?.paging?.total ?? 0) > adGroupRows.length) {
+      issues.push({ source: "AD_GROUPS", message: "Lista de anúncios pagos incompleta." });
+    }
     const metrics = normalizeSummary(
       campaignPayload?.metrics_summary ?? adGroupPayload?.metrics_summary,
       campaignRows.length > 0 ? campaignRows : adGroupRows,
@@ -357,6 +359,10 @@ export async function GET(request: Request) {
           ? null
           : Number(row.budget ?? row.daily_budget),
       roasTarget: row.roas_target == null ? null : Number(row.roas_target),
+      metricsConfirmed: ["cost", "total_amount"].every((key) => {
+        const value = row[key] ?? row.metrics?.[key];
+        return typeof value === "number" && Number.isFinite(value) && value >= 0;
+      }),
       metrics: {
         cost: numberValue(row, "cost"),
         roas: numberValue(row, "roas"),
@@ -505,7 +511,7 @@ export async function GET(request: Request) {
       advertiser,
       advertisers,
       dataStatus:
-        issues.length === 0 ? "OK" : issues.length === 2 ? "ERROR" : "PARTIAL",
+        issues.length === 0 ? "OK" : !campaignResult.ok && !adGroupResult.ok ? "ERROR" : "PARTIAL",
       issues,
       summary: {
         ...metrics,

@@ -439,3 +439,49 @@
 .pub-family-list > summary { cursor: pointer; color: var(--brand); font-weight: 650; font-size: 13px; }
 .pub-family-list > ul { margin-top: 12px !important; }
 .pub-family-list .pub-card { box-shadow: none; background: var(--surface); }
+
+/* Publicidade: separar desempenho, campanhas e ações. */
+.pub-control { gap: clamp(14px, 2vw, 24px); }
+.pub-control .pub-hero { align-items: center; }
+.pub-control .pub-lead { max-width: 56ch; }
+.pub-views, .pub-period { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pub-views { padding: 5px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); width: fit-content; max-width: 100%; }
+.pub-views button, .pub-period button { min-height: 40px; padding: 5px 12px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--ink-700); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
+.pub-views button[aria-pressed="true"], .pub-period button[aria-pressed="true"] { background: var(--brand-tint); color: var(--brand-700); border-color: var(--brand-tint-2); }
+.pub-views button small { margin-left: 6px; }
+.pub-period > span { font-size: 13px; font-weight: 650; margin-inline-end: 4px; }
+.pub-period > small { margin-inline-start: auto; color: var(--ink-500); }
+.pub-control .pub-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.pub-control .pub-kpis > article { min-width: 0; padding: clamp(12px, 2vw, 22px); }
+.pub-control .pub-kpis > article > :is(span, strong) { overflow-wrap: anywhere; white-space: normal; }
+.pub-performance, .pub-campaigns { display: grid; gap: 14px; min-width: 0; }
+.pub-section-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.pub-section-head h2, .pub-overview-next h2 { margin: 0; font-size: clamp(17px, 2vw, 21px); }
+.pub-section-head p, .pub-overview-next p { margin: 4px 0 0; color: var(--ink-500); font-size: 14px; }
+.pub-section-head > small { color: var(--ink-500); }
+.pub-charts, .pub-campaign-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.pub-chart { margin: 0; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); }
+.pub-chart figcaption { display: grid; gap: 2px; font-size: 14px; font-weight: 700; }
+.pub-chart figcaption small, .pub-chart-axis { font-size: 12px; font-weight: 500; color: var(--ink-500); }
+.pub-chart-plot { min-width: 0; height: clamp(84px, 11vw, 144px); display: grid; gap: 2px; align-items: end; margin: 12px 0 4px; border-bottom: 1px solid var(--line); }
+.pub-chart-plot i { border-radius: 3px 3px 0 0; background: var(--brand); }
+.pub-chart.revenue i { background: var(--ok); }
+.pub-chart-plot i.missing, .pub-chart.revenue i.missing { height: 13%; background: repeating-linear-gradient(135deg, var(--line) 0 2px, transparent 2px 4px); border: 1px solid var(--line); }
+.pub-chart-axis { display: flex; justify-content: space-between; }
+.pub-daily summary { min-height: 36px; cursor: pointer; color: var(--brand-700); font-size: 14px; font-weight: 650; }
+.pub-daily table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.pub-daily :is(th, td) { padding: 8px 4px; text-align: left; border-bottom: 1px solid var(--line); }
+.pub-campaign-grid { list-style: none; padding: 0; margin: 0; }
+.pub-campaign-grid li { padding: 14px; display: grid; gap: 10px; min-width: 0; border: 1px solid var(--line); border-radius: var(--r-md); }
+.pub-campaign-grid header { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pub-campaign-grid header h3 { font-size: 16px; margin: 0; overflow-wrap: anywhere; }
+.pub-campaign-grid header span { background: var(--brand-tint); border-radius: 99px; padding: 4px 8px; color: var(--brand-700); font-size: 12px; }
+.pub-campaign-note { margin: 0; color: var(--warn-ink); font-size: 13px; }
+.pub-overview-next { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+@media (max-width: 820px) { .pub-control .pub-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) {
+  .pub-views { width: 100%; justify-content: space-between; }
+  .pub-views button, .pub-period button { padding-inline: 8px; min-height: 44px; font-size: 13px; }
+  .pub-charts, .pub-campaign-grid { grid-template-columns: minmax(0, 1fr); }
+  .pub-period > small { margin: 0; width: 100%; }
+}

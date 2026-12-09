@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Portfolio, PortfolioItem } from "@/lib/ads-portfolio";
 import type { AdsMarginResult } from "@/lib/ads-margin";
+import { AdsPerformance } from "@/components/ads-performance";
 import { groupListings, type ListingGroup } from "@/lib/listing-groups";
 
 type AdGroup = {
@@ -21,6 +22,7 @@ type Campaign = {
   name: string;
   status: string;
   budget: number | null;
+  metricsConfirmed?: boolean;
   metrics: { cost: number; totalAmount: number; acos: number };
 };
 
@@ -55,7 +57,7 @@ const ADS_MANAGER = "https://ads.mercadolivre.com.br/";
 /** Cada decisão do Radar vira uma frase de ação simples. */
 const ACTIONS: Record<PortfolioItem["action"], { lane: Lane; verb: string; tone: string }> = {
   "Testar Ads": { lane: "invest", verb: "Comece a anunciar", tone: "good" },
-  "Aumentar orçamento": { lane: "invest", verb: "Aumente o orçamento", tone: "good" },
+  "Aumentar orçamento": { lane: "invest", verb: "Pode valer uma revisão de verba", tone: "good" },
   "Pausar e revisar": { lane: "fix", verb: "Pause o anúncio pago", tone: "risk" },
   "Revisar oferta": { lane: "fix", verb: "Ajuste o anúncio antes de pagar por visitas", tone: "warn" },
   Manter: { lane: "keep", verb: "Deixe como está", tone: "brand" },
@@ -64,9 +66,9 @@ const ACTIONS: Record<PortfolioItem["action"], { lane: Lane; verb: string; tone:
 };
 
 const LANES: { key: Lane; title: string; empty: string }[] = [
-  { key: "invest", title: "Vale investir", empty: "Nenhum produto pede mais investimento agora." },
-  { key: "fix", title: "Pausar ou corrigir", empty: "Nenhum anúncio pago está dando prejuízo." },
-  { key: "keep", title: "Está funcionando", empty: "Nenhum anúncio pago ativo com resultado medido." },
+  { key: "fix", title: "Revisar primeiro", empty: "Nenhum anúncio foi sinalizado para revisão." },
+  { key: "keep", title: "Manter", empty: "Nenhum anúncio recomendado para manter." },
+  { key: "invest", title: "Avaliar um teste", empty: "Nenhum teste sinalizado." },
 ];
 
 export function AdvertisingDashboard() {
@@ -76,10 +78,27 @@ export function AdvertisingDashboard() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [term, setTerm] = useState("");
+  const [days, setDays] = useState<7 | 30>(30);
+  const [overview, setOverview] = useState<{ days: number; data: AdsPayload | null }>();
+  const [version, setVersion] = useState(0);
+  const [section, setSection] = useState<"overview" | "campaigns" | "decisions">("overview");
+  const stats = days === 30 ? ads : overview?.days === days ? overview.data : null;
+  const loadingStats = days === 30 ? loading : overview?.days !== days;
+
+  useEffect(() => {
+    if (days === 30) return;
+    const controller = new AbortController();
+    fetch("/api/ml/ads?days=" + days, { signal: controller.signal, cache: "no-store" })
+      .then(async (res) => res.ok ? await res.json() as AdsPayload : null)
+      .then((data) => { if (!controller.signal.aborted) setOverview({ days, data }); })
+      .catch(() => { if (!controller.signal.aborted) setOverview({ days, data: null }); });
+    return () => controller.abort();
+  }, [days, version]);
 
   const load = useCallback(async (fresh = false) => {
     setLoading(true);
     setError("");
+    if (fresh) { setOverview(undefined); setVersion((n) => n + 1); }
     try {
       const [recs, stats] = await Promise.allSettled([
         fetch("/api/ml/ads/recommendations", { method: fresh ? "POST" : "GET", cache: "no-store" }),
@@ -120,10 +139,17 @@ export function AdvertisingDashboard() {
   const byLane = (lane: Lane) => visible.filter((i) => ACTIONS[i.action].lane === lane);
   const invest = items.filter((i) => ACTIONS[i.action].lane === "invest");
   const fix = items.filter((i) => ACTIONS[i.action].lane === "fix");
-  const testBudget = invest.reduce((s, i) => s + i.daily, 0);
   const needsSync = items.some((i) => i.action === "Aguardar dados" && i.reason.startsWith("Sincronize"));
-  const partialAds = ads?.dataStatus === "PARTIAL";
-  const summary = ads?.enabled && ads.dataStatus !== "ERROR" ? ads.summary : undefined;
+  const partialAds = stats?.dataStatus === "PARTIAL";
+  const summary = stats?.enabled && stats.dataStatus !== "ERROR" ? stats.summary : undefined;
+  const campaignRows = (stats?.campaigns ?? []).slice().sort((a, b) => b.metrics.cost - a.metrics.cost);
+  const active = campaignRows.filter((c) => c.status === "active");
+  const totalBudget = stats?.dataStatus === "OK" && active.length && active.every((c) => c.budget != null && Number.isFinite(c.budget))
+    ? active.reduce((sum, c) => sum + c.budget!, 0)
+    : null;
+  const postAds = summary?.profitCoveragePercent === 100 && stats?.dataStatus === "OK" ? summary.realizedProfitAfterAds : null;
+  const hiddenSignal = ads?.dataStatus !== "OK" || loading;
+  const decisionSignals = hiddenSignal ? [] : [...fix, ...invest];
 
   async function syncAndReview() {
     setBusy("sync");
@@ -162,77 +188,58 @@ export function AdvertisingDashboard() {
     }
   }
 
-  const headline = !review
-    ? "Lendo seus anúncios e vendas dos últimos 30 dias…"
-    : invest.length || fix.length
-      ? [
-          invest.length ? invest.length + " produto(s) dão lucro suficiente para anunciar" : "",
-          fix.length ? fix.length + " anúncio(s) precisam de pausa ou ajuste" : "",
-        ].filter(Boolean).join(" e ") + "."
-      : "Nenhuma mudança urgente nos seus anúncios pagos.";
+  const headline = "Acompanhe gasto e vendas. Use as recomendações para decidir o próximo ajuste.";
 
   return (
-    <section className="ads-page pub-page">
+    <section className="ads-page pub-page pub-control">
       <header className="pub-hero">
         <div>
-          <p className="vr-eyebrow">Publicidade</p>
-          <h1>Onde colocar dinheiro em anúncio pago</h1>
+          <p className="vr-eyebrow">Mercado Livre</p>
+          <h1>Publicidade</h1>
           <p className="pub-lead">{headline}</p>
         </div>
         <button type="button" className="clean-secondary" disabled={loading || !!busy} onClick={() => void load(true)}>
-          {loading ? "Analisando…" : "Reavaliar agora"}
+          {loading ? "Atualizando…" : "Atualizar dados"}
         </button>
       </header>
+      <nav className="pub-views" aria-label="Áreas de publicidade">
+        {([["overview", "Visão geral"], ["campaigns", "Campanhas"], ["decisions", "O que fazer"]] as const).map(([key, label]) =>
+          <button key={key} type="button" aria-pressed={section === key} onClick={() => setSection(key)}>{label}
+            {key === "decisions" && decisionSignals.length > 0 && <small>{decisionSignals.length}</small>}
+          </button>)}
+      </nav>
+      {section !== "decisions" && <div className="pub-period">
+        <span>Período</span>
+        {[7, 30].map((value) => <button key={value} type="button" aria-pressed={days === value} onClick={() => setDays(value as 7 | 30)}>{value} dias</button>)}
+        <small>Hoje ainda pode mudar</small>
+      </div>}
+      {section !== "decisions" && (partialAds || (!loadingStats && !summary && (!stats || stats.error || stats.dataStatus === "ERROR"))) && (
+        <p className="ads-note" role="status">{partialAds
+          ? "Dados parciais do Mercado Ads. Não use estes totais para mudar orçamento."
+          : "Não foi possível confirmar os totais do Mercado Ads. Atualize para tentar de novo."}</p>
+      )}
+      {section !== "decisions" && !loadingStats && stats && !stats.enabled && !stats.error && <p className="pub-empty">A conta conectada ainda não tem um anunciante Product Ads disponível.</p>}
+      {section === "overview" && <>
+        <section className="clean-kpi-grid pub-kpis" aria-label={"Resumo de " + days + " dias"}>
+          <article className="clean-kpi-card"><span>Gasto com publicidade</span><strong>{summary && !loadingStats ? money.format(summary.cost) : "—"}</strong><small>Valor cobrado por cliques no período</small></article>
+          <article className="clean-kpi-card"><span>Vendas atribuídas aos anúncios</span><strong>{summary && !loadingStats ? money.format(summary.total_amount) : "—"}</strong><small>Diretas e assistidas. Não é lucro.</small></article>
+          <article className="clean-kpi-card"><span>Orçamento médio por dia</span><strong>{totalBudget != null && !loadingStats ? money.format(totalBudget) : "—"}</strong><small>{active.length ? active.length + " campanha(s) ativa(s) · valor configurado" : "Campanhas ativas · valor configurado"}</small></article>
+          <article className={"clean-kpi-card " + (postAds != null && postAds < 0 ? "radar-loss" : "")}><span>Resultado dos pedidos após Ads</span><strong>{postAds != null && !loadingStats ? money.format(postAds) : "A apurar"}</strong><small>{postAds == null ? "Precisa de custos completos e gasto confirmado." : "Vendas com e sem publicidade. Não é o lucro da campanha."}</small></article>
+        </section>
+        <AdsPerformance days={days} version={version} />
+        <section className="clean-panel pub-overview-next">
+          <div><h2>Próxima revisão</h2><p>{loading ? "Conferindo a base dos últimos 30 dias." : hiddenSignal ? "Conecte ou atualize os dados antes de tomar uma decisão." : decisionSignals.length ? decisionSignals.length + " anúncio(s) com um ponto para revisar." : "Nenhum ajuste foi sinalizado com os dados disponíveis."}</p></div>
+          <button type="button" className="clean-secondary" onClick={() => setSection("decisions")}>Ver o que fazer</button>
+        </section>
+      </>}
 
-      {partialAds && <p className="home-note" role="status">Dados parciais do Mercado Ads. Os valores abaixo mostram apenas o que foi possível consultar; zero não confirma ausência de gasto.</p>}
-      <section className="clean-kpi-grid pub-kpis" aria-label="Resumo de 30 dias">
-        <article className="clean-kpi-card">
-          <i className="vr-chip vr-chip--blue" aria-hidden="true">R$</i>
-          <span>Gasto com anúncio</span>
-          <strong>{summary ? money.format(summary.cost) : "—"}</strong>
-          <small>{summary ? "nos últimos 30 dias" : ads && !ads.enabled ? "você ainda não usa anúncio pago" : "sem dados do Mercado Ads"}</small>
-        </article>
-        <article className="clean-kpi-card">
-          <i className="vr-chip vr-chip--green" aria-hidden="true">↗</i>
-          <span>Vendas pelo anúncio</span>
-          <strong>{summary ? money.format(summary.total_amount) : "—"}</strong>
-          <small>{summary ? integer.format(summary.units_quantity) + " unidade(s)" : "aparece quando houver anúncio ativo"}</small>
-        </article>
-        <article className={"clean-kpi-card " + (summary?.realizedProfitAfterAds != null && summary.realizedProfitAfterAds < 0 ? "radar-loss" : "accent")}>
-          <i className="vr-chip vr-chip--cyan" aria-hidden="true">$</i>
-          <span>Resultado dos pedidos após descontar Ads</span>
-          <strong>{summary?.realizedProfitAfterAds != null ? money.format(summary.realizedProfitAfterAds) : "A apurar"}</strong>
-          <small>
-            {summary?.realizedProfitAfterAds != null
-              ? "Inclui pedidos com lucro calculado, com e sem publicidade. Não é o lucro das campanhas."
-              : "precisa de vendas com custo e gasto de publicidade conferidos"}
-          </small>
-        </article>
-        <article className="clean-kpi-card">
-          <i className="vr-chip vr-chip--amber" aria-hidden="true">◎</i>
-          <span>Sugestão para testar</span>
-          <strong>{testBudget > 0 ? money.format(testBudget) : "—"}</strong>
-          <small>{testBudget > 0 ? "por dia, somando os testes sugeridos" : "nenhum teste sugerido agora"}</small>
-        </article>
-      </section>
-
-      <details className="pub-explain">
-        <summary>Como o Radar decide?</summary>
-        <p>O resultado da loja usa os pedidos com lucro calculado e desconta o gasto em Ads. As vendas atribuídas à publicidade são exibidas separadamente.</p>
-        <p>
-          Para cada produto, o Radar calcula quanto sobra de lucro em uma venda, já com taxa do Mercado Livre, frete,
-          imposto e custo. O anúncio pago só vale se cada venda que ele traz custar menos do que isso.
-        </p>
-        <p>
-          <strong>ACOS</strong> é quanto do preço vai para o anúncio. Exemplo: ACOS de 10% num produto de R$ 50 quer dizer
-          R$ 5 de anúncio por venda. O Radar diz o ACOS máximo que mantém o produto no lucro.
-        </p>
-      </details>
-
+      {section === "decisions" && <>
+      <div className="pub-section-head"><div><h2>O que revisar nos anúncios</h2><p>As sugestões sempre usam os últimos 30 dias. Nada muda sozinho no Mercado Ads.</p></div></div>
+      {hiddenSignal && !loading && <p className="ads-note" role="status">Os dados de publicidade não estão completos. Confira as campanhas antes de tomar decisões.</p>}
       {error && <p role="alert" className="ads-note">{error}</p>}
-      {summary && summary.profitCoveragePercent < 70 && summary.cost > 0 && (
+      {ads?.summary && ads.summary.profitCoveragePercent < 70 && ads.summary.cost > 0 && (
         <p className="ads-note">
-          Só {pct(summary.profitCoveragePercent)} dos pedidos têm custo informado. <a href="/vendas">Complete os custos</a> para
+          Só {pct(ads.summary.profitCoveragePercent)} dos pedidos têm resultado calculado. <a href="/vendas">Complete os custos</a> para
           o Radar decidir sobre todos os produtos.
         </p>
       )}
@@ -249,7 +256,7 @@ export function AdvertisingDashboard() {
       )}
       {loading && !review && <div className="clean-loading">Analisando seus anúncios…</div>}
 
-      {review && items.length > 6 && (
+      {review && items.length > 0 && (
         <label className="pub-search">
           <span className="sr-only">Buscar produto</span>
           <input type="search" placeholder="Buscar produto pelo nome ou código MLB" value={term} onChange={(e) => setTerm(e.target.value)} />
@@ -260,14 +267,15 @@ export function AdvertisingDashboard() {
         <p className="pub-empty">Sincronize seus anúncios na integração com o Mercado Livre para receber recomendações.</p>
       )}
 
-      {review && items.length > 0 && (
+      {review && !hiddenSignal && items.length > 0 && (
         <div className="pub-lanes">
+          {!visible.some((item) => ACTIONS[item.action].lane !== "wait") && !needle && <p className="pub-empty">Nenhuma ação tem evidência suficiente por enquanto.</p>}
           {LANES.map((lane) => {
             const list = byLane(lane.key);
-            if (needle && !list.length) return null;
+            if (!list.length) return null;
             // Variações do mesmo produto (cores, kits, anúncios repetidos) viram um cartão só.
             const families = groupListings(list.map((item) => ({ mlItemId: item.id, title: item.title, item })));
-            const campaignList = ads?.dataStatus === "OK" ? (ads.campaigns ?? []).filter((c) => c.id) : [];
+
             return (
               <section key={lane.key} className={"pub-lane lane-" + lane.key} aria-labelledby={"lane-" + lane.key}>
                 <h2 id={"lane-" + lane.key}>
@@ -278,9 +286,9 @@ export function AdvertisingDashboard() {
                 <ul>
                   {families.map((f) =>
                     f.members.length === 1 ? (
-                      <ProductCard key={f.key} item={f.members[0].item.item} groups={groupsById.get(f.key) ?? []} campaigns={campaignList} onDone={() => load(true)} />
+                      <ProductCard key={f.key} item={f.members[0].item.item} groups={groupsById.get(f.members[0].item.mlItemId) ?? []} allowPause={!hiddenSignal} onDone={() => load(true)} />
                     ) : (
-                      <FamilyCard key={f.key} family={f} groupsById={groupsById} campaigns={campaignList} onDone={() => load(true)} />
+                      <FamilyCard key={f.key} family={f} groupsById={groupsById} allowPause={!hiddenSignal} onDone={() => load(true)} />
                     ),
                   )}
                 </ul>
@@ -319,36 +327,32 @@ export function AdvertisingDashboard() {
         </details>
       )}
 
-      {!!ads?.campaigns?.length && (
-        <details className="clean-panel ads-campaigns-details">
-          <summary>Suas campanhas no Mercado Ads ({ads.campaigns.length})</summary>
-          <div className="clean-table-wrap">
-            <table className="clean-table ads-table">
-              <thead>
-                <tr><th>Campanha</th><th>Situação</th><th>Orçamento/dia</th><th>Gasto</th><th>Vendas</th><th>ACOS</th></tr>
-              </thead>
-              <tbody>
-                {ads.campaigns.map((c, index) => (
-                  <tr key={c.id ?? c.name + index}>
-                    <td><strong>{c.name}</strong></td>
-                    <td>{c.status.toLowerCase() === "active" ? "Ativa" : c.status.toLowerCase() === "paused" ? "Pausada" : c.status}</td>
-                    <td>{c.budget == null ? "—" : money.format(c.budget)}</td>
-                    <td>{money.format(c.metrics.cost)}</td>
-                    <td>{money.format(c.metrics.totalAmount)}</td>
-                    <td>{pct(c.metrics.acos)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </details>
-      )}
+      </>}
 
-      {ads?.dataStatus === "PARTIAL" && <p role="status" className="ads-note">O Mercado Livre devolveu dados parciais das campanhas. Reavalie antes de mudar orçamento.</p>}
+      {section === "campaigns" && <section className="clean-panel pub-campaigns" aria-labelledby="pub-campaign-title">
+        <div className="pub-section-head"><div><h2 id="pub-campaign-title">Suas campanhas</h2><p>Mais gasto no topo. Compare o que saiu com as vendas que o Mercado Ads atribuiu a cada campanha.</p></div></div>
+        {loadingStats ? <p className="pub-empty" role="status">Carregando campanhas…</p> : campaignRows.length === 0 ? (
+          <p className="pub-empty">{stats?.dataStatus === "OK" ? "Nenhuma campanha retornada para a conta." : "Campanhas ainda não confirmadas."}</p>
+        ) : <ul className="pub-campaign-grid">
+          {campaignRows.map((c, i) => {
+            const rate = c.metricsConfirmed && c.metrics.totalAmount > 0 ? pct(100 * c.metrics.cost / c.metrics.totalAmount) : "—";
+            return <li key={c.id ?? c.name + i}>
+              <header><h3>{c.name}</h3><span>{c.status === "active" ? "Ativa" : c.status === "paused" ? "Pausada" : "Outra situação"}</span></header>
+              <dl className="pub-numbers">
+                <div><dt>Orçamento médio/dia</dt><dd>{c.budget == null || !Number.isFinite(c.budget) ? "—" : money.format(c.budget)}</dd></div>
+                <div><dt>Gasto</dt><dd>{c.metricsConfirmed ? money.format(c.metrics.cost) : "—"}</dd></div>
+                <div><dt>Vendas atribuídas</dt><dd>{c.metricsConfirmed ? money.format(c.metrics.totalAmount) : "—"}</dd></div>
+                <div><dt>Gasto / vendas (ACOS)</dt><dd>{rate}</dd></div>
+              </dl>
+              {c.metricsConfirmed && c.metrics.cost > 0 && !c.metrics.totalAmount && <p className="pub-campaign-note">{partialAds ? "Vendas não confirmadas na consulta parcial." : "Houve gasto, mas nenhuma venda atribuída no período."}</p>}
+            </li>;
+          })}
+        </ul>}
+        <a className="pub-manager-link" href={ADS_MANAGER} target="_blank" rel="noreferrer">Abrir Mercado Ads ↗</a>
+      </section>}
       <p className="pilot-foot">
-        Análise dos últimos 30 dias{review ? ", feita em " + new Date(review.checkedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : ""}.
-        Pausar, colocar em campanha e mudar orçamento acontecem só quando você confirma, e ficam registrados. Criar campanha nova
-        e ajustes finos continuam no{" "}
+        Recomendações para 30 dias{review ? ", atualizadas em " + new Date(review.checkedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : ""}.
+        Ajustes de orçamento e criação de campanhas ficam no{" "}
         <a href={ADS_MANAGER} target="_blank" rel="noreferrer">Mercado Ads</a>.
       </p>
     </section>
@@ -356,8 +360,7 @@ export function AdvertisingDashboard() {
 }
 
 type Act =
-  | { action: "PAUSE" | "ACTIVATE"; mlItemId: string }
-  | { action: "SET_BUDGET"; campaignId: string; budget: number; expectedBudget: number | null };
+  { action: "PAUSE"; mlItemId: string };
 
 async function sendAct(body: Act) {
   const res = await fetch("/api/ml/ads/actions", {
@@ -371,27 +374,17 @@ async function sendAct(body: Act) {
 }
 
 /** Plano de ação de um produto: o que muda no Mercado Ads se o vendedor confirmar. */
-function planFor(item: PortfolioItem, groups: AdGroup[], campaigns: Campaign[]) {
+function planFor(item: PortfolioItem, groups: AdGroup[], allowPause: boolean) {
   const sponsored = groups.length === 1 ? groups[0] : null;
-  if (item.action === "Pausar e revisar" && sponsored)
+  if (allowPause && item.action === "Pausar e revisar" && sponsored?.status === "active")
     return { label: "Pausar anúncio pago", text: "O anúncio pago deste produto para de gastar agora. As vendas normais continuam e você pode reativar depois.", step: { action: "PAUSE", mlItemId: item.id } as Act };
-  if (item.action === "Aumentar orçamento" && sponsored?.campaignId) {
-    const campaign = campaigns.find((c) => c.id === sponsored.campaignId);
-    if (!campaign || campaign.budget == null) return null;
-    const budget = Math.ceil(campaign.budget * 1.3 * 100) / 100;
-    return {
-      label: "Subir orçamento 30%",
-      text: "Sobe o orçamento da campanha “" + campaign.name + "” de " + money.format(campaign.budget) + " para " + money.format(budget) + " por dia. Os outros produtos da campanha também recebem mais verba.",
-      step: { action: "SET_BUDGET", campaignId: campaign.id!, budget, expectedBudget: campaign.budget } as Act,
-    };
-  }
   return null;
 }
 
 type FamilyEntry = { mlItemId: string; title: string; item: PortfolioItem };
 
 /** Um produto com vários anúncios: mostra o resumo e abre cada anúncio com a ação dele. */
-function FamilyCard({ family, groupsById, campaigns, onDone }: { family: ListingGroup<FamilyEntry>; groupsById: Map<string, AdGroup[]>; campaigns: Campaign[]; onDone: () => void }) {
+function FamilyCard({ family, groupsById, allowPause, onDone }: { family: ListingGroup<FamilyEntry>; groupsById: Map<string, AdGroup[]>; allowPause: boolean; onDone: () => void }) {
   const items = family.members.map((m) => m.item.item);
   const meta = ACTIONS[items[0].action];
   const groups = items.flatMap((i) => groupsById.get(i.id) ?? []);
@@ -422,7 +415,7 @@ function FamilyCard({ family, groupsById, campaigns, onDone }: { family: Listing
         {spent > 0 && (
           <>
             <div><dt>Gasto 30 dias</dt><dd>{money.format(spent)}</dd></div>
-            <div><dt>Vendeu pelo anúncio</dt><dd>{money.format(sold)}<small>{integer.format(units)} un.</small></dd></div>
+            <div><dt>Vendas atribuídas</dt><dd>{money.format(sold)}<small>{integer.format(units)} un.</small></dd></div>
           </>
         )}
       </dl>
@@ -430,7 +423,7 @@ function FamilyCard({ family, groupsById, campaigns, onDone }: { family: Listing
         <summary>Ver os {items.length} anúncios</summary>
         <ul>
           {family.members.map((m) => (
-            <ProductCard key={m.item.mlItemId} item={m.item.item} label={m.variant || undefined} groups={groupsById.get(m.item.mlItemId) ?? []} campaigns={campaigns} onDone={onDone} />
+            <ProductCard key={m.item.mlItemId} item={m.item.item} label={m.variant || undefined} groups={groupsById.get(m.item.mlItemId) ?? []} allowPause={allowPause} onDone={onDone} />
           ))}
         </ul>
       </details>
@@ -438,11 +431,11 @@ function FamilyCard({ family, groupsById, campaigns, onDone }: { family: Listing
   );
 }
 
-function ProductCard({ item, groups, campaigns, onDone, label }: { item: PortfolioItem; groups: AdGroup[]; campaigns: Campaign[]; onDone: () => void; label?: string }) {
+function ProductCard({ item, groups, allowPause, onDone, label }: { item: PortfolioItem; groups: AdGroup[]; allowPause: boolean; onDone: () => void; label?: string }) {
   const [confirming, setConfirming] = useState(false);
   const [working, setWorking] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
-  const plan = planFor(item, groups, campaigns);
+  const plan = planFor(item, groups, allowPause);
   async function apply() {
     if (!plan) return;
     setWorking(true);
@@ -486,9 +479,9 @@ function ProductCard({ item, groups, campaigns, onDone, label }: { item: Portfol
         {spent > 0 && (
           <>
             <div><dt>Gasto 30 dias</dt><dd>{money.format(spent)}</dd></div>
-            <div><dt>Vendeu pelo anúncio</dt><dd>{money.format(sold)}<small>{integer.format(units)} un.</small></dd></div>
+            <div><dt>Vendas atribuídas</dt><dd>{money.format(sold)}<small>{integer.format(units)} un.</small></dd></div>
             {after != null && (
-              <div><dt>Lucro do produto no mês</dt><dd className={after < 0 ? "danger-value" : "good-value"}>{money.format(after)}</dd></div>
+              <div><dt>Resultado do produto após Ads</dt><dd className={after < 0 ? "danger-value" : "good-value"}>{money.format(after)}</dd></div>
             )}
           </>
         )}

@@ -77,6 +77,8 @@ jobs:
         run: node tests/listing-wizard-browser.mjs
       - name: Advanced listing assistant browser regression
         run: node tests/listing-advanced-browser.mjs
+      - name: Publicidade dashboard browser regression
+        run: node tests/ads-dashboard-browser.mjs
 
       - name: Listing improvement live context and review UX
         run: node tests/listing-improver-browser.mjs

@@ -28,6 +28,7 @@ export async function runBrowserChecks({ base, cookie }) {
     "/configuracoes",
     "/mercado",
     "/oportunidades",
+    "/mercado/comparar",
     "/monitoramento",
     "/analisar",
     "/historico",
@@ -266,10 +267,23 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.getByRole("heading", { name: "Encontre fornecedores para um produto" }).waitFor();
     const discovery = page.getByRole("link", {name:/Descobrir produtos para revender/});
     await discovery.click();
-    await page.waitForURL("**/oportunidades?explorar=1");
-    await page.getByRole("heading", {name:"Produtos nas categorias da sua loja"}).waitFor();
-    await page.getByRole("button", {name:"Estudar fornecedores"}).first().waitFor();
-    await page.goBack();
+    await page.waitForURL("**/oportunidades");
+    await page.getByRole("heading", {name:"O que vale testar na sua loja?"}).waitFor();
+    await page.getByRole("link", {name:"Comparar preços",exact:true}).waitFor();
+    const idea = page.locator(".store-idea").filter({hasText:"Teste um kit de ilhós com matriz"});
+    await idea.getByText("Calcular teto de compra", {exact:true}).click();
+    await idea.getByLabel("Preço de venda do kit (R$)").fill("59,90");
+    await idea.getByLabel("Tarifa total do Mercado Livre (R$)").fill("12,50");
+    await idea.getByText(/Informe preço, tarifa e frete/).waitFor();
+    await idea.getByLabel("Frete pago por você (R$)").fill("7,00");
+    await idea.getByText(/de custo máximo para os produtos do kit/).waitFor();
+    await idea.getByText(/Simulação antes de publicidade/).waitFor();
+    await idea.getByLabel("Tarifa total do Mercado Livre (R$)").fill("59,00");
+    await idea.getByText(/Não sobra valor/).waitFor();
+    await page.goto(base + "/oportunidades?q=linha+encerada");
+    await page.waitForURL(url => url.pathname === "/mercado/comparar" && url.searchParams.get("q") === "linha encerada");
+    await page.getByRole("heading", {name:"Comparar preços",exact:true}).waitFor();
+    await page.goto(base + "/onde-comprar");
     const capitalTool = page.locator("#vr-capital-tool");
     assert.equal(await capitalTool.evaluate((element) => element.open), false);
     await page.getByLabel("Link do anúncio ou nome do produto").fill("Ilhós Baxmann Nº 54, 1000 unidades");

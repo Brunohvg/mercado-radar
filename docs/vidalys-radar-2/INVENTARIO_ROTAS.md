@@ -71,7 +71,6 @@ Handlers públicos no proxy podem ter autenticação própria (Bearer, cron, cal
 | `/api/extension/sourcing` | POST | `app/api/extension/sourcing/route.ts` |
 | `/api/extension/watchlist` | GET, POST, DELETE | `app/api/extension/watchlist/route.ts` |
 | `/api/health` | GET | `app/api/health/route.ts` |
-| `/api/hunter` | GET | `app/api/hunter/route.ts` |
 | `/api/integrations/mercadolivre/authorize` | GET | `app/api/integrations/mercadolivre/authorize/route.ts` |
 | `/api/integrations/mercadolivre/callback` | GET | `app/api/integrations/mercadolivre/callback/route.ts` |
 | `/api/integrations/mercadolivre/diagnostics` | GET | `app/api/integrations/mercadolivre/diagnostics/route.ts` |
@@ -97,9 +96,7 @@ Handlers públicos no proxy podem ter autenticação própria (Bearer, cron, cal
 | `/api/ml/listing-quality` | GET | `app/api/ml/listing-quality/route.ts` |
 | `/api/ml/listing-quality/suggest` | POST | `app/api/ml/listing-quality/suggest/route.ts` |
 | `/api/ml/market-scan` | POST | `app/api/ml/market-scan/route.ts` |
-| `/api/ml/opportunities` | GET | `app/api/ml/opportunities/route.ts` |
 | `/api/ml/opportunity-search` | POST | `app/api/ml/opportunity-search/route.ts` |
-| `/api/ml/opportunity-trends` | GET | `app/api/ml/opportunity-trends/route.ts` |
 | `/api/ml/product-discovery` | POST | `app/api/ml/product-discovery/route.ts` |
 | `/api/ml/product-search` | GET | `app/api/ml/product-search/route.ts` |
 | `/api/ml/products/cost` | PATCH | `app/api/ml/products/cost/route.ts` |

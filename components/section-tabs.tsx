@@ -22,7 +22,7 @@ export const SECTION_TABS = {
   mercado: [
     { href: "/monitoramento", label: "Monitoramento" },
     { href: "/mercado", label: "Preços do mercado" },
-    { href: "/oportunidades", label: "Oportunidades" },
+    { href: "/mercado/comparar", label: "Comparar preços" },
   ],
 } as const;
 

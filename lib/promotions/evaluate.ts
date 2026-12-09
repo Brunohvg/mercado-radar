@@ -1,7 +1,7 @@
 // Promoções do ML sem prejuízo: para cada convite, quanto sobra por venda no preço
 // da campanha. Puro e testável. Sem custo ou sem tarifa conhecida, não há veredito.
 
-import { ML_FREE_SHIPPING_THRESHOLD } from "@/lib/hunter/rank";
+import { ML_FREE_SHIPPING_THRESHOLD } from "@/lib/promotions/shipping-threshold";
 
 export type PromotionInvite = {
   promotionId: string;

@@ -74,8 +74,6 @@
   .vr-btn, button { min-height: 40px; }
   .promo-confirm, .improve-apply, .po-actions, .vr-confirm { flex-wrap: wrap; }
   main img { max-width: 100%; }
-  .opportunity-trends { flex-wrap: wrap; }
-  .opportunity-trends small { white-space: normal; }
 }
 
 @media (max-width: 380px) {

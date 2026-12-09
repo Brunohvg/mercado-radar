@@ -304,6 +304,21 @@ try {
     `INSERT INTO "MercadoLivreOrderItem" (id,"externalKey","orderId","mlItemId",title,quantity,"unitPrice","unitCost",profit,"updatedAt") SELECT id||'item',id||'key',id,'MLB999000001','Kit ilhós nº54 dourado e prata',1,100,40,36,NOW() FROM "MercadoLivreOrder" WHERE "sellerUserId"=$1`,
     [prefix + "100"],
   );
+  await check("shop opportunities use only paid seller orders and keep the comparison URL compatible", async () => {
+    const a = await req("/oportunidades", cookieA);
+    const b = await req("/oportunidades", cookieB);
+    assert.equal(a.status, 200, a.text.slice(0, 180));
+    assert.equal(b.status, 200, b.text.slice(0, 180));
+    assert.match(a.text, /Teste um kit de ilhós com matriz/);
+    assert.match(a.text, /205 pedidos pagos/);
+    assert.doesNotMatch(b.text, /Teste um kit de ilhós com matriz|205 pedidos pagos/);
+    const compatibility = await req("/oportunidades?q=linha+encerada", cookieA);
+    assert.equal(compatibility.status, 200);
+    assert.match(compatibility.text, /Comparar preços/);
+    assert.equal((await req("/api/hunter", cookieA)).status, 404);
+    assert.equal((await req("/api/ml/opportunities", cookieA)).status, 404);
+    assert.equal((await req("/api/ml/opportunity-trends", cookieA)).status, 404);
+  });
   await check("Ads portfolio isolates workspaces, protects the session and caches incomplete evidence", async () => {
     const a = await req("/api/ml/ads/recommendations", cookieA);
     const b = await req("/api/ml/ads/recommendations", cookieB);
@@ -508,13 +523,6 @@ try {
       assert.equal((await db.query(`SELECT count(*)::int AS n FROM "PilotActionLog" WHERE kind='IMPROVE_LISTING' AND status='DONE'`)).rows[0].n, 3);
       await db.query('UPDATE "MercadoLivreProduct" SET "currentPrice" = 100 WHERE "mlItemId" = $1', ["MLB999000001"]);
       await db.query('UPDATE "MercadoLivreProduct" SET "categoryId" = $2 WHERE "mlItemId" = $1', ["MLB999000001", "MLB1234"]);
-      const hunter = await req("/api/hunter?refresh=1", cookieA);
-      assert.equal(hunter.status, 200, hunter.text);
-      assert.equal(hunter.json.seeds[0].id, "MLB1234");
-      const found = hunter.json.candidates.find((c) => c.productId === "MLB88800001");
-      assert.ok(found, hunter.text.slice(0, 800));
-      assert.ok(found.reasons.some((r) => /3º mais vendido/.test(r)));
-      assert.ok(found.maxCost == null || found.formula);
       for (const row of r.json.missingCosts) {
         assert.match(row.mlItemId, /^MLB/);
         assert.ok(row.units > 0);

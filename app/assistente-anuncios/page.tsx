@@ -1,6 +1,9 @@
 import { AppNavigation } from "@/components/app-navigation";
 import { ListingDraftAssistant } from "@/components/listing-draft-assistant";
 import { ListingWizard } from "@/components/listing-wizard";
+import { needsAdvancedListingEditor } from "@/lib/listing-draft-editor";
+import { requireUser } from "@/lib/workspace-auth";
+import { prisma } from "@/lib/prisma";
 
 import { loadListingReference } from "@/lib/listing-reference";
 import { listingAssistantEntry, type ListingContext } from "@/lib/catalog-navigation";
@@ -14,7 +17,18 @@ export default async function ListingAssistantPage({
 }) {
   const params = await searchParams;
   const { advanced, fromExtension, market, referenceId, studyId, quoteId, quoteContext, draftId, product, base } = listingAssistantEntry(params);
-  if (!advanced) {
+  let openAdvanced = advanced;
+  if (!openAdvanced && draftId) {
+    // Existing bookmarks know only the draft ID; select the right editor without making the seller retry.
+    try {
+      const user = await requireUser();
+      const draft = await prisma.listingDraft.findFirst({
+        where: { id: draftId, workspaceId: user.workspaceId }, select: { content: true },
+      });
+      openAdvanced = draft != null && needsAdvancedListingEditor(draft.content);
+    } catch { /* The simple flow still shows its existing recovery message if the draft cannot be read. */ }
+  }
+  if (!openAdvanced) {
     return (
       <main className="shell">
         <AppNavigation />

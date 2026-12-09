@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { AdsDay } from "@/lib/ads-daily";
 
 export type AdsTrend = { dateFrom?: string; dateTo?: string; status: string; points: AdsDay[] };
@@ -15,17 +15,19 @@ function dailyDates(from: string, to: string, days: number) {
     .filter((date) => date <= to);
 }
 
-export function AdsPerformance({ days, version }: { days: 7 | 30; version: number }) {
-  const [view, setView] = useState<{ days: number; version: number; data: AdsTrend | null }>();
+export function AdsPerformance({ days, version, campaign }: { days: 7 | 30; version: number; campaign?: { id: string; name: string } }) {
+  const headingId = useId();
+  const [view, setView] = useState<{ days: number; version: number; campaignId?: string; data: AdsTrend | null }>();
+  const campaignId = campaign?.id;
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/ml/ads/daily?days=" + days, { signal: controller.signal, cache: "no-store" })
+    fetch("/api/ml/ads/daily?days=" + days + (campaignId ? "&campanha=" + encodeURIComponent(campaignId) : ""), { signal: controller.signal, cache: "no-store" })
       .then(async (res) => res.ok ? await res.json() as AdsTrend : null)
-      .then((data) => { if (!controller.signal.aborted) setView({ days, version, data }); })
-      .catch(() => { if (!controller.signal.aborted) setView({ days, version, data: null }); });
+      .then((data) => { if (!controller.signal.aborted) setView({ days, version, campaignId, data }); })
+      .catch(() => { if (!controller.signal.aborted) setView({ days, version, campaignId, data: null }); });
     return () => controller.abort();
-  }, [days, version]);
-  const pending = view?.days !== days || view?.version !== version;
+  }, [days, version, campaignId]);
+  const pending = view?.days !== days || view?.version !== version || view?.campaignId !== campaignId;
   const trend = pending ? null : view?.data;
   const dates = trend?.dateFrom && trend.dateTo ? dailyDates(trend.dateFrom, trend.dateTo, days) : [];
   const byDate = new Map((trend?.points ?? []).map((day) => [day.date, day]));
@@ -34,13 +36,13 @@ export function AdsPerformance({ days, version }: { days: 7 | 30; version: numbe
     { label: "Vendas atribuídas aos anúncios", key: "revenue" as const, theme: "revenue" },
   ];
 
-  return <section className="clean-panel pub-performance" aria-labelledby="pub-trend-title">
+  return <section className="clean-panel pub-performance" aria-labelledby={headingId}>
     <div className="pub-section-head">
-      <div><h2 id="pub-trend-title">Como os anúncios evoluíram</h2><p>Dados diários do Mercado Ads. Faturamento não é lucro.</p></div>
+      <div><h2 id={headingId}>{campaign ? "Evolução da campanha: " + campaign.name : "Como os anúncios evoluíram"}</h2><p>Dados diários do Mercado Ads. Faturamento não é lucro.</p></div>
       {trend?.dateFrom && trend.dateTo && <small>{shortDate(trend.dateFrom)} a {shortDate(trend.dateTo)}</small>}
     </div>
     {pending ? <p className="pub-empty" role="status">Carregando gráfico…</p> :
-      !trend?.points.length || !dates.length ? <p className="pub-empty">O Mercado Ads não retornou dados diários para este período.</p> :
+      !trend?.points.length || !dates.length ? <p className="pub-empty">{campaign ? "Não foi possível confirmar os dados diários desta campanha. Os totais da conta não foram usados no lugar dela." : "O Mercado Ads não retornou dados diários para este período."}</p> :
       <>
         <div className="pub-charts">
           {plot.map(({ label, key, theme }) => {

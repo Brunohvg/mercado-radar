@@ -316,6 +316,34 @@ try {
     assert.deepEqual((await req("/api/ml/ads/recommendations", cookieA)).json, a.json);
     assert.equal((await req("/api/ml/ads/recommendations")).status, 401);
   });
+  await check("campaign metrics require the linked advertiser and never substitute account data", async () => {
+    await db.query('UPDATE "MercadoLivreAccount" SET "accessTokenEncrypted"=$1 WHERE id=$2', [encrypt("test-campaign-detail-access"), accounts[0]]);
+    try {
+      assert.equal((await req("/api/ml/ads/daily?campanha=456")).status, 401);
+      assert.equal((await req("/api/ml/ads/daily?campanha=invalid", cookieA)).status, 400);
+      assert.equal((await req("/api/ml/ads/daily?campanha=999", cookieA)).status, 404);
+      const result = await req("/api/ml/ads/daily?days=7&campanha=456", cookieA);
+      assert.equal(result.status, 200, result.text);
+      assert.equal(result.json.status, "partial");
+      assert.deepEqual(result.json.points, [{date:result.json.dateTo,cost:12,revenue:30}]);
+    } finally {
+      await db.query('UPDATE "MercadoLivreAccount" SET "accessTokenEncrypted"=$1 WHERE id=$2', [encrypt("test-access"), accounts[0]]);
+    }
+  });
+  await check("bookmarked drafts open the appropriate editor only in the current workspace", async () => {
+    const draft = await req("/api/listing-drafts", cookieA, "POST", { data: { name: "Rascunho avançado QA", barcode: "1234567890123", categoryId: "MLB1234" } });
+    assert.equal(draft.status, 200, draft.text);
+    try {
+      const path = "/assistente-anuncios?rascunho=" + encodeURIComponent(draft.json.draft.id);
+      const view = await req(path, cookieA);
+      const other = await req(path, cookieB);
+      assert.equal(view.status, 200);
+      assert.match(view.text, /Assistente avançado de anúncios/);
+      assert.doesNotMatch(other.text, /Assistente avançado de anúncios/);
+    } finally {
+      await db.query('DELETE FROM "ListingDraft" WHERE id=$1 AND "workspaceId"=$2', [draft.json.draft.id, userA.workspaceId]);
+    }
+  });
   await check("market observations match the query and stay within the workspace when catalog offers are missing", async () => {
     for (const user of [userA, userB]) await insert("MarketItem", {
       workspaceId:user.workspaceId, id:prefix+user.id, title:"Microfone condensador QA", lastPrice:87.5, updatedAt:now,

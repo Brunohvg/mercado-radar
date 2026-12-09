@@ -118,6 +118,10 @@ try {
       return respond({ draft: { id } });
     }
     if (url.pathname === "/api/listing-drafts") {
+      if (!url.searchParams.has("id")) return respond({ drafts: [
+        { id, name: "Fita salva para depois", status: "REVIEW", updatedAt: "2026-12-09T08:00:00Z" },
+        { id: "cm99999999999999999999999", name: "Anúncio já publicado", status: "PUBLISHED" },
+      ] });
       assert.equal(url.searchParams.get("id"), id);
       return respond({ draft: { id, status: publications ? "PUBLISHED" : "REVIEW", data: saved, mlItemId: publications ? "MLB123456" : null, publicationResult: publications ? { paused: true, shippingVerified: true, descriptionAdded: true, warningFallback: true, detailsVerified: false, message: "Envio precisa de revisão." } : null } });
     }
@@ -147,12 +151,23 @@ try {
   assert.equal(await page.locator(".wiz-new input").evaluate((input) => getComputedStyle(input).fontSize), "16px");
   const pathways = page.getByRole("navigation", { name: "Caminhos para criar anúncio" });
   await pathways.getByText("Anúncio próprio", { exact: true }).waitFor();
+  const drafts = page.getByRole("region", { name: "Rascunhos salvos do anúncio" });
+  await drafts.getByRole("button", { name: "Retomar rascunho salvo" }).click();
+  await drafts.getByText("Fita salva para depois").waitFor();
+  assert.equal(await drafts.getByText("Anúncio já publicado").count(), 0);
+  assert.equal(new URL(await drafts.getByRole("link", { name: "Abrir" }).getAttribute("href"), base).searchParams.get("rascunho"), id);
+  await drafts.getByRole("button", { name: "Fechar rascunhos" }).click();
   const catalog = pathways.getByRole("link", { name: /Encontrar produto no catálogo/ });
   assert.equal(new URL(await catalog.getAttribute("href"), base).searchParams.get("produto"), "Fita floral");
   await page.locator(".wiz-new button").click();
   await page.locator("#wiz-product").waitFor();
   assert.equal(await page.locator("#wiz-start").isVisible(), false);
   assert.equal(await page.locator('.wiz-progress a[aria-current="step"]').getAttribute("href"), "#wiz-product");
+  await drafts.getByRole("button", { name: "Retomar rascunho salvo" }).click();
+  await drafts.getByRole("button", { name: "Abrir", exact: true }).click();
+  await drafts.getByRole("group", { name: "Trocar de rascunho" }).getByRole("button", { name: "Continuar aqui" }).click();
+  assert.equal(await drafts.getByRole("group", { name: "Trocar de rascunho" }).count(), 0);
+  await drafts.getByRole("button", { name: "Fechar rascunhos" }).click();
   await page.locator("#wiz-title").fill("Kit de teste de fita floral");
   await page.getByLabel("Nome da flor *", { exact: true }).fill("Fita Floral");
   await page.locator("input[type=file]").setInputFiles({ name: "teste.png", mimeType: "image/png", buffer: Buffer.from("fixture") });

@@ -95,6 +95,11 @@ try {
       if (request.method() !== "GET") writes.push(url.pathname);
       const days = Number(url.searchParams.get("days"));
       if (url.pathname.endsWith("/recommendations")) return route.fulfill({ json: { checkedAt: "2026-12-09T09:00:00Z", items: [item] } });
+      if (url.pathname.endsWith("/daily") && url.searchParams.get("campanha") === "123") {
+        return route.fulfill({ json: { status: "partial", dateFrom: "2026-12-03", dateTo: "2026-12-09",
+          points: [{ date: "2026-12-07", cost: 3, revenue: 14 }] } });
+      }
+      if (url.pathname.endsWith("/daily") && url.searchParams.has("campanha")) return route.fulfill({ status: 502, json: {} });
       if (url.pathname.endsWith("/daily")) return route.fulfill({ json: { status: "partial", dateFrom: days === 7 ? "2026-12-03" : "2026-11-10", dateTo: "2026-12-09", points: [{ date: "2026-12-05", cost: 0, revenue: 0 }, { date: "2026-12-07", cost: 8, revenue: 40 }] } });
       return route.fulfill({ json: { days, enabled: true, dataStatus: width === 320 ? "PARTIAL" : "OK",
         summary: { cost: days === 7 ? 12 : 55, total_amount: 76, profitCoveragePercent: 80, realizedProfitAfterAds: 35 },
@@ -117,6 +122,17 @@ try {
     await page.getByRole("button", { name: "Campanhas", exact: true }).click();
     await page.getByRole("heading", { name: "Artesanato" }).waitFor();
     assert.equal(await page.getByText("20%", { exact: true }).count(), 1);
+    const cards = page.getByRole("region", {name:"Suas campanhas"});
+    const select = (name) => cards.getByRole("listitem").filter({has: page.getByRole("heading", {name,exact:true})});
+    await select("Artesanato").getByRole("button", { name: "Ver gráficos da campanha" }).click();
+    const specific = page.getByRole("region", { name: "Evolução da campanha: Artesanato" });
+    await specific.getByText("Ver valores por dia", { exact: true }).click();
+    assert.equal(await specific.getByRole("cell", { name: /R\$\s*14,00/ }).count(), 1);
+    assert.equal(await specific.getByRole("cell", { name: /R\$\s*40,00/ }).count(), 0);
+    await fit();
+    await select("Sem métricas").getByRole("button", { name: "Ver gráficos da campanha" }).click();
+    await page.getByText("Não foi possível confirmar os dados diários desta campanha.", { exact:false }).waitFor();
+    assert.equal(await specific.count(), 0);
     await fit();
     await page.getByRole("button", { name: /O que fazer/ }).click();
     await page.getByText("As sugestões sempre usam", { exact: false }).waitFor();

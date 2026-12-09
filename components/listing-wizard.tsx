@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { ListingSavedDrafts } from "@/components/listing-saved-drafts";
+import { needsAdvancedListingEditor } from "@/lib/listing-draft-editor";
 import { catalogReviewHref } from "@/lib/catalog-navigation";
 import type { ListingBase } from "@/lib/listing-base";
 import { parseListingNumber as num } from "@/lib/listing-number";
@@ -226,9 +228,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
       if (!current) return;
       const d = draft.data;
       // A draft with fields only the advanced editor supports must not be rewritten by this wizard.
-      if (!d?.categoryId || (d.publicationChannel && d.publicationChannel !== "TRADITIONAL") ||
-        d.barcode || d.catalogProductId || d.discountPercent || d.operatingCost ||
-        d.confirmedFacts) {
+      if (!d || needsAdvancedListingEditor(d)) {
         throw new Error("Este rascunho precisa ser aberto no assistente avançado.");
       }
       setMode("new");
@@ -778,6 +778,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
           <p>Preencha a ficha, calcule quanto sobra e confira a oferta com o Mercado Livre antes de colocar no ar.</p>
         </div>
       </header>
+      <ListingSavedDrafts currentId={currentDraftId} hasWork={started || name.trim() !== initialName.trim()} />
 
       <nav className="wiz-pathways" aria-label="Caminhos para criar anúncio">
         <div aria-current="page"><strong>Anúncio próprio</strong><small>Monte a sua ficha, defina preço e confira antes de publicar.</small></div>
@@ -1141,7 +1142,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
 
       {error && <p className="wiz-error" role="alert">{error}</p>}
       <p className="wiz-foot">
-        Para configurar EAN ou retomar um rascunho antigo: <a href={advancedHref}>Abrir o assistente avançado</a>.
+        Para informar EAN ou preencher outros dados da ficha: <a href={advancedHref}>Abrir o assistente avançado</a>.
       </p>
     </section>
   );

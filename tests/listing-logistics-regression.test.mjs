@@ -55,10 +55,10 @@ test("explicit and official-default payloads preserve buyer-paid shipping and pa
   assert.equal(fallback.status, "paused");
   assert.equal(fallback.family_name, base.title);
   const route = await readFile(new URL("../app/api/listing-drafts/publication/route.ts", import.meta.url), "utf8");
-  assert.match(route, /if \(!validation\.response\.ok\)/);
+  assert.match(route, /if \(validation\.response\.status !== 204\)/);
   assert.match(route, /model, last\.shippingVariant/);
   assert.match(route, /parsePublicationShippingModes\(prepared\.shippingPreview, data\.data\.logisticType, prepared\.body\.shipping\.free_shipping\)/);
-  assert.match(route, /observedShipping\.free_shipping === prepared\.body\.shipping\.free_shipping/);
+  assert.match(route, /checkNativeListing\(observed, expected\)/);
 });
 
 test("only an explicit Mercado Livre policy can override the selected freight payer", async () => {

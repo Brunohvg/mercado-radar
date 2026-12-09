@@ -1,8 +1,9 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ListingInsightPanel } from "@/components/listing-insight-panel";
 import { groupListings } from "@/lib/listing-groups";
+import type { catalogSyncView } from "@/lib/ml-catalog-sync-quality";
 
 type Listing = {
   mlItemId: string;
@@ -57,6 +58,7 @@ type ProductPayload = {
   };
   products: Listing[];
   periodComplete?: boolean;
+  catalogSync?: ReturnType<typeof catalogSyncView>;
 };
 
 type SalesPayload = {
@@ -185,6 +187,45 @@ function scoreTone(score: number) {
 
 const sold = (item: { health: { unitsSold: number; periodUnitsSold?: number } }) => item.health.periodUnitsSold ?? item.health.unitsSold;
 
+function CatalogSyncStatus({ sync }: { sync: NonNullable<ProductPayload["catalogSync"]> }) {
+  const affected = [
+    [sync.affected.details, "fichas pendentes"],
+    [sync.affected.stock, "estoques não confirmados"],
+    [sync.affected.prices, "preços não confirmados"],
+    [sync.affected.visits, "totais de visitas não confirmados"],
+    [sync.affected.status, "status não confirmados"],
+  ].filter(([n]) => Number(n) > 0).map(([n, label]) => `${n} ${label}`);
+  const last = sync.lastCompleteAt
+    ? "Última atualização completa: " + new Date(sync.lastCompleteAt).toLocaleString("pt-BR") + "."
+    : "Ainda não há uma atualização completa registrada.";
+  if (sync.state === "FRESH" && affected.length === 0) {
+    return <p className="table-footer-note" role="status">{last}</p>;
+  }
+  const messages = {
+    FRESH: ["Catálogo atualizado; algumas métricas não vieram.", "O Radar preservou os últimos valores disponíveis."],
+    RUNNING: ["Atualização em andamento.", "Os números guardados continuam disponíveis enquanto a conta é consultada."],
+    FAILED: ["Não foi possível atualizar os anúncios.", "O Radar manteve os dados guardados. Use Atualizar dados para tentar novamente."],
+    PARTIAL: ["Atualização parcial do Mercado Livre.", "O Radar manteve os valores anteriores que não pôde confirmar. Confira os dados pendentes antes de decidir."],
+    STALE: ["A lista está desatualizada.", "Use Atualizar dados para buscar preços e estoque recentes da conta."],
+    UNKNOWN: ["Ainda não foi possível confirmar a lista completa.", "Use Atualizar dados para consultar sua conta."],
+  } as const;
+  const [title, message] = messages[sync.state];
+  return <aside className={sync.state === "RUNNING" ? "table-footer-note" : "notice-warn"} role="status" aria-label="Atualização do catálogo">
+    <strong>{title}</strong>{" "}{message} {last}
+    {sync.total !== null && <span className="table-subtext">Leitura: {sync.itemsRead} de {sync.total} anúncios encontrados no Mercado Livre.
+      {sync.truncated && " Este lote não cobriu a lista inteira."}
+    </span>}
+    {affected.length > 0 && <span className="table-subtext">Pendências: {affected.join("; ")}.</span>}
+  </aside>;
+}
+
+async function readListingPayload<T>(url: string, fallback: string) {
+  const response = await fetch(url, { cache: "no-store" });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error ?? fallback);
+  return data as T;
+}
+
 export function ListingsDashboard() {
   const [data, setData] = useState<ProductPayload | null>(null);
   const [sales, setSales] = useState<SalesPayload | null>(null);
@@ -197,6 +238,8 @@ export function ListingsDashboard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [salesUnavailable, setSalesUnavailable] = useState(false);
+  const requestNumber = useRef(0);
   const [insightItemId, setInsightItemId] = useState<string | null>(null);
   const [insightLoading, setInsightLoading] = useState<string | null>(null);
   const [insightById, setInsightById] = useState<Record<string, ListingInsight>>({});
@@ -206,47 +249,31 @@ export function ListingsDashboard() {
 
   const load = useCallback(
     async (refresh = false) => {
-      refresh ? setRefreshing(true) : setLoading(true);
+      const request = ++requestNumber.current;
+      setRefreshing(refresh);
+      setLoading(!refresh);
       setError("");
 
       try {
-        const productsUrl = "/api/ml/products?days=" + days + (refresh ? "&refresh=1" : "");
-        const salesUrl =
-          "/api/ml/sales?days=" +
-          days +
-          (refresh ? "&refresh=1" : "");
-
-        const [productsResponse, salesResponse] = await Promise.all([
-          fetch(productsUrl, { cache: "no-store" }),
-          fetch(salesUrl, { cache: "no-store" }),
+        const query = "days=" + days + (refresh ? "&refresh=1" : "");
+        const [products, sales] = await Promise.allSettled([
+          readListingPayload<ProductPayload>("/api/ml/products?" + query, "Falha ao carregar anúncios."),
+          readListingPayload<SalesPayload>("/api/ml/sales?" + query, "Falha ao carregar indicadores de venda."),
         ]);
-
-        const [productsPayload, salesPayload] = await Promise.all([
-          productsResponse.json(),
-          salesResponse.json(),
-        ]);
-
-        if (!productsResponse.ok) {
-          throw new Error(
-            productsPayload.error ?? "Falha ao carregar anúncios.",
-          );
-        }
-
-        if (!salesResponse.ok) {
-          throw new Error(
-            salesPayload.error ?? "Falha ao carregar indicadores de venda.",
-          );
-        }
-
-        setData(productsPayload);
-        setSales(salesPayload);
+        if (request !== requestNumber.current) return;
+        if (products.status === "rejected") throw products.reason;
+        setData(products.value);
+        setSales(sales.status === "fulfilled" ? sales.value : null);
+        setSalesUnavailable(sales.status === "rejected");
       } catch (caught) {
-        setError(
-          caught instanceof Error ? caught.message : "Falha ao carregar anúncios.",
-        );
+        if (request === requestNumber.current) {
+          setError(caught instanceof Error ? caught.message : "Falha ao carregar anúncios.");
+        }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (request === requestNumber.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [days],
@@ -542,7 +569,9 @@ export function ListingsDashboard() {
       </header>
 
       {loading && <div className="clean-loading">Carregando anúncios...</div>}
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
+      {data?.catalogSync && <CatalogSyncStatus sync={data.catalogSync} />}
+      {salesUnavailable && <p className="notice-warn" role="status">Os indicadores gerais de vendas não carregaram. A lista de anúncios continua disponível.</p>}
 
       {data && (
         <>
@@ -705,7 +734,9 @@ export function ListingsDashboard() {
                           </strong>
                           <span>
                             {data.products.length === 0
-                              ? "Conecte a conta do Mercado Livre ou use Atualizar dados para importar seus anúncios."
+                              ? data.catalogSync?.state === "FRESH"
+                                ? "O Mercado Livre não retornou anúncios que ainda possam ser gerenciados."
+                                : "Não há anúncios guardados para exibir. Confira a situação da atualização acima."
                               : "Ajuste a busca, o filtro ou a ordenação para ver mais resultados."}
                           </span>
                         </div>

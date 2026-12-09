@@ -88,6 +88,7 @@ try {
   let validations = 0;
   let publications = 0;
   const freightRequests = [];
+  const quoteRequests = [];
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     const post = route.request().method() === "POST";
@@ -96,12 +97,19 @@ try {
     if (url.pathname === "/api/ml/seller-shipping") return respond({ choices: [{ type: "drop_off", label: "Agência", default: true }], defaultType: "drop_off" });
     if (url.pathname === "/api/ai/status") return respond({ configured: false });
     if (url.pathname === "/api/ml/category-predict") return respond({ suggestions: [{ categoryId: "MLB1234", categoryName: "Fitas" }] });
-    if (url.pathname === "/api/ml/category-attributes") return respond({ required: [], additional: [] });
+    if (url.pathname === "/api/ml/category-attributes") return respond({
+      required: [{ id: "FLOWER_NAME", name: "Nome da flor", required: true, values: [] }],
+      additional: [
+        { id: "SALE_FORMAT", name: "Formato de venda", required: false, values: [{ id: "1", name: "Unidade" }, { id: "2", name: "Pack" }] },
+        { id: "UNITS_PER_PACK", name: "Quantidade de flores", required: false, values: [] },
+      ],
+    });
     if (url.pathname === "/api/listing-drafts/photos") return respond({ url: "/api/listing-drafts/photos/12345678-0000-0000-0000-000000000000.png" });
     if (url.pathname.startsWith("/api/listing-drafts/photos/")) return route.fulfill({ status: 200, body: "" });
     if (url.pathname === "/api/listing-drafts/price-check") {
       const body = route.request().postDataJSON();
       freightRequests.push(body.freeShipping);
+      quoteRequests.push(body);
       return respond({ price: body.price, profit: 8, marginPercent: 22, targetMarginPercent: 15, freeShipping: true, saleFee: 4, commissionPercent: 10, shippingCost: 8, taxAmount: 1, productCost: 14, fixedFee: 0, marketplaceNet: 27.9, quotedAt: "2026-12-09T02:00:00Z" });
     }
     if (url.pathname === "/api/listing-drafts" && post) {
@@ -110,14 +118,16 @@ try {
     }
     if (url.pathname === "/api/listing-drafts") {
       assert.equal(url.searchParams.get("id"), id);
-      return respond({ draft: { id, status: publications ? "PUBLISHED" : "REVIEW", data: saved, mlItemId: publications ? "MLB123456" : null, publicationResult: publications ? { paused: true, shippingVerified: false, descriptionAdded: true, message: "Envio precisa de revisão." } : null } });
+      return respond({ draft: { id, status: publications ? "PUBLISHED" : "REVIEW", data: saved, mlItemId: publications ? "MLB123456" : null, publicationResult: publications ? { paused: true, shippingVerified: true, descriptionAdded: true, warningFallback: true, detailsVerified: false, message: "Envio precisa de revisão." } : null } });
     }
     if (url.pathname === "/api/listing-drafts/publication") {
       const body = route.request().postDataJSON();
       if (body.action === "validate") {
-        if (++validations === 1) return respond({ error: "Mercado Livre recusou o envio.", causes: [{ code: "shipping.mode", message: "ME1 is mandatory" }] }, 422);
-        return respond({ validated: true });
+        if (++validations === 1) return respond({ error: "Mercado Livre recusou o envio.", causes: [{ code: "shipping.mode", causeId: 4053, message: "User has not mode me1" }] }, 422);
+        if (validations === 2) return respond({ valid: true, preflight: "VALIDATED" });
+        return respond({ valid: false, preflight: "ME2_WARNING_ONLY", upstreamValidationStatus: 400 });
       }
+      assert.equal(body.acceptMe2PreviewWarning, true);
       publications++;
       return respond({ error: "O envio ainda não pôde ser confirmado.", publicationUncertain: true }, 502);
     }
@@ -127,11 +137,15 @@ try {
   await page.goto(base);
   await page.locator(".wiz-new button").click();
   await page.locator("#wiz-title").fill("Kit de teste de fita floral");
+  await page.getByLabel("Nome da flor *", { exact: true }).fill("Fita Floral");
   await page.locator("input[type=file]").setInputFiles({ name: "teste.png", mimeType: "image/png", buffer: Buffer.from("fixture") });
   await page.locator("#wiz-desc").fill("Kit de quatro rolos para artesanato com duas fitas verdes e duas fitas marrons.");
   await page.locator("#wiz-cost").fill("3,42");
   await page.getByLabel("Unidades em cada venda").fill("4");
   await page.locator("#wiz-stock").fill("2");
+  await page.getByText("Cada compra leva 4 unidades. O estoque tem 2 kits.").waitFor();
+  assert.match(await page.locator(".wiz-kit-strip strong").textContent(), /13,68/);
+  assert.equal(await page.getByLabel("Quantidade de flores").count(), 0);
   await page.locator("#wiz-sku").fill("FITA-FIXTURE");
   await page.getByLabel("Peso total (g)").fill("130");
   await page.getByLabel("Altura (cm)").fill("3");
@@ -144,12 +158,20 @@ try {
   await page.getByText("Neste preço, o Mercado Livre indicou frete grátis", { exact: false }).waitFor();
   assert.equal(await page.locator("#wiz-free-shipping").inputValue(), "buyer");
   assert.deepEqual(freightRequests, [false]);
+  assert.deepEqual(quoteRequests[0].attributes, { FLOWER_NAME: "Fita Floral", SALE_FORMAT: "Pack", UNITS_PER_PACK: "4" });
   await page.getByText("Repasse estimado do Mercado Livre").waitFor();
   await page.getByText("Lucro estimado por venda").waitFor();
   await page.getByText("Tarifa e envio consultados na conta conectada", { exact: false }).waitFor();
   await page.getByRole("button", { name: "Conferir com o Mercado Livre" }).click();
-  await page.getByText("Confira o envio antes de tentar de novo").waitFor();
-  assert.equal(await page.getByRole("link", { name: "Revisar peso e medidas" }).getAttribute("href"), "#wiz-package");
+  await page.getByText("O Mercado Livre não confirmou o envio", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Atualizar envios da conta", exact: true }).waitFor();
+  assert.equal(await page.getByRole("link", { name: "Revisar peso e medidas" }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: /criar pausado por/i }).count(), 0);
+  assert.equal(saved.attributes.UNITS_PER_PACK, "4");
+  assert.equal(saved.kitQuantity, 4);
+  assert.equal(saved.stock, 2);
+  assert.equal(saved.costPerUnit, 3.42);
+  assert.equal(await page.getByRole("link", { name: "Abrir o assistente completo" }).getAttribute("href"), "/assistente-anuncios?modo=completo&rascunho=" + id);
   assert.equal(saved.freeShipping, true);
   if (artifacts) await page.screenshot({ path: resolve(artifacts, "listing-wizard-logistics-mobile.png"), fullPage: true });
   assert.equal(new URL(page.url()).searchParams.get("rascunho"), id);
@@ -165,11 +187,25 @@ try {
   assert.equal(await page.getByRole("button", { name: "Conferir com o Mercado Livre" }).isDisabled(), true);
   await page.getByRole("button", { name: "Ver lucro deste preço" }).click();
   await page.getByRole("button", { name: "Conferir com o Mercado Livre" }).click();
-  await page.getByRole("button", { name: "Criar pausado por", exact: false }).click();
+  await page.getByText("Pré-validação não confirmada", { exact: true }).waitFor();
+  const tryPaused = page.getByRole("button", { name: /tentar criar pausado por/i });
+  assert.equal(await tryPaused.isDisabled(), true);
+  assert.equal(await page.getByText("Conferência aprovada.", { exact: false }).count(), 0);
+  assert.equal(publications, 0);
+  if (artifacts) {
+    await page.locator("#wiz-publish").screenshot({ path: resolve(artifacts, "listing-wizard-warning-mobile.png") });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.locator("#wiz-offer").screenshot({ path: resolve(artifacts, "listing-wizard-offer-desktop.png") });
+    await page.locator("#wiz-publish").screenshot({ path: resolve(artifacts, "listing-wizard-warning-desktop.png") });
+  } else await page.setViewportSize({ width: 1280, height: 900 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.getByRole("checkbox", { name: /Entendo que a pré-validação/ }).check();
+  await tryPaused.click();
   await page.getByRole("button", { name: "Consultar situação do envio" }).click();
   await page.getByText("Envio precisa de revisão.", { exact: false }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Ativar agora" }).count(), 0);
   assert.equal(publications, 1);
+  await page.setViewportSize({ width: 320, height: 720 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []);
   console.log("Listing wizard browser fixture passed.");

@@ -34,6 +34,7 @@ type Payload = {
   historyComplete: boolean;
   reportComplete: boolean;
   lastSyncedAt: string | null;
+  productsSyncedAt?: string | null;
   days: number;
   summary: null | {
     orders: number;
@@ -48,7 +49,12 @@ type Payload = {
   decisions: Decision[];
 };
 type PulseSum = { revenue: number; orders: number; profit: number | null; profitOrders: number };
-type Pulse = { days: number; current: PulseSum; previous: PulseSum; yesterday: PulseSum; today: PulseSum };
+type Pulse = { days: number; current: PulseSum; previous: PulseSum; yesterday: PulseSum; today: PulseSum; dailyCovered: boolean; comparisonCovered: boolean };
+type DraftSummary = { id: string; name: string; status: string };
+const draftStates = new Set(["DRAFT", "REVIEW", "VALIDATED", "ME2_PREVIEW_READY", "PUBLISHING"]);
+const freshness = new Intl.DateTimeFormat("pt-BR", {
+  dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo",
+});
 
 /** Variação contra o período anterior, em texto curto ("↑ 12%"). */
 function delta(cur: number | null, prev: number | null) {
@@ -87,6 +93,19 @@ export function ExecutiveDashboard() {
   const run = useRef(0);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [pulse, setPulse] = useState<Pulse | null>(null);
+  const [draft, setDraft] = useState<DraftSummary | null>(null);
+  const connected = data?.connected === true;
+  useEffect(() => {
+    if (!connected) { setDraft(null); return; }
+    let alive = true;
+    void fetch("/api/listing-drafts", { cache: "no-store" })
+      .then((r) => r.ok ? r.json() : null)
+      .then((b: { drafts?: DraftSummary[] } | null) => {
+        if (alive) setDraft(Array.isArray(b?.drafts) ? b.drafts.find((d) => draftStates.has(d.status)) ?? null : null);
+      })
+      .catch(() => { if (alive) setDraft(null); });
+    return () => { alive = false; };
+  }, [connected, refreshVersion]);
   useEffect(() => {
     let alive = true;
     fetch(`/api/home/pulse?days=${days}`, { cache: "no-store" })
@@ -130,28 +149,27 @@ export function ExecutiveDashboard() {
     setRefreshing(true);
     setError("");
     try {
-      const results = await Promise.all(
+      const [orders, listings] = await Promise.allSettled(
         ["/api/ml/sales?days=90&refresh=1", "/api/ml/products?refresh=1"].map(
           async (url) => {
             const response = await fetch(url, { cache: "no-store" });
-            const body = await response.json();
-            if (!response.ok)
-              throw new Error(body.error ?? "Falha ao atualizar dados.");
-            return body;
+            if (!response.ok) throw new Error("Sincronização incompleta.");
+            return response.json();
           },
         ),
       );
       await load();
       setRefreshVersion(v => v + 1);
-      const cut = results.find((r) => r.sync?.truncated);
-      if (cut)
-        setError(
-          `Sua loja tem mais pedidos do que o Radar lê de uma vez: importei os últimos ${cut.sync.coveredDays ?? "poucos"} dias. Os números de períodos maiores ficam incompletos.`,
-        );
-    } catch (caught) {
-      setError(
-        caught instanceof Error ? caught.message : "Falha ao atualizar.",
-      );
+      const notices: string[] = [];
+      if (orders.status === "rejected") notices.push("Vendas não atualizadas.");
+      else if (orders.value.sync?.truncated) notices.push("Parte do histórico de vendas ainda não foi atualizada.");
+      if (listings.status === "rejected" || listings.value.catalogSync?.state === "FAILED")
+        notices.push("Anúncios não atualizados. O último catálogo salvo foi mantido.");
+      else if (listings.value.catalogSync?.state === "PARTIAL")
+        notices.push("A atualização dos anúncios ficou parcial. Confira a cobertura em Anúncios.");
+      else if (listings.value.catalogSync?.state === "RUNNING")
+        notices.push("A atualização dos anúncios ainda está em andamento.");
+      setError(notices.join(" "));
     } finally {
       setRefreshing(false);
     }
@@ -164,22 +182,23 @@ export function ExecutiveDashboard() {
   );
   const summary = visible?.summary;
   const coverage = summary?.profitCoveragePercent;
+  const reportComplete = visible?.reportComplete === true;
+  const comparison = pulse?.days === days && pulse.comparisonCovered && reportComplete ? pulse : null;
+  const daily = pulse?.days === days && pulse.dailyCovered ? pulse : null;
   const greeting = useGreeting();
-  const storeName = visible?.workspaceName || visible?.nickname || "sua loja";
+  const storeName = visible?.nickname || visible?.workspaceName || "sua loja";
   return (
     <section className="overview-dashboard home-v2" aria-busy={loading || refreshing}>
       <header className="home-hero">
         <div className="home-hero-copy">
-          <p className="vr-eyebrow">Vidalys Radar <span>•</span> {visible?.nickname || storeName}</p>
+          <p className="vr-eyebrow">{visible?.connected ? "Minha loja · Mercado Livre" : "Vidalys Radar"}</p>
           <h1>{greeting}, {storeName}.</h1>
           <p>
-            {visible?.connected && pulse
-              ? `Ontem você vendeu ${money.format(pulse.yesterday.revenue)} em ${pulse.yesterday.orders} pedido${pulse.yesterday.orders === 1 ? "" : "s"}` +
-                (pulse.today.orders ? `; hoje já são ${pulse.today.orders}.` : ".") +
-                " Logo abaixo está o que fazer primeiro."
+            {visible?.connected && daily
+              ? `Nos dados importados, ontem você vendeu ${money.format(daily.yesterday.revenue)} em ${daily.yesterday.orders} pedido${daily.yesterday.orders === 1 ? "" : "s"}.`
               : visible?.connected
-                ? "Lendo suas vendas…"
-                : "O Radar lê suas vendas, estoque e anúncios e diz o que fazer, em linguagem simples."}
+                ? "Crie anúncios, revise suas ofertas e acompanhe o que sobra de cada venda."
+                : "Acompanhe os anúncios, o estoque e o lucro da sua loja."}
           </p>
         </div>
         <div className="home-hero-actions">
@@ -202,7 +221,7 @@ export function ExecutiveDashboard() {
 
       {error && (
         <div className="error" role="alert">
-          {error} <button onClick={() => void load()}>Tentar novamente</button>
+          {error} <button onClick={() => void (visible?.connected ? refresh() : load())} disabled={refreshing}>Tentar novamente</button>
         </div>
       )}
       {loading && !visible && (
@@ -229,23 +248,45 @@ export function ExecutiveDashboard() {
       )}
       {visible?.connected && (
         <>
+          <nav className="home-seller-actions" aria-label="Atalhos de vendedor">
+            <Link className="home-seller-action is-primary" href="/assistente-anuncios">
+              <strong>Criar anúncio <span aria-hidden="true">+</span></strong>
+              <small>Monte a oferta, cote o frete e revise antes de publicar.</small>
+            </Link>
+            <Link className="home-seller-action" href="/anuncios">
+              <strong>Meus anúncios <Arrow /></strong>
+              <small>Confira estoque, preço e status no Mercado Livre.</small>
+            </Link>
+            <Link className="home-seller-action" href="/vendas">
+              <strong>Ver lucro por venda <Arrow /></strong>
+              <small>Compare o valor vendido com as cobranças e seus custos.</small>
+            </Link>
+            {draft && <Link className="home-resume-draft" href={"/assistente-anuncios?rascunho=" + encodeURIComponent(draft.id)}>
+              <span>{draft.status === "PUBLISHING" ? "Consultar envio pendente" : "Retomar rascunho"}</span>
+              <strong>{draft.name}</strong>
+              <span aria-hidden="true"><Arrow /></span>
+            </Link>}
+          </nav>
+          {!reportComplete && <p className="home-note">Histórico incompleto para os {days} dias selecionados. Os totais consideram somente os pedidos já importados.</p>}
           <section className="clean-kpi-grid home-kpis" aria-label="Indicadores do período">
             <article className="clean-kpi-card">
               <i className="vr-chip vr-chip--blue" aria-hidden="true">R$</i>
               <span>Vendas</span>
-              <strong>{money.format(summary?.grossRevenue ?? 0)}</strong>
-              <Delta d={pulse?.days === days ? delta(pulse.current.revenue, pulse.previous.revenue) : null} days={days} />
+              <strong>{summary && (summary.orders > 0 || reportComplete) ? money.format(summary.grossRevenue) : "Não conferido"}</strong>
+              <Delta d={comparison ? delta(comparison.current.revenue, comparison.previous.revenue) : null} days={days} />
               <small>
-                {summary?.orders ?? 0} pedidos · {summary?.units ?? 0} unidades
+                {summary && (summary.orders > 0 || reportComplete)
+                  ? `${summary.orders} pedidos · ${summary.units} unidades`
+                  : "Aguardando histórico do Mercado Livre"}
               </small>
             </article>
             <article className={"clean-kpi-card " + (summary && summary.realizedProfit < 0 ? "radar-loss" : "accent")}>
               <i className="vr-chip vr-chip--cyan" aria-hidden="true">↗</i>
-              <span>Lucro</span>
+              <span>{coverage === 100 && reportComplete ? "Lucro" : "Lucro apurado"}</span>
               <strong>
                 {summary?.profitReadyCount ? money.format(summary.realizedProfit) : "A apurar"}
               </strong>
-              <Delta d={pulse?.days === days ? delta(pulse.current.profit, pulse.previous.profit) : null} days={days} />
+              <Delta d={comparison && comparison.current.profitOrders === comparison.current.orders && comparison.previous.profitOrders === comparison.previous.orders ? delta(comparison.current.profit, comparison.previous.profit) : null} days={days} />
               <small>
                 antes de anúncios · {summary?.profitReadyCount ?? 0} pedidos com custo
               </small>
@@ -255,7 +296,9 @@ export function ExecutiveDashboard() {
               <span>Margem</span>
               <strong>{percent(summary?.realizedMarginPercent ?? null)}</strong>
               <small>
-                {coverage == null ? "sem vendas no período" : <>de cada R$ 100 vendidos · <Link href="/vendas">ver vendas</Link></>}
+                {summary?.realizedMarginPercent == null
+                  ? "Aguardando valores confirmados"
+                  : <>sobre os pedidos com lucro apurado · <Link href="/vendas">ver vendas</Link></>}
               </small>
             </article>
             <article className="clean-kpi-card">
@@ -272,14 +315,14 @@ export function ExecutiveDashboard() {
 
           {!visible.configured && (
             <p className="home-note">
-              Seu imposto ainda não foi informado, então o lucro considera 0% de imposto.{" "}
+              Seu imposto ainda não foi informado. Revise a configuração antes de usar o lucro para decidir preço ou Ads.{" "}
               <Link href="/configuracoes">Informar agora</Link>
             </p>
           )}
 
           <section className="home-today" aria-label="O que fazer hoje">
             <div className="home-grid">
-              <PilotBriefing key={refreshVersion} />
+              <PilotBriefing key={refreshVersion} historyComplete={visible.historyComplete} />
               <div className="home-side">
                 <LiveFeed />
                 <SetupChecklist key={refreshVersion} />
@@ -294,14 +337,22 @@ export function ExecutiveDashboard() {
           <footer className="radar-data-note">
             <span>
               {visible.lastSyncedAt
-                ? `Vendas atualizadas em ${new Date(visible.lastSyncedAt).toLocaleString("pt-BR")}`
-                : "Vendas ainda não sincronizadas"}
+                ? `Última leitura de pedidos: ${freshness.format(new Date(visible.lastSyncedAt))} (Brasília)`
+                : "Sem leitura concluída de pedidos"}
+            </span>
+            <span>{visible.productsSyncedAt
+                ? `Última sincronização completa de anúncios: ${freshness.format(new Date(visible.productsSyncedAt))} (Brasília)`
+                : "Sem sincronização completa de anúncios"}
             </span>
           </footer>
         </>
       )}
     </section>
   );
+}
+
+function Arrow() {
+  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8h9m-4-4 4 4-4 4" /></svg>;
 }
 
 function Delta({ d, days }: { d: { text: string; tone: string } | null; days: number }) {

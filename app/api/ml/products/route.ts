@@ -9,6 +9,7 @@ import {
 } from "@/lib/mercado-livre";
 import { syncMercadoLivreProducts } from "@/lib/ml-sync";
 import { suggestCosts } from "@/lib/cost-family";
+import { CATALOG_REFRESH_MS, catalogSyncView, confirmedListingLogistics } from "@/lib/ml-catalog-sync-quality";
 
 export const dynamic = "force-dynamic";
 
@@ -93,26 +94,47 @@ export async function GET(request: Request) {
     const settings = await getWorkspaceSettings(session.account.workspaceId);
     const sellerUserId = session.account.mercadoLivreUserId;
 
-    const historyComplete = (await ordersHistoryCoverage({ workspaceId: session.account.workspaceId, days: 30, maxAgeMs: 36 * 60 * 60 * 1000 })).complete;
-    const count = await prisma.mercadoLivreProduct.count({
-      where: { sellerUserId },
-    });
-
-    // Lista com mais de 6 horas é conferida de novo: anúncio apagado no Mercado Livre some sozinho.
-    const lastSync = await prisma.syncRun.findFirst({
-      where: { workspaceId: session.account.workspaceId, kind: "ML_PRODUCTS", status: "SUCCESS" },
+    const { workspaceId } = session.account;
+    const syncScope = { workspaceId, kind: "ML_PRODUCTS", metadata: { path: ["sellerUserId"], equals: sellerUserId } };
+    const latestAttempt = () => prisma.syncRun.findFirst({
+      where: syncScope,
       orderBy: { startedAt: "desc" },
-      select: { startedAt: true },
+      select: { id: true, status: true, startedAt: true, finishedAt: true, itemsRead: true, itemsSaved: true, metadata: true },
     });
-    const stale = lastSync != null && Date.now() - lastSync.startedAt.getTime() > 6 * 60 * 60 * 1000;
+    const [history, previousAttempt, completeAttempt] = await Promise.all([
+      ordersHistoryCoverage({ workspaceId, sellerUserId, days: 30, maxAgeMs: 36 * 60 * 60 * 1000 }),
+      latestAttempt(),
+      prisma.syncRun.findFirst({
+        where: { ...syncScope, status: "SUCCESS", finishedAt: { not: null } },
+        orderBy: { finishedAt: "desc" },
+        select: { finishedAt: true },
+      }),
+    ]);
+    const historyComplete = history.complete;
 
     let sync = null;
-    if (refresh || count === 0) {
-      sync = await syncMercadoLivreProducts();
-    } else if (stale) {
-      // Conferência automática: se o Mercado Livre falhar agora, mostra a última lista.
-      sync = await syncMercadoLivreProducts().catch(() => null);
+    let currentAttempt = previousAttempt;
+    let lastCompleteAt = completeAttempt?.finishedAt ?? null;
+    const initial = catalogSyncView(previousAttempt, lastCompleteAt);
+    const stale = !previousAttempt || Date.now() - (previousAttempt.finishedAt ?? previousAttempt.startedAt).getTime() >= CATALOG_REFRESH_MS;
+    if (initial.state !== "RUNNING" && (refresh || stale)) {
+      const startedAt = new Date();
+      // A falha da API não esconde o catálogo guardado. O estado vem junto
+      // da lista e distingue uma leitura antiga de um catálogo realmente vazio.
+      let refreshFailed = false;
+      try {
+        sync = await syncMercadoLivreProducts(session.account.id);
+      } catch {
+        refreshFailed = true;
+      }
+      currentAttempt = await latestAttempt();
+      if (refreshFailed && (!currentAttempt || currentAttempt.id === previousAttempt?.id)) {
+        // A tentativa pode ter parado antes de registrar o lote (ex.: renovação de sessão).
+        currentAttempt = { id: "not-recorded", status: "ERROR", startedAt, finishedAt: new Date(), itemsRead: 0, itemsSaved: 0, metadata: null };
+      }
+      if (currentAttempt?.status === "SUCCESS") lastCompleteAt = currentAttempt.finishedAt;
     }
+    const catalogSync = catalogSyncView(currentAttempt, lastCompleteAt);
 
     // Encerrados e apagados no Mercado Livre saem das listas; as vendas antigas continuam no histórico.
     const products = await prisma.mercadoLivreProduct.findMany({
@@ -276,22 +298,23 @@ export async function GET(request: Request) {
         ) {
           const listingType = listingTypeFromId(item.listingTypeId);
 
-          const [feeQuote, shippingQuote] = await Promise.all([
-            getListingPriceQuote({
-              accessToken: session.accessToken,
-              price: currentPrice,
-              categoryId: item.categoryId,
-              listingType,
-            }).catch(() => null),
-            getExistingItemShippingQuote({
+          const logistics = confirmedListingLogistics(item.raw);
+          const shippingQuote = logistics ? await getExistingItemShippingQuote({
               accessToken: session.accessToken,
               userId: sellerUserId,
               itemId: item.mlItemId,
               price: currentPrice,
               listingType,
               freeShipping: item.freeShipping,
-            }).catch(() => null),
-          ]);
+            }).catch(() => null) : null;
+          const feeQuote = logistics && shippingQuote ? await getListingPriceQuote({
+            accessToken: session.accessToken,
+            price: currentPrice,
+            categoryId: item.categoryId,
+            listingType,
+            ...logistics,
+            billableWeightGrams: shippingQuote.billableWeight || undefined,
+          }).catch(() => null) : null;
 
           if (feeQuote && shippingQuote) {
             const saleFee = feeQuote.saleFeeAmount;
@@ -434,6 +457,7 @@ export async function GET(request: Request) {
       sellerUserId,
       nickname: session.account.nickname,
       sync,
+      catalogSync,
       periodComplete,
       summary: {
         total: products.length,

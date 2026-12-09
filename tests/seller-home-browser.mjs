@@ -79,12 +79,19 @@ const browser = await chromium.launch({
   args: ["--no-sandbox", "--disable-dev-shm-usage"],
 });
 try {
-  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+  for (const viewport of [{ width: 320, height: 760 }, { width: 390, height: 844 }, { width: 1280, height: 900 }]) {
     const page = await browser.newPage({ viewport });
     const errors = [];
     page.setDefaultTimeout(8500);
     page.on("pageerror", (e) => errors.push(e.message));
     const draftId = "cm00000000000000000000000";
+    let healthReads = 0, briefingReads = 0;
+    const action = (kind, mlItemId, extra = {}) => ({
+      kind, mlItemId, id: kind + mlItemId, title: "Produto de teste " + mlItemId,
+      headline: "Máxima urgência e prejuízo confirmado", formula: "fórmula técnica privada por padrão",
+      detail: "Detalhe de teste", cta: { href: "/reposicao", label: "Texto técnico" },
+      ...extra,
+    });
     const empty = { revenue: 0, orders: 0, profit: null, profitOrders: 0 };
     await page.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
@@ -105,7 +112,7 @@ try {
       });
       if (url.pathname === "/api/ml/sales") return reply({}, 502);
       if (url.pathname === "/api/ml/products") return reply({ catalogSync: { state: "PARTIAL" } });
-      if (url.pathname === "/api/ml/account-health") return reply({ health: {
+      if (url.pathname === "/api/ml/account-health") { healthReads++; return reply({ health: {
         level: 5, levelLabel: "Verde",
         ratings: viewport.width === 390
           ? { positivePercent: 0, neutralPercent: 100, negativePercent: 0 }
@@ -113,15 +120,53 @@ try {
         tone: "good",
         metrics: viewport.width === 390 ? ["claims", "cancellations", "delayed"].map(key => ({ key, ratePercent: 0 })) : [],
         weakest: { message: "No limite: mais 1 cancelamento" },
-      } });
-      if (url.pathname === "/api/pilot/briefing") return reply({ actions: [], assumptions: [] });
+      } }); }
+      if (url.pathname === "/api/pilot/briefing") {
+        briefingReads++;
+        return reply({
+          historyComplete: false,
+          assumptions: ["As perguntas não puderam ser conferidas."],
+          actions: viewport.width === 320 ? [] : [
+            action("RESTOCK", "MLB1"),
+            action("LOSS", "MLB2", { execute: { type: "PRICE", current: 50, suggested: 60 } }),
+            action("BELOW_FLOOR", "MLB2"),
+            action("BUYBOX", "MLB3"),
+            action("SALES_DROP", "MLB4"),
+            action("ADD_COST", "MLB5", { execute: { type: "COST" } }),
+          ],
+        });
+      }
       return reply({});
     });
     await page.goto(base);
     await page.getByRole("link", { name: /Criar anúncio/ }).waitFor().catch(async (err) => { throw new Error(JSON.stringify({ errors, body: (await page.locator("body").innerText()).slice(0, 400) }), { cause: err }); });
     assert.equal(await page.getByRole("link", { name: /Criar anúncio/ }).getAttribute("href"), "/assistente-anuncios");
     assert.equal(await page.getByRole("link", { name: /Consultar envio pendente/ }).getAttribute("href"), "/assistente-anuncios?rascunho=" + draftId);
-    await page.getByRole("region", { name: "Indicadores do período" }).getByText("Não conferido", { exact: true }).waitFor();
+    const score = page.getByRole("region", { name: "Quanto entrou e quanto sobrou" });
+    await score.getByText("Não conferido", { exact: true }).waitFor();
+    await score.getByText(/Histórico parcial/).waitFor();
+    assert.equal(healthReads, 0);
+    assert.equal(await page.getByText("Ads não está incluído aqui.", { exact: false }).isVisible(), false);
+    await score.getByText("Ver como calculamos", { exact: true }).click();
+    await score.getByText(/Ads não está incluído aqui/).waitFor();
+    await score.getByText("Ver como calculamos", { exact: true }).click();
+    const priorities = page.getByRole("region", { name: "O que merece atenção" });
+    if (viewport.width === 320) {
+      await priorities.getByText(/Ainda não há uma prioridade confirmada/).waitFor();
+    } else {
+      await priorities.getByText("Confira se a venda compensa").waitFor();
+      assert.equal(await priorities.getByRole("listitem").count(), 3);
+      assert.equal(await priorities.getByRole("link", { name: "Revisar preço e custos" }).getAttribute("href"), "/anuncios?item=MLB2");
+      assert.equal(await priorities.getByText(/prejuízo confirmado|fórmula técnica privada|Confira se é hora de repor/).count(), 0);
+      const more = priorities.getByRole("button", { name: "Ver mais 2 ações" });
+      await more.click();
+      assert.equal(await priorities.getByRole("listitem").count(), 5);
+      await priorities.getByRole("button", { name: "Mostrar só as principais" }).click();
+    }
+    await score.getByRole("button", { name: "7 dias" }).click();
+    await score.getByText(/Histórico parcial/).waitFor();
+    assert.equal(briefingReads, 1);
+    await page.getByText("Saúde da loja e estoque", { exact: true }).click();
     await page.getByRole("link", { name: /Devoluções Não conferido/ }).waitFor();
     await page.getByRole("button", { name: viewport.width === 390
       ? /Reputação Verde 0% em reclamações, cancelamentos e atrasos/
@@ -129,9 +174,6 @@ try {
     }).waitFor();
     assert.equal(await page.getByText(/No limite: mais 1/).count(), 0);
     assert.equal(await page.getByText(/^0% de avaliações positivas$/).count(), 0);
-    await page.getByRole("heading", { name: "Sem prioridade confirmada" }).waitFor();
-    await page.getByText(/Histórico incompleto para os 30 dias/).waitFor();
-    assert.equal(await page.getByText(/ontem você vendeu/).count(), 0);
     await page.getByRole("button", { name: "Atualizar dados" }).click();
     const alert = page.getByRole("alert").filter({ hasText: /Vendas não atualizadas/ });
     await alert.waitFor();

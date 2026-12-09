@@ -373,13 +373,10 @@ try {
         }),
       );
       await page.goto(base + "/dashboard");
-      await page
-        .getByText("Dinheiro em estoque", { exact: true })
-        .waitFor();
-      assert.match(
-        await page.locator(".clean-kpi-card").last().innerText(),
-        /A apurar/,
-      );
+      await page.getByText("Saúde da loja e estoque", { exact: true }).click();
+      const stock = page.locator(".home-stock-summary");
+      await stock.waitFor();
+      assert.match(await stock.innerText(), /Dinheiro em estoque:\s*A apurar/);
       assert.equal(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,

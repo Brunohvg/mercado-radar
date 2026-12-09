@@ -706,7 +706,7 @@ export function ListingsDashboard() {
                   }
                   aria-label="Ordenar anúncios"
                 >
-                  <option value="SCORE">Melhor score</option>
+                  <option value="SCORE">Melhor pontuação</option>
                   <option value="SALES">Mais vendidos</option>
                   <option value="PRICE">Maior preço</option>
                   <option value="ORIGINAL">Ordem original</option>

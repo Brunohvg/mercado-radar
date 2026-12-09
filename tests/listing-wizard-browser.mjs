@@ -145,6 +145,10 @@ try {
   assert.equal(await page.locator("#wiz-start").isVisible(), true);
   assert.equal(await page.locator("#wiz-offer").isVisible(), false);
   assert.equal(await page.locator(".wiz-new input").evaluate((input) => getComputedStyle(input).fontSize), "16px");
+  const pathways = page.getByRole("navigation", { name: "Caminhos para criar anúncio" });
+  await pathways.getByText("Anúncio próprio", { exact: true }).waitFor();
+  const catalog = pathways.getByRole("link", { name: /Encontrar produto no catálogo/ });
+  assert.equal(new URL(await catalog.getAttribute("href"), base).searchParams.get("produto"), "Fita floral");
   await page.locator(".wiz-new button").click();
   await page.locator("#wiz-product").waitFor();
   assert.equal(await page.locator("#wiz-start").isVisible(), false);
@@ -199,10 +203,11 @@ try {
   assert.equal(saved.kitQuantity, 4);
   assert.equal(saved.stock, 2);
   assert.equal(saved.costPerUnit, 3.42);
-  assert.equal(await page.getByRole("link", { name: "Abrir o assistente completo" }).getAttribute("href"), "/assistente-anuncios?modo=completo&rascunho=" + id);
+  assert.equal(await page.getByRole("link", { name: "Abrir o assistente avançado" }).getAttribute("href"), "/assistente-anuncios?modo=completo&rascunho=" + id);
   assert.equal(saved.freeShipping, true);
   if (artifacts) await page.screenshot({ path: resolve(artifacts, "listing-wizard-logistics-mobile.png"), fullPage: true });
   assert.equal(new URL(page.url()).searchParams.get("rascunho"), id);
+  assert.equal(new URL(await catalog.getAttribute("href"), base).searchParams.get("rascunho"), id);
   await page.reload();
   await page.getByText("Rascunho recuperado.", { exact: false }).waitFor();
   assert.equal(await page.locator("#wiz-title").inputValue(), saved.title);
@@ -290,6 +295,9 @@ try {
   await aiPage.goto(entry);
   assert.equal(await aiPage.getByLabel("Nome do produto").inputValue(), "Kit 4 fitas florais");
   await aiPage.getByText(/Referência pública MLB123456/).waitFor();
+  const extensionCatalog = new URL(await aiPage.getByRole("link", { name: /Encontrar produto no catálogo/ }).getAttribute("href"), base);
+  assert.equal(extensionCatalog.searchParams.get("origem"), "extensao");
+  assert.equal(extensionCatalog.searchParams.get("referencia"), "MLB123456");
   await aiPage.getByRole("button", { name: "Montar rascunho com IA" }).click();
   await aiPage.getByText(/Sugestões do que conferir: Composição; Medidas/).waitFor();
   assert.equal(await aiPage.locator("#wiz-title").inputValue(), "Kit 4 Fitas Florais");

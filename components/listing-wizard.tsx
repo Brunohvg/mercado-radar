@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { catalogReviewHref } from "@/lib/catalog-navigation";
 import type { ListingBase } from "@/lib/listing-base";
 import { parseListingNumber as num } from "@/lib/listing-number";
 
@@ -228,7 +229,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
       if (!d?.categoryId || (d.publicationChannel && d.publicationChannel !== "TRADITIONAL") ||
         d.barcode || d.catalogProductId || d.discountPercent || d.operatingCost ||
         d.confirmedFacts) {
-        throw new Error("Este rascunho precisa ser aberto no assistente completo.");
+        throw new Error("Este rascunho precisa ser aberto no assistente avançado.");
       }
       setMode("new");
       setDraftId(draft.id);
@@ -706,6 +707,13 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
     if (initialExtensionReference) advancedQuery.set("referencia", initialExtensionReference);
   }
   const advancedHref = "/assistente-anuncios?" + advancedQuery.toString();
+  const catalogHref = catalogReviewHref({
+    produto: name.trim() || title.trim(),
+    rascunho: currentDraftId,
+    base: base?.sourceId ?? initialBase,
+    origem: fromExtension ? "extensao" : undefined,
+    referencia: initialExtensionReference,
+  });
   const causeAction = (cause: Cause) => {
     if (cause.field === "sku") return { id: "wiz-sku", label: "Revisar SKU" };
     if (cause.field === "shipping.logisticType" && !modeConflict) return { id: "wiz-shipping", label: "Revisar envio" };
@@ -714,7 +722,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
     if (packed && ["SALE_FORMAT", "UNITS_PER_PACK"].includes(attributeId)) return { id: "wiz-kit", label: "Revisar unidades do kit" };
     const attribute = attrs.find((attr) => attr.id === attributeId);
     if (attribute) return { id: "wiz-attr-" + attribute.id, label: "Revisar " + attribute.name };
-    if (["GTIN", "EAN", "UPC"].includes(attributeId)) return { href: advancedHref, label: "Abrir rascunho no assistente completo" };
+    if (["GTIN", "EAN", "UPC"].includes(attributeId)) return { href: advancedHref, label: "Abrir rascunho no assistente avançado" };
     return null;
   };
 
@@ -722,9 +730,9 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
   if (resumeState === "error") {
     return <section className="clean-panel wiz-done">
       <h1>Não consegui abrir o rascunho</h1>
-      <p>Confira se está na conta correta ou procure o rascunho no assistente completo.</p>
+      <p>Confira se está na conta correta ou procure o rascunho no assistente avançado.</p>
       <div className="wiz-actions">
-        <a className="vr-btn vr-btn--ghost" href={advancedHref}>Abrir assistente completo</a>
+        <a className="vr-btn vr-btn--ghost" href={advancedHref}>Abrir assistente avançado</a>
         <a className="vr-btn vr-btn--ghost" href="/assistente-anuncios">Começar outro anúncio</a>
       </div>
     </section>;
@@ -766,10 +774,16 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
       <header className="page-header wiz-hero">
         <div>
           <p className="vr-eyebrow">Mercado Livre · Novo anúncio</p>
-          <h1>Crie seu anúncio pelo Radar</h1>
+          <h1>Criar anúncio</h1>
           <p>Preencha a ficha, calcule quanto sobra e confira a oferta com o Mercado Livre antes de colocar no ar.</p>
         </div>
       </header>
+
+      <nav className="wiz-pathways" aria-label="Caminhos para criar anúncio">
+        <div aria-current="page"><strong>Anúncio próprio</strong><small>Monte a sua ficha, defina preço e confira antes de publicar.</small></div>
+        <a href={catalogHref}><strong>Encontrar produto no catálogo</strong><small>Consulte a ficha. Publicação no catálogo pelo Radar ainda indisponível.</small></a>
+      </nav>
+      {started && <p className="wiz-note">Antes de abrir o catálogo, salve o rascunho para manter o preenchimento.</p>}
 
       {resumeState === "restored" && (
         <p className="wiz-ok" role="status">{needsStatusCheck
@@ -1127,7 +1141,7 @@ export function ListingWizard({ publishingEnabled, initialName = "", initialBase
 
       {error && <p className="wiz-error" role="alert">{error}</p>}
       <p className="wiz-foot">
-        Precisa de catálogo, EAN ou referência de concorrente? <a href={advancedHref}>Abrir o assistente completo</a>.
+        Para configurar EAN ou retomar um rascunho antigo: <a href={advancedHref}>Abrir o assistente avançado</a>.
       </p>
     </section>
   );

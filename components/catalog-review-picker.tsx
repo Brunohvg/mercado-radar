@@ -28,7 +28,7 @@ function CatalogPicture({ url, className }: { url?: string | null; className?: s
     : <div className={className} aria-hidden="true">Sem foto</div>;
 }
 
-export function CatalogReviewPicker({ initialQuery = "" }: { initialQuery?: string }) {
+export function CatalogReviewPicker({ initialQuery = "", returnHref = "/assistente-anuncios" }: { initialQuery?: string; returnHref?: string }) {
   const [term, setTerm] = useState(initialQuery);
   const [submitted, setSubmitted] = useState("");
   const [cards, setCards] = useState<CatalogSearchCard[]>([]);
@@ -97,11 +97,11 @@ export function CatalogReviewPicker({ initialQuery = "" }: { initialQuery?: stri
   const step = reviewed ? 3 : ficha ? 2 : 1;
   return (
     <div className="catalog-review">
-      <a href="/assistente-anuncios" className="inline-link-button">← Voltar para criar anúncio</a>
+      <a href={returnHref} className="inline-link-button">← Voltar ao assistente de anúncios</a>
       <header className="catalog-review__intro">
         <span className="catalog-review__eyebrow">Mercado Livre · ficha oficial</span>
         <h1>Encontrar o produto no catálogo</h1>
-        <p>Localize a ficha exata e compare com o seu estoque. Produtos com nomes parecidos podem ter cor, medida ou quantidade diferentes.</p>
+        <p>Localize a ficha exata e compare com o seu estoque. Esta consulta não cria nem publica anúncios.</p>
         <ol aria-label="Etapas da revisão">
           {["Buscar produto", "Comparar ficha", "Concluir revisão"].map((s, i) =>
             <li key={s} aria-current={step === i + 1 ? "step" : undefined}><span>{i + 1}</span>{s}</li>)}

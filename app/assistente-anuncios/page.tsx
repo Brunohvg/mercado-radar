@@ -37,7 +37,6 @@ export default async function ListingAssistantPage({
       <main className="shell">
         <AppNavigation />
         <section className="content routed-content">
-          <a className="inline-link-button" href="/assistente-anuncios/catalogo">Encontrar ficha no catálogo do Mercado Livre →</a>
           <ListingWizard publishingEnabled={process.env.RADAR_ENABLE_PUBLISHING === "true"} initialName={single(params.produto)} initialBase={single(params.base)} initialExtensionReference={extensionReference} fromExtension={fromExtension} />
         </section>
       </main>
@@ -64,11 +63,11 @@ export default async function ListingAssistantPage({
       <AppNavigation />
       <section className="content routed-content">
         <a className="inline-link-button" href="/anuncios">Voltar para anúncios</a>
-        <a className="inline-link-button" href="/assistente-anuncios/catalogo">Encontrar ficha no catálogo do Mercado Livre →</a>
         {params.cotacao && !quotation && <p role="status">A cotação precisa ser revisada. Informe o custo antes de preparar a publicação.</p>}
         <ListingDraftAssistant
           key={[params.estudo, params.cotacao, single(params.referencia), draftId].join("/")}
           initialDraftId={draftId}
+          catalogContext={params}
           quotation={quotation}
           publishingEnabled={process.env.RADAR_ENABLE_PUBLISHING === "true"}
           marketReference={market ? reference : undefined}

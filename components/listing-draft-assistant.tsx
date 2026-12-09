@@ -96,6 +96,7 @@ async function postJson<T>(url: string, data: unknown): Promise<T> {
   return body as T;
 }
 
+import { catalogReviewHref, type ListingContext } from "@/lib/catalog-navigation";
 import type { ListingReference } from "@/lib/listing-reference";
 
 export function ListingDraftAssistant({
@@ -104,6 +105,7 @@ export function ListingDraftAssistant({
   initialReference = "",
   initialDraftId = "",
   fromExtension = false,
+  catalogContext = {},
 }: {
   publishingEnabled: boolean;
   quotation?: { supplier: string; packageCost: number };
@@ -112,8 +114,10 @@ export function ListingDraftAssistant({
   initialReference?: string;
   initialDraftId?: string;
   fromExtension?: boolean;
+  catalogContext?: ListingContext;
 }) {
   const [attributes, setAttributes] = useState<Record<string, string>>({});
+  const [catalogDraftId, setCatalogDraftId] = useState(initialDraftId);
   const [preparing, setPreparing] = useState(Boolean(initialDraftId));
   const [usingQuote, setUsingQuote] = useState(Boolean(quotation));
   const [referenceOpen, setReferenceOpen] = useState(true);
@@ -445,13 +449,20 @@ export function ListingDraftAssistant({
   return (
     <div className={preparing ? "listing-assistant" : "listing-assistant listing-assistant--draft"}>
       <header className="listing-assistant__header">
-        <h1>Criar anúncio</h1>
+        <h1>Assistente avançado de anúncios</h1>
         {usingQuote && quotation && <p>Referência de compra: {quotation.supplier} · {money(quotation.packageCost)} por pacote entregue.</p>}
         <p>{preparing ? "Confira categoria, preço e envio antes de validar a publicação." : "Comece pelo nome do produto. Estoque e fotos podem ser adicionados depois."}</p>
         <button type="button" className={preparing ? "secondary" : "primary"} aria-expanded={preparing} onClick={() => setPreparing(!preparing)}>
-          {preparing ? "Voltar ao rascunho" : "Publicar no Mercado Livre"}
+          {preparing ? "Voltar ao rascunho" : "Preparar publicação"}
         </button>
       </header>
+      <nav className="wiz-pathways" aria-label="Caminhos para criar anúncio">
+        <a href="/assistente-anuncios"><strong>Começar um anúncio próprio</strong><small>Abre o assistente simples para outro anúncio.</small></a>
+        <a href={catalogReviewHref({ ...catalogContext, modo: "completo", rascunho: catalogDraftId, produto: name.trim() || initialName })}>
+          <strong>Encontrar produto no catálogo</strong><small>Consulte a ficha. Publicação no catálogo pelo Radar ainda indisponível.</small>
+        </a>
+      </nav>
+      <p className="listing-assistant__helper">Antes de abrir o catálogo, salve o rascunho para manter o preenchimento.</p>
       {preparing && <p role="status">{publishingEnabled
         ? "Salve os dados e valide o anúncio. Você confirma o envio no último passo."
         : "Publicação desativada neste ambiente. Você pode preparar, salvar e validar o rascunho."}</p>}
@@ -726,6 +737,7 @@ export function ListingDraftAssistant({
         )}
         <ListingDraftManager
           initialDraftId={initialDraftId}
+          onDraftSelected={setCatalogDraftId}
           publishingEnabled={publishingEnabled}
           preparing={preparing}
           onPrepare={() => { setPreparing(true); window.scrollTo(0, 0); }}

@@ -33,10 +33,11 @@ type Saved = {
 };
 
 export function ListingDraftManager({
-  data, onRestore, setAttributes, preparing, onPrepare, publishingEnabled, initialDraftId = "",
+  data, onRestore, onDraftSelected, setAttributes, preparing, onPrepare, publishingEnabled, initialDraftId = "",
 }: {
   data: DraftValues;
   initialDraftId?: string;
+  onDraftSelected?: (id: string) => void;
   publishingEnabled: boolean;
   preparing: boolean;
   onPrepare: () => void;
@@ -131,6 +132,7 @@ export function ListingDraftManager({
       if (!response.ok) throw new Error(result.error || "Rascunho não encontrado.");
       const saved = result.draft as Saved;
       setDraftId(saved.id);
+      onDraftSelected?.(saved.id);
       setTitle(saved.data.title);
       setDescription(saved.data.description);
       setStock(String(saved.data.stock));
@@ -251,6 +253,7 @@ export function ListingDraftManager({
           (result.details?.length ? " Campos: " + result.details.join(", ") : ""));
       }
       setDraftId(result.draft.id);
+      onDraftSelected?.(result.draft.id);
       setIssues(result.issues ?? []);
       setPreflight(null);
       setRequiresSave(false);
@@ -362,7 +365,7 @@ export function ListingDraftManager({
           <h3>Seu anúncio</h3>
         </div>
         {draftId && <button type="button" className="secondary" disabled={pending} onClick={() => {
-          setDraftId(""); setStock("0"); setPhotos("");
+          setDraftId(""); onDraftSelected?.(""); setStock("0"); setPhotos("");
           setPreflight(null); setPublishConfirmed(false); setRequiresSave(true);
           setPublishedId(""); setPublishedLink(""); setPublicationResult(""); setPublicationUncertain(false);
           setIssues([]); setMessage("Novo rascunho iniciado.");

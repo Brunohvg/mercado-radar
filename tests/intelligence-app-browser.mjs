@@ -207,7 +207,7 @@ export async function runBrowserChecks({ base, cookie }) {
     for (const width of [390, 1366]) {
       await page.setViewportSize({ width, height: 960 });
       await page.getByLabel("Nome do produto", { exact: true }).waitFor();
-      await page.getByRole("button", { name: "Publicar no Mercado Livre", exact: true }).waitFor();
+      await page.getByRole("button", { name: "Preparar publicação", exact: true }).waitFor();
       assert.equal(await page.getByText("Custos e frete", { exact: true }).count(), 0);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       if (artifacts) await page.screenshot({ path: artifacts + "/criar-anuncio-" + width + ".png", fullPage: true });
@@ -215,6 +215,11 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.getByLabel("Nome do produto", { exact: true }).fill("Ilhós grafite teste");
     await page.getByRole("button", { name: "Salvar rascunho", exact: true }).click();
     await page.getByText(/Rascunho salvo com sucesso/).waitFor();
+    const savedCatalogHref = new URL(await page.getByRole("link", { name: /Encontrar produto no catálogo/ }).getAttribute("href"), base);
+    assert.equal(savedCatalogHref.pathname, "/assistente-anuncios/catalogo");
+    assert.equal(savedCatalogHref.searchParams.get("modo"), "completo");
+    assert.match(savedCatalogHref.searchParams.get("rascunho") ?? "", /^c[a-z0-9]{20,30}$/);
+    assert.equal(savedCatalogHref.searchParams.get("produto"), "Ilhós grafite teste");
     await page.getByRole("button", { name: "Continuar para publicação" }).click();
     await page.getByRole("heading", { name: "Custos e frete" }).waitFor();
     assert.equal(await page.getByLabel("Nome ou EAN do produto").inputValue(), "Ilhós grafite teste");
@@ -349,7 +354,11 @@ export async function runBrowserChecks({ base, cookie }) {
     await page.getByRole("tab", { name: "Comparar cotações" }).click();
     await page.getByRole("link", { name: "Criar rascunho com esta cotação" }).click();
     await page.getByText(/Referência de compra:.*18,00 por pacote entregue/).waitFor();
-    await page.getByRole("button", { name: "Publicar no Mercado Livre", exact: true }).click();
+    const quoteHref = new URL(page.url());
+    const quoteCatalogHref = new URL(await page.getByRole("link", { name: /Encontrar produto no catálogo/ }).getAttribute("href"), base);
+    assert.equal(quoteCatalogHref.searchParams.get("estudo"), quoteHref.searchParams.get("estudo"));
+    assert.equal(quoteCatalogHref.searchParams.get("cotacao"), quoteHref.searchParams.get("cotacao"));
+    await page.getByRole("button", { name: "Preparar publicação", exact: true }).click();
     assert.equal(await page.getByLabel("Custo de compra por unidade (R$)").inputValue(), "18");
     console.log("PASS app-browser budget, delivered package cost and explicit publication review");
     checks++;

@@ -38,6 +38,7 @@ export async function GET(request: Request) {
         workspaceId: user.workspaceId,
         kind: "ML_ORDERS",
         status: "SUCCESS",
+        metadata: { path: ["sellerUserId"], equals: account.mercadoLivreUserId },
       },
       orderBy: { finishedAt: "desc" },
     }),
@@ -46,13 +47,14 @@ export async function GET(request: Request) {
         workspaceId: user.workspaceId,
         kind: "ML_PRODUCTS",
         status: "SUCCESS",
+        metadata: { path: ["sellerUserId"], equals: account.mercadoLivreUserId },
       },
       orderBy: { finishedAt: "desc" },
     }),
   ]);
   const [history, periodCoverage] = await Promise.all([
-    ordersHistoryCoverage({ workspaceId: user.workspaceId, days: 30, maxAgeMs: 36 * 3_600_000 }),
-    ordersHistoryCoverage({ workspaceId: user.workspaceId, days, maxAgeMs: 36 * 3_600_000 }),
+    ordersHistoryCoverage({ workspaceId: user.workspaceId, sellerUserId: account.mercadoLivreUserId, days: 30, maxAgeMs: 36 * 3_600_000 }),
+    ordersHistoryCoverage({ workspaceId: user.workspaceId, sellerUserId: account.mercadoLivreUserId, days, maxAgeMs: 36 * 3_600_000 }),
   ]);
   const historyComplete = history.complete;
   const items = (monthly ?? report).items;

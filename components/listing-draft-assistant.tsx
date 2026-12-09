@@ -102,6 +102,7 @@ export function ListingDraftAssistant({
   publishingEnabled, quotation, marketReference,
   initialName = "",
   initialReference = "",
+  initialDraftId = "",
   fromExtension = false,
 }: {
   publishingEnabled: boolean;
@@ -109,10 +110,11 @@ export function ListingDraftAssistant({
   marketReference?: ListingReference | null;
   initialName?: string;
   initialReference?: string;
+  initialDraftId?: string;
   fromExtension?: boolean;
 }) {
   const [attributes, setAttributes] = useState<Record<string, string>>({});
-  const [preparing, setPreparing] = useState(false);
+  const [preparing, setPreparing] = useState(Boolean(initialDraftId));
   const [usingQuote, setUsingQuote] = useState(Boolean(quotation));
   const [referenceOpen, setReferenceOpen] = useState(true);
   const [selectedFacts, setSelectedFacts] = useState<string[]>([]);
@@ -723,6 +725,7 @@ export function ListingDraftAssistant({
           </div>
         )}
         <ListingDraftManager
+          initialDraftId={initialDraftId}
           publishingEnabled={publishingEnabled}
           preparing={preparing}
           onPrepare={() => { setPreparing(true); window.scrollTo(0, 0); }}

@@ -25,7 +25,7 @@ const KIND: Record<PilotAction["kind"], { label: string; tone: string }> = {
   SALES_DROP: { label: "Vendas caindo", tone: "risk" },
 };
 
-export function PilotBriefing() {
+export function PilotBriefing({ historyComplete = true }: { historyComplete?: boolean }) {
   const [data, setData] = useState<Briefing | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -72,7 +72,7 @@ export function PilotBriefing() {
           <h2 id="pilot-title">
             {data.actions.length
               ? `${data.actions.length} ${data.actions.length === 1 ? "coisa vale" : "coisas valem"} a sua atenção`
-              : "Nada urgente hoje"}
+              : historyComplete ? "Nada urgente hoje" : "Sem prioridade confirmada"}
           </h2>
           {!!data.actions.length && <p className="pilot-sub">Em ordem do dinheiro em jogo. Cada ação mostra o motivo.</p>}
 

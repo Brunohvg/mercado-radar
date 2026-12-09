@@ -122,7 +122,7 @@ function OrderCard({ order, focusedItem, startOpen }: { order: PurchaseOrder; fo
       </summary>
 
       <div className="po-table-wrap">
-        <table className="po-table">
+        <table className="po-table is-labeled">
           <thead>
             <tr>
               <th>Produto</th>
@@ -138,16 +138,16 @@ function OrderCard({ order, focusedItem, startOpen }: { order: PurchaseOrder; fo
               const q = Math.max(0, Math.floor(Number(qty[l.mlItemId]) || 0));
               return (
                 <tr key={l.mlItemId} className={l.mlItemId === focusedItem ? "po-focused" : undefined}>
-                  <td>
+                  <td data-label="Produto">
                     <strong title={l.title}>{l.title}</strong>
                     <small>vende {l.dailyUnits.toLocaleString("pt-BR")} por dia</small>
                     <small className={l.purchaseEligible ? "po-eligible" : "po-ineligible"}>
                       {l.purchaseEligible ? "Elegível para reposição" : l.eligibilityReason}
                     </small>
                   </td>
-                  <td className="num">{l.stock}</td>
-                  <td className={`num ${l.urgent ? "danger-value" : ""}`}>{l.stockDays} dia(s)</td>
-                  <td className="num">
+                  <td className="num" data-label="Estoque">{l.stock}</td>
+                  <td className={`num ${l.urgent ? "danger-value" : ""}`} data-label="Cobertura">{l.stockDays} dia(s)</td>
+                  <td className="num" data-label="Qtd. sugerida">
                     <input
                       inputMode="numeric"
                       aria-label={`Quantidade de ${l.title}`}
@@ -155,8 +155,8 @@ function OrderCard({ order, focusedItem, startOpen }: { order: PurchaseOrder; fo
                       onChange={(e) => setQty((v) => ({ ...v, [l.mlItemId]: e.target.value.replace(/\D/g, "") }))}
                     />
                   </td>
-                  <td className="num">{l.unitCost == null ? <a href={`/produtos?item=${l.mlItemId}`}>informar</a> : money.format(l.unitCost)}</td>
-                  <td className="num">{l.unitCost == null ? "—" : money.format(l.unitCost * q)}</td>
+                  <td className="num" data-label="Custo un.">{l.unitCost == null ? <a href={`/produtos?item=${l.mlItemId}`}>informar</a> : money.format(l.unitCost)}</td>
+                  <td className="num" data-label="Subtotal">{l.unitCost == null ? "—" : money.format(l.unitCost * q)}</td>
                 </tr>
               );
             })}

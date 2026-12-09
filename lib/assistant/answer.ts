@@ -2,7 +2,7 @@
 // Puro e determinístico: entende a intenção, acha o produto e calcula. A IA (quando
 // ligada) só reescreve em linguagem natural usando estes mesmos números.
 
-import type { AccountHealth } from "@/lib/account-health";
+import { formatReputationPercent, reputationPeriodLabel, type AccountHealth } from "@/lib/account-health";
 
 export type ProductFact = {
   id: string;
@@ -303,9 +303,16 @@ export function answerQuestion(question: string, facts: StoreFacts): AssistantAn
   if (intent === "REPUTATION") {
     const rep = facts.reputation;
     if (!rep) return { intent, title: "Reputação", lines: ["Não consegui ler sua reputação no Mercado Livre agora. Tente de novo em alguns minutos."], link: null };
-    const lines = [rep.headline, ...rep.metrics.map((m) => m.name + ": " + num(m.ratePercent, 1) + "% (" + m.count + " de " + m.base + "). " + m.message)];
-    if (rep.realLevel) lines.push("Você está em proteção; a cor real seria outra. Cuide das métricas antes de a proteção acabar.");
-    return { intent, title: "Sua reputação: " + rep.levelLabel, lines, link: { href: "/", label: "Ver saúde da conta" } };
+    const lines = [rep.headline];
+    if (rep.ratings.positivePercent !== null) lines.push(formatReputationPercent(rep.ratings.positivePercent) + " de avaliações positivas.");
+    for (const m of rep.metrics) {
+      const period = reputationPeriodLabel(m.period);
+      const rate = m.ratePercent !== null ? formatReputationPercent(m.ratePercent) : "taxa não informada";
+      lines.push(m.name + ": " + rate + (m.count !== null ? " (" + m.count + " caso(s) informado(s))" : "") + (period ? " · " + period.toLowerCase() : "") + ".");
+    }
+    if (rep.realLevel) lines.push("O Mercado Livre também informou uma cor diferente sem a proteção.");
+    if (rep.metrics.length === 0) lines.push("Os indicadores de reclamações, cancelamentos e atrasos não vieram nesta consulta.");
+    return { intent, title: "Sua reputação: " + rep.levelLabel, lines, link: { href: "https://vendedores.mercadolivre.com.br/reputacao#from=seller-menu", label: "Conferir no Mercado Livre" } };
   }
 
   if (intent === "TODAY") {

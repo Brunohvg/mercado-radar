@@ -14,6 +14,7 @@ type Params = {
   origem?: string | string[];
   modo?: string | string[];
   base?: string | string[];
+  rascunho?: string | string[];
 };
 
 function single(value: string | string[] | undefined) {
@@ -38,6 +39,7 @@ export default async function ListingAssistantPage({
       </main>
     );
   }
+  const draftId = /^c[a-z0-9]{20,30}$/.test(single(params.rascunho)) ? single(params.rascunho) : "";
   const market = params.origem === "concorrencia";
   const reference = market ? await loadListingReference(single(params.referencia)).catch(() => null) : null;
   let quotation: { name: string; supplier: string; packageCost: number } | undefined;
@@ -60,7 +62,8 @@ export default async function ListingAssistantPage({
         <a className="inline-link-button" href="/anuncios">Voltar para anúncios</a>
         {params.cotacao && !quotation && <p role="status">A cotação precisa ser revisada. Informe o custo antes de preparar a publicação.</p>}
         <ListingDraftAssistant
-          key={[params.estudo, params.cotacao, single(params.referencia)].join("/")}
+          key={[params.estudo, params.cotacao, single(params.referencia), draftId].join("/")}
+          initialDraftId={draftId}
           quotation={quotation}
           publishingEnabled={process.env.RADAR_ENABLE_PUBLISHING === "true"}
           marketReference={market ? reference : undefined}

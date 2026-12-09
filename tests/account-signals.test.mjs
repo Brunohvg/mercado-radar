@@ -36,26 +36,51 @@ test("atrasos só pesam com 10 envios ou mais", () => {
   assert.equal(m.level, 5);
 });
 
-test("conta verde com reclamações perto do limite vira aviso, usando quantidade ÷ taxa como base", () => {
+test("a reputação verde não é substituída por projeções e preserva as taxas oficiais", () => {
   const h = evaluateAccountHealth({
     level_id: "5_green",
     power_seller_status: "gold",
+    transactions: { completed: 900, period: "historic", ratings: { positive: 1, negative: 0, neutral: 0 } },
     metrics: {
-      sales: { period: "60 days", completed: 400 },
-      claims: { rate: 0.0075, value: 3 },
-      cancellations: { rate: 0.0025, value: 1 },
-      delayed_handling_time: { rate: 0.02, value: 7 },
+      sales: { period: "365 days", completed: 40 },
+      claims: { rate: "0.0075", value: 3, period: "60 days" },
+      cancellations: { rate: 0, value: 0 },
+      delayed_handling_time: { rate: 0.02, value: 7, period: "365 days" },
     },
   });
   assert.equal(h.levelLabel, "Verde");
+  assert.equal(h.colorState, "REPORTED");
   assert.equal(h.medal, "MercadoLíder Gold");
-  const claims = h.metrics.find((m) => m.key === "claims");
-  assert.equal(claims.base, 400);
-  assert.equal(claims.headroom, 1); // 1% de 400 = 4, tem 3
-  const delayed = h.metrics.find((m) => m.key === "delayed");
-  assert.equal(delayed.base, 350); // 7 ÷ 0,02 envios
-  assert.equal(h.weakest.key, "claims"); // reclamações e cancelamentos com folga 1: empate fica com a primeira
-  assert.equal(h.tone, "warn");
+  assert.equal(h.sales, 40);
+  assert.equal(h.period, "365 days");
+  assert.deepEqual(h.ratings, { positivePercent: 100, negativePercent: 0, neutralPercent: 0, period: "historic" });
+  assert.deepEqual(h.metrics.find((m) => m.key === "claims"),
+    { key: "claims", name: "Reclamações", ratePercent: 0.75, count: 3, period: "60 days" });
+  assert.equal(h.metrics.find((m) => m.key === "cancellations").ratePercent, 0);
+  assert.equal(h.metrics.find((m) => m.key === "delayed").ratePercent, 2);
+  assert.equal(h.metrics.find((m) => m.key === "delayed").count, 7);
+  assert.equal(Object.hasOwn(h.metrics.find((m) => m.key === "delayed"), "base"), false);
+  assert.equal(h.weakest, null);
+  assert.equal(h.tone, "good");
+  assert.doesNotMatch(h.headline, /mais 1|limite|folga/);
+});
+
+test("qualificação ausente, perfil sem cor e porcentagem fora do contrato não viram avaliação", () => {
+  const { ratings, metrics, realLevel } = evaluateAccountHealth({
+    level_id: "4_light_green", real_level: "red",
+    transactions: { completed: 800, ratings: { positive: 0, negative: 0, neutral: 0 } },
+    metrics: { delayed_handling_time: { value: 5 }, claims: { rate: 98 } },
+  });
+  assert.equal(realLevel, 1);
+  assert.equal(ratings.positivePercent, null);
+  assert.equal(metrics.length, 1);
+  assert.equal(metrics[0].count, 5);
+  assert.equal(metrics[0].ratePercent, null);
+  assert.equal(evaluateAccountHealth({}).levelLabel, "Não informada");
+  assert.equal(evaluateAccountHealth({ level_id: "5_unk" }).colorState, "UNAVAILABLE");
+  assert.equal(evaluateAccountHealth({ level_id: null }).colorState, "NO_COLOR");
+  assert.equal(evaluateAccountHealth({ transactions: { ratings: { positive: 0, negative: 1 } } }).ratings.positivePercent, 0);
+  assert.equal(evaluateAccountHealth({ transactions: { ratings: { positive: 1, negative: 0.5 } } }).ratings.positivePercent, null);
 });
 
 test("sem cor ainda: não inventa reputação", () => {
@@ -75,7 +100,8 @@ test("experiência de compra: pausado pela reputação vem primeiro; verde fica 
   const good = parseListingExperience("MLB3", { reputation: { color: "green", value: 100 }, metrics_details: { empty_state_title: "Sem problemas" } });
   assert.equal(bad.problems, 3);
   assert.equal(bad.advice, "Revise a descrição.");
-  assert.deepEqual(listingsAtRisk([mid, good, bad, null]).map((r) => r.mlItemId), ["MLB1", "MLB2"]);
+  const unmeasured = parseListingExperience("MLB4", { reputation: { color: "gray", value: 0 } });
+  assert.deepEqual(listingsAtRisk([mid, good, bad, unmeasured, null]).map((r) => r.mlItemId), ["MLB1", "MLB2"]);
 });
 
 /* ---------- Queda de vendas ---------- */
@@ -186,11 +212,13 @@ test("Pergunte ao Radar entende reputação e responde com as métricas oficiais
   const { answerQuestion, detectIntent } = await loadTs("../lib/assistant/answer.ts");
   assert.equal(detectIntent("Minha reputação está em risco?"), "REPUTATION");
   assert.equal(detectIntent("quantas reclamações ainda posso ter?"), "REPUTATION");
-  const reputation = evaluateAccountHealth({ level_id: "4_light_green", metrics: { sales: { period: "60 days", completed: 300 }, claims: { rate: 0.02, value: 6 } } });
+  const reputation = evaluateAccountHealth({ level_id: "4_light_green", transactions: { ratings: { positive: 1 } }, metrics: { sales: { period: "60 days", completed: 300 }, claims: { rate: 0.02, value: 6 } } });
   const facts = { storeName: "Loja", products: [], totals: {}, leadTimeDays: 7, historyComplete: true, reputation };
   const a = answerQuestion("minha reputação está em risco?", facts);
   assert.equal(a.title, "Sua reputação: Verde-claro");
-  assert.ok(a.lines.some((l) => /Reclamações: 2% \(6 de 300\)/.test(l)));
+  assert.ok(a.lines.some((l) => /Reclamações: 2% \(6 caso/.test(l)));
+  assert.ok(a.lines.some((l) => /100% de avaliações positivas/.test(l)));
+  assert.ok(a.lines.every((l) => !/mais 1|6 de 300/.test(l)));
   assert.match(answerQuestion("reputação", { ...facts, reputation: null }).lines[0], /Não consegui/);
 });
 

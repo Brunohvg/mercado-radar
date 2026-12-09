@@ -14,6 +14,10 @@ import { loadSellerShippingProfile } from "@/lib/ml-seller-shipping";
 import { analyzeProfitability } from "@/lib/profitability";
 import { buildPublicationBody, type PublicationModel } from "@/lib/ml-publication-model";
 import { loadSellerPublicationCapabilities } from "@/lib/ml-publication-capabilities";
+import {
+  allowsCategoryLogistic, checkNativeListing, isOnlyDocumentedMe1Warning,
+  marketplaceAttributeValue, marketplaceMe2Matches, parseRequiredAttributeRows, readNativeListing, sameDescription, skuKey,
+} from "@/lib/ml-native-publication";
 import { normalizeSellerPackage, sellerPackageAttributes } from "@/lib/ml-physical-measures";
 import { effectiveMarketplaceFreight, isMe1Conflict, isPublicationRequiredAttribute, marketplaceFreightPolicy, parsePublicationShippingModes,
   type PublicationShippingVariant, type ShippingCause } from "@/lib/ml-publication-shipping";
@@ -24,6 +28,7 @@ const schema = z.object({
   id: z.string().cuid(),
   action: z.enum(["validate", "publish"]),
   confirmed: z.boolean().optional(),
+  acceptMe2PreviewWarning: z.boolean().optional(),
 });
 const itemData = z.object({
   name: z.string().min(3), title: z.string().min(5), description: z.string().min(60),
@@ -35,7 +40,7 @@ const itemData = z.object({
   publicationChannel: z.enum(["TRADITIONAL", "CATALOG"]).default("TRADITIONAL"),
   catalogExactMatchConfirmed: z.boolean().default(false),
   brand: z.string().optional(), barcode: z.string().nullable().optional(),
-  sku: z.string().optional(), attributes: z.record(z.string(), z.string()).default({}),
+  sku: z.string().trim().max(100).optional(), attributes: z.record(z.string(), z.string()).default({}),
   imageUrls: z.array(z.string()).min(1).max(12),
   stock: z.number().int().positive(), costPerUnit: z.number().positive(),
   kitQuantity: z.number().int().min(1), discountPercent: z.number().min(0).max(95),
@@ -47,7 +52,16 @@ const itemData = z.object({
 });
 type Listing = z.infer<typeof itemData>;
 type Picture = { id: string } | { source: string };
-type Validation = { hash: string; pictures: Picture[]; checkedAt: string; shippingVariant: PublicationShippingVariant };
+type Preflight = "VALIDATED" | "ME2_WARNING_ONLY";
+type Validation = { hash: string; pictures: Picture[]; checkedAt: string; shippingVariant: PublicationShippingVariant; preflight: Preflight; model: PublicationModel };
+type FieldCause = ShippingCause & { field?: string };
+class PublicationProblem extends Error {
+  constructor(message: string, readonly causes: FieldCause[], readonly status = 422) { super(message); }
+}
+const api = "https://api.mercadolibre.com";
+const reviewable = ["DRAFT", "REVIEW", "VALIDATED", "ME2_PREVIEW_READY"];
+const checkItemUrl = (itemId: string) => api + "/items/" + encodeURIComponent(itemId) + "?include_internal_attributes=true";
+
 
 function contentHash(data: Listing, sellerId: string) {
   return createHash("sha256").update(JSON.stringify(data) + "|" + sellerId).digest("hex");
@@ -67,19 +81,68 @@ async function mlJson(url: string, token: string, method = "GET", body?: unknown
   const payload: unknown = await response.json().catch(() => null);
   return { response, payload };
 }
-function safeCauses(payload: unknown): ShippingCause[] {
-  const p = payload as { cause?: Array<{ code?: string; message?: string; type?: string; cause_id?: number }>; error?: string; message?: string } | null;
+function safeCauses(payload: unknown): FieldCause[] {
+  const p = payload as { cause?: Array<{ code?: string; message?: string; type?: string; cause_id?: number; references?: unknown }>; error?: string; message?: string } | null;
   const causes = Array.isArray(p?.cause) ? p.cause : [];
   if (!causes.length) {
     if (typeof p?.message !== "string") return [];
     return [{ code: String(p.error ?? "").slice(0, 90), message: p.message.slice(0, 300) }];
   }
-  return causes.slice(0, 12).filter(x => x && typeof x === "object").map(x => ({
+  return causes.slice(0, 12).filter(x => x && typeof x === "object").flatMap(x => {
+    const fields = String(x.message ?? "").match(/attributes? \[([A-Z0-9_,-]+(?:[, ]+[A-Z0-9_-]+)*)\]/i)?.[1]
+      ?.split(/[, ]+/).filter(id => /^[A-Z0-9_-]{1,100}$/.test(id)) ?? [];
+    const advice = fields.length ? fields : [undefined];
+    return advice.map(field => ({
     code: String(x.code ?? "").slice(0, 90),
     message: String(x.message ?? "").slice(0, 300),
     ...(typeof x.cause_id === "number" ? { causeId: x.cause_id } : {}),
     ...(x.type === "error" || x.type === "warning" ? { type: x.type } : {}),
+    ...(field ? { field: "attributes." + field } : isMe1Conflict({ code: "", message: String(x.message ?? "") }) ? { field: "shipping.logisticType" } : {}),
+    }));
+  });
+}
+// The listing cache is useful for navigation, not authoritative duplicate
+// protection. Query both native indexes and confirm exact SKU and ownership.
+async function refuseDuplicateSku(token: string, sellerId: string, sku: string) {
+  const root = api + "/users/" + encodeURIComponent(sellerId) + "/items/search?";
+  const results = await Promise.all(["seller_sku", "sku"].map(async key => {
+    const query = new URLSearchParams({ [key]: sku, limit: "50" });
+    const ret = await mlJson(root + query, token);
+    const data = ret.payload as { seller_id?: string | number; paging?: { total?: number }; results?: unknown[] } | null;
+    if (!ret.response.ok || String(data?.seller_id) !== sellerId || !Array.isArray(data?.results) ||
+        data.results.length > 50 || (data.paging?.total ?? data.results.length) > data.results.length ||
+        data.results.some(x => typeof x !== "string" || !/^MLB\d+$/.test(x))) {
+      throw new PublicationProblem("Não foi possível verificar este SKU no Mercado Livre. Nenhum anúncio foi enviado.",
+        [{ code: "RADAR_SKU_LOOKUP_UNCONFIRMED", message: "Confira seus anúncios antes de tentar novamente.", field: "sku" }], 502);
+    }
+    return data.results as string[];
   }));
+  const ids = [...new Set(results.flat())];
+  // A broad result from an upstream search must not trigger a flood of requests.
+  if (ids.length > 12) throw new PublicationProblem("O Mercado Livre devolveu muitos resultados para este SKU. Use um código único.",
+    [{ code: "RADAR_SKU_LOOKUP_AMBIGUOUS", message: "Escolha um SKU exclusivo para o novo anúncio.", field: "sku" }], 409);
+  for (const id of ids) {
+    const item = await mlJson(checkItemUrl(id), token);
+    const data = item.payload as { seller_id?: string | number; id?: string; status?: string; seller_custom_field?: string } | null;
+    if (!item.response.ok || data?.id !== id || String(data.seller_id) !== sellerId || !data.status) {
+      throw new PublicationProblem("Não foi possível confirmar o resultado da busca de SKU no Mercado Livre.",
+        [{ code: "RADAR_SKU_LOOKUP_UNCONFIRMED", message: "Confira seus anúncios antes de tentar novamente.", field: "sku" }], 502);
+    }
+    const exact = [data.seller_custom_field, marketplaceAttributeValue(data, "SELLER_SKU")]
+      .some(value => typeof value === "string" && skuKey(value) === skuKey(sku));
+    if (exact && data.status !== "closed") {
+      throw new PublicationProblem("Já existe um anúncio com este SKU na conta vinculada.",
+        [{ code: "RADAR_SKU_ALREADY_LISTED", message: "Anúncio existente: " + id + ".", field: "sku" }], 409);
+    }
+  }
+}
+
+function requireAttributes(rows: Array<{ id?: string; name?: string }>, attributes: Record<string, string>, message: string) {
+  const missing = rows.filter(a => a.id && !attributes[a.id]?.trim());
+  if (missing.length) throw new PublicationProblem(message,
+    missing.slice(0, 12).map(a => ({
+      code: "RADAR_REQUIRED_ATTRIBUTE", message: "Preencha " + (a.name || a.id) + ".", field: "attributes." + a.id,
+    })));
 }
 async function pictureRefs(urls: string[], workspaceId: string, token: string): Promise<Picture[]> {
   const refs: Picture[] = [];
@@ -166,13 +229,15 @@ async function prepare(
   }
   const attrs = await mlJson("https://api.mercadolibre.com/categories/" + data.categoryId + "/attributes", token);
   if (!attrs.response.ok || !Array.isArray(attrs.payload)) throw new Error("Não foi possível verificar os atributos exigidos.");
-  const required = (attrs.payload as Array<{ id?: string; name?: string; tags?: { required?: boolean; new_required?: boolean } }>)
-    .filter(a => isPublicationRequiredAttribute(data.categoryId, a));
+  const categoryAttributes = attrs.payload as Array<{ id?: string; name?: string; tags?: { required?: boolean; new_required?: boolean; conditional_required?: boolean } }>;
+  const required = categoryAttributes.filter(a => isPublicationRequiredAttribute(data.categoryId, a));
   const parcel = normalizeSellerPackage(data);
   // Only the confirmed shipping parcel is authoritative. Ignore stale
   // measures copied from another listing in editable category attributes.
   const attributes: Record<string, string> = { ...data.attributes, ...sellerPackageAttributes(parcel) };
   if (data.brand && !attributes.BRAND) attributes.BRAND = data.brand;
+  if (data.sku) attributes.SELLER_SKU = data.sku;
+  else delete attributes.SELLER_SKU;
   // Block obviously incorrect values (e.g. R$ 29,90 entered as Marca).
   const brand = attributes.BRAND?.trim();
   if (brand && (/^(?:r\\$\\s*)?\\d+[\\d.,]*$/i.test(brand) ||
@@ -180,9 +245,28 @@ async function prepare(
     throw new Error("Marca inválida: informe o fabricante real, não preço nem placeholder da IA.");
   }
   if (data.barcode && !attributes.GTIN && !attributes.EAN) attributes.GTIN = data.barcode;
-  const missing = required.filter(a => a.id && !attributes[a.id]?.trim());
-  if (missing.length) throw new Error("Ficha técnica incompleta: " + missing.slice(0, 8).map(a => a.name || a.id).join(", "));
-  const shippingProfile = await loadSellerShippingProfile(token, sellerId);
+  requireAttributes(required, attributes, "Complete os dados obrigatórios da ficha técnica.");
+  // A pack can require number of units even when the generic category schema
+  // labels it optional. Use only the pack quantity already entered by the seller.
+  if (attributes.SALE_FORMAT?.trim().toLowerCase() === "pack" && !attributes.UNITS_PER_PACK && data.kitQuantity > 1) {
+    attributes.UNITS_PER_PACK = String(data.kitQuantity);
+  }
+  const domainId = category?.domain_id ?? settingsOfCategory.catalog_domain;
+  let confirmedDomain = false;
+  const [shippingProfile, domainRules] = await Promise.all([
+    loadSellerShippingProfile(token, sellerId),
+    domainId && /^MLB-[A-Z0-9_-]{1,120}$/.test(domainId)
+      ? mlJson(api + "/catalog_domains/" + encodeURIComponent(domainId) + "/shipping_attributes", token).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  if (domainRules?.response.ok && (domainRules.payload as {domain_id?: string} | null)?.domain_id === domainId) {
+    const rows = parseRequiredAttributeRows(domainRules.payload, "attributes");
+    if (rows) {
+      requireAttributes(rows.map(row => ({ ...row, name: categoryAttributes.find(a => a.id === row.id)?.name ?? row.name })),
+        attributes, "Complete os dados que o Mercado Livre exige para esta logística.");
+      confirmedDomain = true;
+    }
+  }
   if (!shippingProfile.choices.some(x => x.type === data.logisticType)) {
     throw new Error(
       "A modalidade logística informada não foi confirmada nos dados deste vendedor. " +
@@ -191,7 +275,7 @@ async function prepare(
   }
   const shippingPreview = await readMarketplaceShippingModes({
     token, sellerId, title: data.title, price: data.suggestedPrice, categoryId: data.categoryId,
-    domainId: category?.domain_id ?? settingsOfCategory.catalog_domain,
+    domainId,
     listingType: data.listingType, attributes,
   });
   const freightPolicy = marketplaceFreightPolicy(shippingPreview, data.logisticType);
@@ -239,7 +323,36 @@ async function prepare(
     catalogProductId: null,
     catalogExactMatchConfirmed: false,
   });
-  return { body, real, shippingPreview };
+  const conditionalAttributes = categoryAttributes.filter(a => a.tags?.conditional_required);
+  let conditionalConfirmed = conditionalAttributes.length === 0;
+  if (!conditionalConfirmed) {
+    const check = await mlJson(api + "/categories/" + data.categoryId + "/attributes/conditional", token, "POST",
+      { ...body, description: { plain_text: data.description } }).catch(() => null);
+    const conditionallyRequired = check?.response.ok ? parseRequiredAttributeRows(check.payload, "required_attributes") : null;
+    if (conditionallyRequired) {
+      requireAttributes(conditionallyRequired.map(row => ({...row, name: categoryAttributes.find(a => a.id === row.id)?.name ?? row.name})),
+        attributes, "A ficha técnica tem campos exigidos para esta combinação.");
+      conditionalConfirmed = true;
+    }
+  }
+
+  // A signed, current category check corroborates the exact shipping estimate
+  // when considering the warning-only path; a prior listing alone cannot.
+  const confirmWarningLogistic = async (): Promise<FieldCause | null> => {
+    const shipField = "shipping.logisticType";
+    if (!data.sku) return { code: "RADAR_SKU_REQUIRED_FOR_WARNING", message: "Informe um SKU único para evitar envio duplicado.", field: "sku" };
+    if (!confirmedDomain) return { code: "RADAR_DOMAIN_SHIPPING_UNCONFIRMED", message: "A consulta de requisitos de envio do domínio não confirmou este produto.", field: shipField };
+    if (!conditionalConfirmed) return { code: "RADAR_CONDITIONAL_ATTRIBUTES_UNCONFIRMED", message: "O Mercado Livre não confirmou os campos condicionais da ficha técnica." };
+    if (shippingProfile.source !== "SHIPPING_PREFERENCES" || !shippingProfile.verified || shippingProfile.preferenceHttpStatus !== 200)
+      return { code: "RADAR_SELLER_SHIPPING_UNCONFIRMED", message: "A modalidade precisa constar nas preferências oficiais do vendedor.", field: shipField };
+    if (!marketplaceMe2Matches(shippingPreview, data.logisticType, effectiveFreeShipping))
+      return { code: "RADAR_ME2_SCENARIO_UNCONFIRMED", message: "O Mercado Livre não confirmou simultaneamente a modalidade padrão, a retirada e quem paga o frete do cenário.", field: shipField };
+    const preferences = await mlJson(api + "/categories/" + data.categoryId + "/shipping_preferences", token).catch(() => null);
+    if (!preferences?.response.ok || !allowsCategoryLogistic(preferences.payload, data.categoryId, data.logisticType))
+      return { code: "RADAR_CATEGORY_SHIPPING_UNCONFIRMED", message: "As preferências de envio da categoria não confirmaram a modalidade deste anúncio.", field: shipField };
+    return null;
+  };
+  return { body, real, shippingPreview, confirmWarningLogistic };
 }
 export async function POST(request: Request) {
   // Behind Coolify's reverse proxy, request.url may be an internal
@@ -300,53 +413,75 @@ export async function POST(request: Request) {
         if (duplicate) return responseError("Já existe um anúncio com este SKU na conta vinculada.", 409);
       }
       const built = await prepare(data.data, session.accessToken, sellerId, user.workspaceId, undefined, model);
-      let validation = await mlJson("https://api.mercadolibre.com/items/validate", session.accessToken, "POST", built.body);
+      const upstream = await mlJson(api + "/items/validate", session.accessToken, "POST", built.body);
+      let validation = upstream;
+      let preflight: Preflight = "VALIDATED";
       let shippingVariant: PublicationShippingVariant = "explicit_me2";
-      if (!validation.response.ok) {
+      if (validation.response.status !== 204) {
         const causes = safeCauses(validation.payload);
         if ([400, 422].includes(validation.response.status) && causes.some(isMe1Conflict)) {
           const preview = parsePublicationShippingModes(built.shippingPreview, data.data.logisticType, built.body.shipping.free_shipping);
-          // No retry for additional blocking/unknown causes, and never choose
-          // ME1, change who pays, or override the warehouse selected by the seller.
-          if (preview.sameDefault && causes.every(c => isMe1Conflict(c) || c.type === "warning")) {
+          // Use this read-only retry only if omitting mode cannot change route or freight.
+          if (preview.sameDefault && isOnlyDocumentedMe1Warning(upstream.response.status, upstream.payload)) {
             const { mode: _mode, ...shipping } = built.body.shipping;
-            validation = await mlJson("https://api.mercadolibre.com/items/validate", session.accessToken,
-              "POST", { ...built.body, shipping });
-            shippingVariant = "verified_default";
+            validation = await mlJson(api + "/items/validate", session.accessToken, "POST", { ...built.body, shipping });
+            if (validation.response.status === 204) shippingVariant = "verified_default";
           }
-          if (!validation.response.ok) {
-            const reason = !preview.available
-              ? "O Mercado Livre não confirmou as opções de envio para este produto. Nenhuma logística foi alterada."
-              : !preview.me2Types.includes(data.data.logisticType)
-                ? "A modalidade escolhida não está disponível para este produto nesta conta. O rascunho foi mantido."
-                : "O Mercado Livre indicou essa modalidade na consulta, mas a validação do anúncio ainda a recusou. O rascunho foi mantido.";
-            return responseError("O Mercado Livre não autorizou o envio deste anúncio.", 422,
-              [{ code: "RADAR_SHIPPING_NOT_VALIDATED", message: reason + " Resposta da validação oficial: HTTP " + validation.response.status + "." }, ...safeCauses(validation.payload)]);
+          if (validation.response.status !== 204) {
+            const warningOnly = isOnlyDocumentedMe1Warning(upstream.response.status, upstream.payload) &&
+                isOnlyDocumentedMe1Warning(validation.response.status, validation.payload);
+            const evidenceIssue = warningOnly ? await built.confirmWarningLogistic() : null;
+            if (warningOnly && !evidenceIssue) {
+              // Do not mark the draft VALIDATED. The API's optional validator
+              // failed; creation must be explicitly authorized and rechecked.
+              preflight = "ME2_WARNING_ONLY";
+            } else {
+              const reason = !preview.available
+                ? "A consulta oficial de envio não confirmou a modalidade selecionada."
+                : !preview.me2Types.includes(data.data.logisticType)
+                  ? "A modalidade escolhida não aparece para este cenário desta conta."
+                  : "A consulta de envio indicou esta modalidade, mas a pré-validação retornou uma recusa que ainda impede a criação.";
+              return responseError("O Mercado Livre não autorizou o envio deste anúncio.", 422,
+                [{ code: "RADAR_SHIPPING_NOT_VALIDATED", message: reason + " Resposta oficial: HTTP " + validation.response.status + ".", field: "shipping.logisticType" },
+                  ...(evidenceIssue ? [evidenceIssue] : []), ...safeCauses(validation.payload)]);
+            }
           }
         } else {
-          return responseError("O Mercado Livre pediu ajustes antes de publicar.", 422, causes);
+          return responseError("O Mercado Livre não aprovou a pré-validação. Nenhum anúncio foi enviado.", 422, causes);
         }
       }
-      const result: Validation = { hash, pictures: built.body.pictures, checkedAt: new Date().toISOString(), shippingVariant };
+      const warning = preflight === "ME2_WARNING_ONLY";
+      const result: Validation = { hash, pictures: built.body.pictures, checkedAt: new Date().toISOString(), shippingVariant, preflight, model };
       const updated = await prisma.listingDraft.updateMany({
-        where: { id: row.id, workspaceId: user.workspaceId, updatedAt: row.updatedAt, status: { in: ["DRAFT", "REVIEW", "VALIDATED"] } },
-        data: { validation: result, validatedAt: new Date(), status: "VALIDATED" },
+        where: { id: row.id, workspaceId: user.workspaceId, updatedAt: row.updatedAt, status: { in: reviewable } },
+        data: { validation: result, validatedAt: warning ? null : new Date(), status: warning ? "ME2_PREVIEW_READY" : "VALIDATED" },
       });
       if (!updated.count) return responseError("O rascunho mudou durante a validação. Revise novamente.", 409);
       return NextResponse.json({
-        valid: true,
-        message: "O Mercado Livre aceitou a pré-validação. Você pode criar o anúncio pausado quando habilitar a publicação.",
+        valid: !warning, preflight,
+        message: warning
+          ? "A consulta de logística confirmou ME2 e o frete deste anúncio. O validador não aprovou (HTTP 400), mas retornou apenas a sugestão 4053 sobre ME1. Se você confirmar, pode tentar criar pausado; o Radar vai conferir o anúncio antes de permitir a ativação."
+          : "O Mercado Livre aceitou a pré-validação. Você pode criar o anúncio pausado.",
+        ...(warning ? { upstreamValidationStatus: 400 as const } : {}),
         reviewedPrice: data.data.suggestedPrice,
         reviewedProfit: built.real.profit,
         publicationModel: model,
-      });
+      }, { headers: { "cache-control": "no-store" } });
     }
 
-    if (row.status !== "VALIDATED") return responseError("Valide este rascunho no Mercado Livre antes de publicar.", 409);
+    const warningFallback = row.status === "ME2_PREVIEW_READY";
+    if (row.status !== "VALIDATED" && !warningFallback) return responseError("Faça a pré-validação antes de criar o anúncio.", 409);
+    if (warningFallback && parsed.data.acceptMe2PreviewWarning !== true) {
+      return responseError("Confirme separadamente a tentativa de criação pausada sem aprovação do validador.", 400);
+    }
     const last = row.validation as Validation | null;
-    if (!last || last.hash !== hash || !last.checkedAt ||
-        Date.now() - Date.parse(last.checkedAt) > 20 * 60 * 1000 ||
-        !Array.isArray(last.pictures) || !["explicit_me2", "verified_default"].includes(last.shippingVariant)) {
+    const validatedAt = last ? Date.parse(last.checkedAt) : NaN;
+    if (!last || last.hash !== hash || last.model !== model ||
+        !Number.isFinite(validatedAt) || Date.now() - validatedAt > 20 * 60 * 1000 ||
+        !Array.isArray(last.pictures) || !["explicit_me2", "verified_default"].includes(last.shippingVariant) ||
+        (warningFallback
+          ? last.preflight !== "ME2_WARNING_ONLY" || last.shippingVariant !== "explicit_me2"
+          : last.preflight !== "VALIDATED")) {
       return responseError("Validação desatualizada. Faça a pré-validação novamente.", 409);
     }
     const prepared = await prepare(data.data, session.accessToken, sellerId, user.workspaceId,
@@ -355,10 +490,27 @@ export async function POST(request: Request) {
         !parsePublicationShippingModes(prepared.shippingPreview, data.data.logisticType, prepared.body.shipping.free_shipping).sameDefault) {
       return responseError("A modalidade de envio mudou. Confira o anúncio novamente antes de publicar.", 422);
     }
-    const updated = await prisma.listingDraft.updateMany({
-      where: { id: row.id, workspaceId: user.workspaceId, status: "VALIDATED", updatedAt: row.updatedAt },
-      data: { status: "PUBLISHING" },
-    });
+    if (warningFallback) {
+      const evidenceIssue = await prepared.confirmWarningLogistic();
+      if (evidenceIssue) return responseError("A condição de envio não pôde ser comprovada novamente. Nenhum anúncio foi criado.", 422, [evidenceIssue]);
+      const recheck = await mlJson(api + "/items/validate", session.accessToken, "POST", prepared.body);
+      if (recheck.response.status !== 204 && !isOnlyDocumentedMe1Warning(recheck.response.status, recheck.payload)) {
+        return responseError("O Mercado Livre devolveu uma nova rejeição. Nenhum anúncio foi criado.", 422, safeCauses(recheck.payload));
+      }
+    }
+    const sku = data.data.sku;
+    if (sku) await refuseDuplicateSku(session.accessToken, sellerId, sku);
+    const updated = await prisma.$transaction(async tx => {
+      if (sku && await tx.listingDraft.findFirst({
+        where: { id: { not: row.id }, workspaceId: user.workspaceId,
+          sku: { equals: sku, mode: "insensitive" }, status: "PUBLISHING" },
+        select: { id: true },
+      })) throw new PublicationProblem("Outro rascunho com este SKU já está sendo enviado. Verifique seu status.", [], 409);
+      return tx.listingDraft.updateMany({
+        where: { id: row.id, workspaceId: user.workspaceId, status: row.status, updatedAt: row.updatedAt },
+        data: { status: "PUBLISHING" },
+      });
+    }, { isolationLevel: "Serializable" });
     if (!updated.count) return responseError("O rascunho mudou ou já está sendo enviado. Consulte o estado atual.", 409);
     // No automatic retry after reaching the external API: a timeout may have created an item.
     let response;
@@ -399,49 +551,49 @@ export async function POST(request: Request) {
       where: { id: row.id, workspaceId: user.workspaceId, status: "PUBLISHING" },
       data: { status: "PUBLISHED", mlItemId: product.id, publishedAt: new Date() },
     });
-    let paused = product.status === "paused";
-    if (!paused) {
-      try {
-        const pauseResult = await mlJson("https://api.mercadolibre.com/items/" + product.id,
-          session.accessToken, "PUT", { status: "paused" });
-        paused = pauseResult.response.ok;
-      } catch { paused = false; }
+    const expected = {
+      itemId: product.id, sellerId, categoryId: data.data.categoryId, title: data.data.title, model,
+      price: data.data.suggestedPrice, quantity: data.data.stock, listingType: data.data.listingType,
+      logisticType: data.data.logisticType, freeShipping: prepared.body.shipping.free_shipping, ...(sku ? { sku } : {}),
+    };
+    const readCreated = () => readNativeListing({ itemId: expected.itemId, accessToken: session.accessToken });
+    let observed = await readCreated();
+    let checks = checkNativeListing(observed, expected);
+    if (checks.owned && !checks.paused) {
+      // Protect against the marketplace ignoring status on create. A 2xx from
+      // PUT is not proof of being paused; re-read the authoritative item.
+      await mlJson(api + "/items/" + product.id, session.accessToken, "PUT", { status: "paused" }).catch(() => null);
+      observed = await readCreated();
+      checks = checkNativeListing(observed, expected);
     }
-    // Description API failure does not retry the item POST, avoiding duplicates.
+    const { paused, shippingVerified, detailsVerified } = checks;
+    const descriptionUrl = api + "/items/" + product.id + "/description";
     let descriptionAdded = false;
-    try {
-      const desc = await mlJson("https://api.mercadolibre.com/items/" + product.id + "/description",
-        session.accessToken, "POST", { plain_text: data.data.description });
-      descriptionAdded = desc.response.ok;
-    } catch { /* Leave item paused; user can fix description in seller center. */ }
-    let observedShipping = product.shipping;
-    if (!observedShipping?.mode || !observedShipping.logistic_type || typeof observedShipping.free_shipping !== "boolean") {
-      try {
-        const item = await mlJson("https://api.mercadolibre.com/items/" + product.id, session.accessToken);
-        if (item.response.ok) observedShipping = (item.payload as { shipping?: typeof observedShipping } | null)?.shipping;
-      } catch { /* Keep activation blocked when shipping cannot be verified. */ }
+    if (checks.owned && paused && detailsVerified) {
+      await mlJson(descriptionUrl, session.accessToken, "POST", { plain_text: data.data.description }).catch(() => null);
+      const desc = await readNativeListing({ itemId: product.id, accessToken: session.accessToken, description: true });
+      descriptionAdded = sameDescription(desc, data.data.description);
     }
-    const shippingVerified = observedShipping?.mode === "me2" && observedShipping.logistic_type === data.data.logisticType &&
-      observedShipping.free_shipping === prepared.body.shipping.free_shipping;
+    const canonicalLink = (observed as { permalink?: unknown } | null)?.permalink;
     const publicationResult = {
-      paused,
-      descriptionAdded,
-      shippingVerified,
-      permalink: product.permalink ?? null,
+      paused, descriptionAdded, shippingVerified, detailsVerified, warningFallback,
+      permalink: typeof canonicalLink === "string" ? canonicalLink : null,
       message: !paused
-        ? "Anúncio criado. A pausa não foi confirmada. Confira o status no Mercado Livre."
-        : !shippingVerified
-          ? "Anúncio criado pausado. Confira no Mercado Livre se a modalidade e quem paga o frete ficaram corretos antes de ativar."
+        ? "O Mercado Livre criou o anúncio, mas o Radar não confirmou a pausa. Não reenvie; confira o anúncio."
+        : !detailsVerified || !shippingVerified
+          ? "Anúncio criado pausado. O Mercado Livre ainda não confirmou os dados da oferta ou do envio; a ativação ficou bloqueada."
           : descriptionAdded
-            ? "Anúncio criado pausado. Revise antes de ativar."
+            ? "Anúncio criado e conferido no Mercado Livre. Ele permanece pausado até você ativar."
             : "Anúncio criado pausado. A descrição ficou pendente no Mercado Livre.",
     };
     await prisma.listingDraft.updateMany({
       where: { id: row.id, workspaceId: user.workspaceId, status: "PUBLISHED", mlItemId: product.id },
-      data: { validation: { ...last, publicationResult } },
+      data: { validation: { ...last, publicationResult, productExpectation: expected } },
     }).catch((error: unknown) => console.error("[listing-publish] outcome not saved", error));
     return NextResponse.json({ published: true, mlItemId: product.id, ...publicationResult });
   } catch (error) {
+    if (error instanceof PublicationProblem) return responseError(error.message, error.status, error.causes);
+    if ((error as { code?: string } | null)?.code === "P2034") return responseError("O rascunho ou SKU está sendo usado em outro envio. Consulte o status antes de tentar novamente.", 409);
     console.error("[listing-publish] error", error instanceof Error ? error.message : "unknown");
     return responseError(error instanceof Error ? error.message : "Não foi possível validar o anúncio.", 502);
   }

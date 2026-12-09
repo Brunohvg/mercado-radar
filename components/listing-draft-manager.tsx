@@ -23,15 +23,20 @@ export type DraftValues = {
 };
 
 type DraftSummary = { id: string; status: string; name: string; updatedAt: string };
+type PublicationEvidence = {
+  permalink?: string | null; message?: string; paused?: boolean; descriptionAdded?: boolean;
+  shippingVerified?: boolean; detailsVerified?: boolean; warningFallback?: boolean;
+};
 type Saved = {
   id: string; data: DraftValues; status: string; mlItemId?: string | null;
-  publicationResult?: { permalink: string | null; message: string } | null;
+  publicationResult?: PublicationEvidence | null;
 };
 
 export function ListingDraftManager({
-  data, onRestore, setAttributes, preparing, onPrepare, publishingEnabled,
+  data, onRestore, setAttributes, preparing, onPrepare, publishingEnabled, initialDraftId = "",
 }: {
   data: DraftValues;
+  initialDraftId?: string;
   publishingEnabled: boolean;
   preparing: boolean;
   onPrepare: () => void;
@@ -46,7 +51,7 @@ export function ListingDraftManager({
   const [photos, setPhotos] = useState("");
   const [photoFacts, setPhotoFacts] = useState<string[]>([]);
   const [photoReviewStatus, setPhotoReviewStatus] = useState("");
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState(Boolean(initialDraftId));
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState("");
   const [issues, setIssues] = useState<string[]>([]);
@@ -57,7 +62,14 @@ export function ListingDraftManager({
   const attributes = data.attributes;
   const [requiredAttributes, setRequiredAttributes] = useState<Array<{ id: string; name: string; values: Array<{ id: string; name: string }> }>>([]);
   const [categoryStatus, setCategoryStatus] = useState("");
-  const [validated, setValidated] = useState(false);
+  const [preflight, setPreflight] = useState<"validated" | "warning" | null>(null);
+  const [activation, setActivation] = useState<{ price: number; stock: number } | null>(null);
+  function verifiedOffer(result: PublicationEvidence | null | undefined, price: number | null, quantity: number) {
+    if (!result?.paused || result.shippingVerified !== true || result.descriptionAdded !== true ||
+        result.detailsVerified === false || (result.warningFallback && result.detailsVerified !== true) ||
+        !price || price <= 0 || !Number.isInteger(quantity) || quantity < 1) return null;
+    return { price, stock: quantity };
+  }
   const [publishConfirmed, setPublishConfirmed] = useState(false);
   const [publishedId, setPublishedId] = useState("");
   const [publishedLink, setPublishedLink] = useState("");
@@ -69,7 +81,7 @@ export function ListingDraftManager({
     const signature = JSON.stringify(data);
     if (lastInputs.current && lastInputs.current !== signature) {
       setRequiresSave(true);
-      setValidated(false);
+      setPreflight(null);
       setPublishConfirmed(false);
     }
     lastInputs.current = signature;
@@ -131,19 +143,29 @@ export function ListingDraftManager({
       setChannel(saved.data.publicationChannel === "CATALOG" ? "CATALOG" : "TRADITIONAL");
       setCatalogMatchConfirmed(Boolean(saved.data.catalogExactMatchConfirmed));
       setIssues([]);
-      setValidated(false);
+      setPreflight(null);
       setRequiresSave(false);
       setPublishConfirmed(false);
       setPublishedId(saved.mlItemId || "");
       setPublishedLink(saved.publicationResult?.permalink || "");
       setPublicationResult(saved.publicationResult?.message || "");
       setPublicationUncertain(saved.status === "PUBLISHING");
+      setActivation(verifiedOffer(saved.publicationResult, saved.data.suggestedPrice, saved.data.stock));
       onRestore(saved.data);
       if (!saved.mlItemId && saved.status !== "PUBLISHING") setMessage("Rascunho recuperado. Calcule novamente as tarifas antes de publicar.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Falha ao reabrir rascunho.");
     } finally { setPending(false); }
   }
+
+  const initialRestore = useRef(false);
+  useEffect(() => {
+    if (!initialDraftId || initialRestore.current) return;
+    initialRestore.current = true;
+    void restore(initialDraftId);
+    // This is the initial URL. The parent keys this editor by draft ID.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialDraftId]);
 
   async function uploadPhotos(files: FileList | null) {
     if (!files?.length) return;
@@ -188,7 +210,7 @@ export function ListingDraftManager({
           setPhotoReviewStatus("A foto foi salva; a IA não conseguiu analisar o rótulo.");
         }
       }
-      setValidated(false);
+      setPreflight(null);
       setRequiresSave(true);
       setMessage(uploaded.length + " foto(s) enviada(s). Salve o rascunho para associá-las ao produto.");
     } catch (err) {
@@ -230,7 +252,7 @@ export function ListingDraftManager({
       }
       setDraftId(result.draft.id);
       setIssues(result.issues ?? []);
-      setValidated(false);
+      setPreflight(null);
       setRequiresSave(false);
       setPublishConfirmed(false);
       setMessage(result.message);
@@ -253,6 +275,7 @@ export function ListingDraftManager({
         setPublishedId(draft.mlItemId);
         setPublishedLink(draft.publicationResult?.permalink || "");
         setPublicationResult(draft.publicationResult?.message || "");
+        setActivation(verifiedOffer(draft.publicationResult, draft.data.suggestedPrice, draft.data.stock));
         setPublicationUncertain(false);
       } else if (draft.status !== "PUBLISHING" && draft.status !== "PUBLISHED") {
         setPublicationUncertain(false);
@@ -267,13 +290,17 @@ export function ListingDraftManager({
 
   async function publication(action: "validate" | "publish") {
     if (!draftId) { setMessage("Salve o rascunho primeiro."); return; }
+    if (action === "publish" && (!preflight || !publishConfirmed || requiresSave || publicationUncertain)) return;
+    if (action === "validate") { setPreflight(null); setPublishConfirmed(false); }
     setPending(true);
     setMessage("");
     let receivedResult = false;
     try {
       const response = await fetch("/api/listing-drafts/publication", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id: draftId, action, confirmed: action === "publish" && publishConfirmed }),
+        body: JSON.stringify({ id: draftId, action, confirmed: action === "publish" && publishConfirmed,
+          ...(action === "publish" && preflight === "warning" ? { acceptMe2PreviewWarning: true } : {}),
+        }),
       });
       const result = await response.json();
       receivedResult = true;
@@ -284,19 +311,47 @@ export function ListingDraftManager({
           : "";
         throw new Error((result.error || "Falha na validação.") + details);
       }
-      if (action === "validate") { setMessage(result.message); setValidated(true); }
+      if (action === "validate") {
+        if (result.valid === true) setPreflight("validated");
+        else if (result.valid === false && result.preflight === "ME2_WARNING_ONLY") setPreflight("warning");
+        else throw new Error("Não foi possível confirmar a pré-validação no Mercado Livre.");
+        setMessage(result.message);
+      }
       if (action === "publish") {
         setPublishedId(result.mlItemId || "");
         setPublishedLink(result.permalink || "");
+        setActivation(verifiedOffer({ ...result, warningFallback: result.warningFallback === true || preflight === "warning" }, data.suggestedPrice, Number(stock)));
         setPublicationResult(result.message || "Anúncio criado. Confira os detalhes no Mercado Livre.");
-        setValidated(false);
+        setPreflight(null);
       }
       await refresh();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Falha na publicação.");
       if (action === "publish" && !receivedResult) setPublicationUncertain(true);
       setPublishConfirmed(false);
-      setValidated(false);
+      setPreflight(null);
+    } finally { setPending(false); }
+  }
+
+  async function activatePublished() {
+    if (!activation || !publishedId || pending) return;
+    setPending(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/ml/products/edit", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mlItemId: publishedId, status: "active", confirm: true,
+          expected: { price: activation.price, availableQuantity: activation.stock, status: "paused" },
+        }),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error || "O Mercado Livre não confirmou a ativação.");
+      }
+      setActivation(null);
+      setPublicationResult("Anúncio ativado no Mercado Livre.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Não foi possível confirmar a ativação.");
     } finally { setPending(false); }
   }
 
@@ -308,7 +363,7 @@ export function ListingDraftManager({
         </div>
         {draftId && <button type="button" className="secondary" disabled={pending} onClick={() => {
           setDraftId(""); setStock("0"); setPhotos("");
-          setValidated(false); setPublishConfirmed(false); setRequiresSave(true);
+          setPreflight(null); setPublishConfirmed(false); setRequiresSave(true);
           setPublishedId(""); setPublishedLink(""); setPublicationResult(""); setPublicationUncertain(false);
           setIssues([]); setMessage("Novo rascunho iniciado.");
         }}>Novo</button>}
@@ -330,7 +385,7 @@ export function ListingDraftManager({
           <select value={channel} onChange={e => {
             setChannel(e.target.value === "CATALOG" ? "CATALOG" : "TRADITIONAL");
             setCatalogMatchConfirmed(false);
-            setRequiresSave(true); setValidated(false);
+            setRequiresSave(true); setPreflight(null);
           }}>
             <option value="TRADITIONAL">Tradicional — conteúdo próprio</option>
             <option value="CATALOG">Catálogo — ficha compartilhada</option>
@@ -344,7 +399,7 @@ export function ListingDraftManager({
           <label className="listing-draft-workspace__confirmation">
             <input type="checkbox" checked={catalogMatchConfirmed}
               disabled={!data.catalogProductId}
-              onChange={e => { setCatalogMatchConfirmed(e.target.checked); setRequiresSave(true); setValidated(false); }} />
+              onChange={e => { setCatalogMatchConfirmed(e.target.checked); setRequiresSave(true); setPreflight(null); }} />
             <span>Confirmei que o produto e sua embalagem são idênticos à ficha de catálogo encontrada.</span>
           </label>
         </>}
@@ -352,11 +407,11 @@ export function ListingDraftManager({
       <details><summary>Editar título e descrição</summary>
       <label className="field listing-assistant__field">
         <span>Título comercial (editável)</span>
-        <input maxLength={120} value={title} onChange={e => { setTitle(e.target.value); setValidated(false); setRequiresSave(true); }} />
+        <input maxLength={120} value={title} onChange={e => { setTitle(e.target.value); setPreflight(null); setRequiresSave(true); }} />
       </label>
       <label className="field listing-assistant__field">
         <span>Descrição verificada</span>
-        <textarea rows={7} maxLength={7500} value={description} onChange={e => { setDescription(e.target.value); setValidated(false); setRequiresSave(true); }}
+        <textarea rows={7} maxLength={7500} value={description} onChange={e => { setDescription(e.target.value); setPreflight(null); setRequiresSave(true); }}
           placeholder="Gere o texto com IA ou descreva as características comprovadas." />
       </label>
       </details>
@@ -365,7 +420,7 @@ export function ListingDraftManager({
           disabled={!data.weightGrams || !data.heightCm || !data.widthCm || !data.lengthCm}
           onChange={e => {
             setPackageMeasurementsConfirmed(e.target.checked);
-            setRequiresSave(true); setValidated(false);
+            setRequiresSave(true); setPreflight(null);
           }} />
         <span>Conferi na embalagem real: {data.weightGrams ?? "—"} g,
           {" "}{data.heightCm ?? "—"} × {data.widthCm ?? "—"} × {data.lengthCm ?? "—"} cm.
@@ -373,7 +428,7 @@ export function ListingDraftManager({
       </label>}
       <label className="field listing-assistant__field">
         <span>Estoque disponível</span>
-        <input inputMode="numeric" value={stock} onChange={e => { setStock(e.target.value); setValidated(false); setRequiresSave(true); }} placeholder="Quantidade" />
+        <input inputMode="numeric" value={stock} onChange={e => { setStock(e.target.value); setPreflight(null); setRequiresSave(true); }} placeholder="Quantidade" />
       </label>
       <label className="field listing-assistant__field">
         <span>Adicionar fotos reais do produto</span>
@@ -383,7 +438,7 @@ export function ListingDraftManager({
       </label>
       <details><summary>Editar links das fotos</summary><label className="field listing-assistant__field">
         <span>Fotos salvas e links externos (uma por linha)</span>
-        <textarea rows={3} value={photos} onChange={e => { setPhotos(e.target.value); setValidated(false); setRequiresSave(true); }}
+        <textarea rows={3} value={photos} onChange={e => { setPhotos(e.target.value); setPreflight(null); setRequiresSave(true); }}
           placeholder="/api/listing-drafts/photos/... ou https://seusite.com.br/imagem.jpg" />
       </label></details>
       {photos && <div className="listing-draft-workspace__photos">
@@ -404,7 +459,7 @@ export function ListingDraftManager({
                 "Informações conferidas na foto pelo vendedor:\n" + lines.join("\n"));
               setPhotoFacts([]);
               setPhotoReviewStatus("Fatos adicionados à descrição após sua confirmação. Confira antes de salvar.");
-              setValidated(false); setRequiresSave(true);
+              setPreflight(null); setRequiresSave(true);
             }}>Conferi a embalagem — usar na descrição</button>
           </>}
         </div>
@@ -423,12 +478,12 @@ export function ListingDraftManager({
             <label key={attr.id} className="field listing-assistant__field">
               <span>{attr.name} (obrigatório)</span>
               {attr.values.length > 0 && attr.values.length < 40 ? (
-                <select value={attributes[attr.id] ?? ""} onChange={e => { setAttributes(prev => ({ ...prev, [attr.id]: e.target.value })); setValidated(false); setRequiresSave(true); }}>
+                <select value={attributes[attr.id] ?? ""} onChange={e => { setAttributes(prev => ({ ...prev, [attr.id]: e.target.value })); setPreflight(null); setRequiresSave(true); }}>
                   <option value="">Selecione ou informe abaixo</option>
                   {attr.values.map(v => <option key={v.id || v.name} value={v.name}>{v.name}</option>)}
                 </select>
               ) : (
-                <input value={attributes[attr.id] ?? ""} maxLength={255} onChange={e => { setAttributes(prev => ({ ...prev, [attr.id]: e.target.value })); setValidated(false); setRequiresSave(true); }} placeholder="Valor confirmado do produto" />
+                <input value={attributes[attr.id] ?? ""} maxLength={255} onChange={e => { setAttributes(prev => ({ ...prev, [attr.id]: e.target.value })); setPreflight(null); setRequiresSave(true); }} placeholder="Valor confirmado do produto" />
               )}
             </label>
           ))}
@@ -440,7 +495,7 @@ export function ListingDraftManager({
           <ul>{data.missingFacts.map(x => <li key={x}>{x}</li>)}</ul>
           <label className="listing-draft-workspace__confirmation">
             <input type="checkbox" checked={factsReviewed} onChange={e => {
-              setFactsReviewed(e.target.checked); setRequiresSave(true); setValidated(false);
+              setFactsReviewed(e.target.checked); setRequiresSave(true); setPreflight(null);
             }} />
             <span>Revisei estes pontos e corrigi a descrição sem inventar características.</span>
           </label>
@@ -457,17 +512,23 @@ export function ListingDraftManager({
         {pending ? "Salvando…" : draftId ? "Salvar alterações do rascunho" : "Salvar rascunho"}
       </button>
       {!preparing && draftId && !publishedId && !publicationUncertain && <button type="button" className="secondary" onClick={onPrepare}>Continuar para publicação</button>}
-      {preparing && !publishedId && !publicationUncertain && draftId && !requiresSave && (
+      {preparing && channel === "TRADITIONAL" && !publishedId && !publicationUncertain && draftId && !requiresSave && (
         <div className="listing-draft-workspace__publication">
           <strong>Etapa final — Mercado Livre</strong>
           <p className="listing-assistant__helper">A pré-validação consulta regras reais do Mercado Livre e verifica novamente tarifas e frete.</p>
           <button type="button" className="secondary listing-assistant__button" onClick={() => void publication("validate")} disabled={pending || uploading}>
             {pending ? "Validando…" : "Validar anúncio na API do Mercado Livre"}
           </button>
-          {validated && publishingEnabled && <>
+          {preflight && publishingEnabled && <>
+            {preflight === "warning" && <p className="listing-assistant__helper">
+              A pré-validação não foi aprovada: voltou um aviso de ME1. A modalidade ME2 desta oferta é a confirmada.
+              O Mercado Livre ainda pode recusar a criação pausada.
+            </p>}
             <label className="listing-draft-workspace__confirmation">
               <input type="checkbox" checked={publishConfirmed} onChange={e => setPublishConfirmed(e.target.checked)} />
-              <span>Confirmo que revisei os dados e quero criar um anúncio PAUSADO na minha conta Mercado Livre.</span>
+              <span>{preflight === "warning"
+                ? "Entendi o aviso e autorizo o Mercado Livre a tentar criar o anúncio pausado, sem mudar o frete."
+                : "Revisei os dados e quero criar o anúncio pausado na minha conta."}</span>
             </label>
             <button type="button" className="primary listing-assistant__button" disabled={!publishConfirmed || pending} onClick={() => void publication("publish")}>
               Criar anúncio pausado no Mercado Livre
@@ -487,6 +548,9 @@ export function ListingDraftManager({
         <strong>{publishedId}</strong> · {publicationResult || "Envio registrado. Confira o status no Mercado Livre."}{" "}
         <a href={publishedLink.startsWith("https://") ? publishedLink : "https://www.mercadolivre.com.br/anuncios/lista"} target="_blank" rel="noopener noreferrer">Abrir no Mercado Livre</a>
       </p>}
+      {publishedId && activation && <button type="button" className="primary listing-assistant__button" disabled={pending} onClick={() => void activatePublished()}>
+        {pending ? "Confirmando no Mercado Livre…" : "Ativar anúncio no Mercado Livre"}
+      </button>}
       <p className="listing-assistant__note">
         Salvar não publica no Mercado Livre. Antes da publicação, será preciso validar
         atributos obrigatórios, imagens e regras atuais da categoria.

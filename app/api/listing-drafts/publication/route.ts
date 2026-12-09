@@ -12,6 +12,7 @@ import { loadSellerShippingProfile } from "@/lib/ml-seller-shipping";
 import { analyzeProfitability } from "@/lib/profitability";
 import { buildPublicationBody, type PublicationModel } from "@/lib/ml-publication-model";
 import { loadSellerPublicationCapabilities } from "@/lib/ml-publication-capabilities";
+import { normalizeSellerPackage, sellerPackageAttributes } from "@/lib/ml-physical-measures";
 
 export const dynamic = "force-dynamic";
 const IMAGE_ROOT = process.env.RADAR_UPLOAD_DIR || "/app/uploads";
@@ -154,7 +155,10 @@ async function prepare(
   if (!attrs.response.ok || !Array.isArray(attrs.payload)) throw new Error("Não foi possível verificar os atributos exigidos.");
   const required = (attrs.payload as Array<{ id?: string; name?: string; tags?: { required?: boolean; new_required?: boolean } }>)
     .filter(a => a.tags?.required || a.tags?.new_required);
-  const attributes = { ...(data.attributes || {}) };
+  const parcel = normalizeSellerPackage(data);
+  // Only the confirmed shipping parcel is authoritative. Ignore stale
+  // measures copied from another listing in editable category attributes.
+  const attributes: Record<string, string> = { ...data.attributes, ...sellerPackageAttributes(parcel) };
   if (data.brand && !attributes.BRAND) attributes.BRAND = data.brand;
   // Block obviously incorrect values (e.g. R$ 29,90 entered as Marca).
   const brand = attributes.BRAND?.trim();
@@ -182,8 +186,7 @@ async function prepare(
     }),
     getShippingQuote({
       accessToken: token, userId: sellerId, price: data.suggestedPrice,
-      listingType: data.listingType, weightGrams: data.weightGrams,
-      heightCm: data.heightCm, widthCm: data.widthCm, lengthCm: data.lengthCm,
+      listingType: data.listingType, ...parcel,
       logisticType: data.logisticType, shippingMode: "me2", freeShipping: effectiveFreeShipping,
     }),
   ]);

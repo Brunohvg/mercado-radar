@@ -484,7 +484,13 @@
         emit();
         return;
       }
-      const p = await preferences().catch(() => ({}));
+      const configured = auth.preferences;
+      const p = configured ? {
+        radarTaxPercent: configured.taxPercent,
+        radarOperatingCost: configured.operatingCost,
+        radarTargetMarginPercent: configured.targetMarginPercent,
+        radarTargetRoiPercent: configured.targetRoiPercent,
+      } : await preferences().catch(() => ({}));
       if (!alive(revision)) return;
       state.taxConfigured = p.radarTaxPercent != null;
       if (!state.edited.has("tax"))
@@ -883,7 +889,7 @@
         const d = demand(s.insight),
           o = decision(s.obs, s.insight, s.result),
           quote = s.quotes[s.listingType],
-          received = receipt(quote, s.obs.price),
+          received = receipt(quote, listingPrice(s.item, s.obs)),
           f = quote?.fees;
         verdict.className = "auto-verdict " + o.tone;
         verdictTitle.textContent = o.title;

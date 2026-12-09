@@ -203,6 +203,7 @@
     ) {
       state.calcRevision++;
       state.result = null;
+      state.calculatorQuote = null;
       $("calcResult").hidden = true;
     }
     if (
@@ -243,6 +244,7 @@
           ? q.fees.shippingCost
           : null;
     $("salePriceReadout").textContent = brl(price);
+    $("calcTaxSettings").hidden = !state.auth?.authenticated || tax != null;
     $("calcPriceSource").textContent = state.edited.has("salePrice")
       ? "· valor simulado"
       : state.item?.isOwn && state.item.price > 0
@@ -674,6 +676,7 @@
     state.server = "https://radar.optarys.com.br";
     $("dashboardLink").href = state.server;
     $("monitorLink").href = state.server + "/monitoramento";
+    $("calcTaxSettings").href = state.server + "/configuracoes";
     $("menuMonitorLink").href = state.server + "/monitoramento";
   }
   function resetAnalysis() {

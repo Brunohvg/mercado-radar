@@ -201,7 +201,7 @@ try {
     async () => {
       assert.equal(await page.locator(".market-product").count(), 6);
       const source = page.locator('[data-market-id="MLB1234567890"]');
-      const draft = new URL(await source.getByRole("link", {name: "Criar meu anúncio"}).getAttribute("href"), base);
+      const draft = new URL(await source.getByRole("link", {name: "Criar com referência no assistente avançado"}).getAttribute("href"), base);
       assert.equal(await source.getByRole("link", {name: "Cotar fornecedor"}).getAttribute("href"), "/onde-comprar?referencia=MLB1234567890");
       assert.equal(draft.pathname, "/assistente-anuncios");
       assert.equal(draft.searchParams.get("referencia"), "MLB1234567890");

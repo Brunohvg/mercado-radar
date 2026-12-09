@@ -39,10 +39,12 @@ const require = createRequire(import.meta.url);
 const react = bundleFile(require.resolve("react"));
 const dom = bundleFile(require.resolve("react-dom/client"));
 const wizard = bundleFile(resolve(root, "components/catalog-review-picker.tsx"));
+const navigation = bundleFile(resolve(root, "lib/catalog-navigation.ts"));
 const js = `(() => {const process={env:{NODE_ENV:"production"}}, modules={${[...modules].map(([id, code]) => `${JSON.stringify(id)}:function(module,exports,require){\n${code}\n}`).join(",\n")}}, cache={}; function require(id){if(cache[id])return cache[id].exports;const m=cache[id]={exports:{}};modules[id](m,m.exports,require);return m.exports;}
 const React=require(${JSON.stringify(react)}), Client=require(${JSON.stringify(dom)});const Component=require(${JSON.stringify(wizard)}).CatalogReviewPicker;
-const query = new URLSearchParams(location.search);
-Client.createRoot(document.getElementById("app")).render(React.createElement(Component,{initialQuery:query.get("produto")||""}));})();`;
+const query = Object.fromEntries(new URLSearchParams(location.search));
+const Navigation=require(${JSON.stringify(navigation)});
+Client.createRoot(document.getElementById("app")).render(React.createElement(Component,{initialQuery:Navigation.catalogSearchSeed(query),returnHref:Navigation.listingReturnHref(query)}));})();`;
 const server = createServer((request, response) => {
   const path = new URL(request.url, "http://localhost").pathname;
   if (path === "/test-client.js")
@@ -101,8 +103,13 @@ try {
         accountEligibility: "NOT_VALIDATED", publicationEnabled: false },
     } });
   });
-  await page.goto(base);
-  await page.getByRole("textbox", { name: /Nome, código/ }).fill("Linha encerada");
+  const context = { modo: "completo", estudo: "cm11111111111111111111111", cotacao: "cm22222222222222222222222", rascunho: "cm00000000000000000000000", produto: "Linha encerada" };
+  await page.goto(base + "/assistente-anuncios/catalogo?" + new URLSearchParams({ ...context, retorno: "https://example.com" }));
+  await page.getByText(/Esta consulta não cria nem publica anúncios/).waitFor();
+  const back = new URL(await page.getByRole("link", { name: /Voltar ao assistente de anúncios/ }).getAttribute("href"), base);
+  assert.equal(back.pathname, "/assistente-anuncios");
+  assert.deepEqual(Object.fromEntries(back.searchParams), context);
+  assert.equal(await page.getByRole("textbox", { name: /Nome, código/ }).inputValue(), "Linha encerada");
   await page.getByRole("button", { name: "Buscar no catálogo" }).click();
   await page.getByRole("heading", { name: "2 fichas encontradas" }).waitFor();
   await page.getByRole("button", { name: "Ver ficha " + parent }).click();

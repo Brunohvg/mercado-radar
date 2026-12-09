@@ -154,3 +154,14 @@
   .wiz-price { display: grid; }
   .wiz-price > .vr-btn { min-height: 44px; justify-content: center; white-space: normal; }
 }
+
+.wiz-pathways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-width: 980px; margin-block: 4px; }
+.wiz-pathways > * { min-width: 0; display: grid; align-content: start; gap: 4px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--surface); }
+.wiz-pathways > [aria-current] { border-color: var(--brand); background: var(--brand-tint-2); }
+.wiz-pathways > a { text-decoration: none; color: inherit; }
+.wiz-pathways > a strong { text-decoration: underline; text-underline-offset: 3px; }
+.wiz-pathways > a:hover { border-color: var(--brand); }
+.wiz-pathways small { color: var(--ink-500); }
+@media (max-width: 640px) {
+  .wiz-pathways { grid-template-columns: 1fr; }
+}

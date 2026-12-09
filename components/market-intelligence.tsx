@@ -48,7 +48,7 @@ function ListingAction({ item }: { item: Insight }) {
   return <>{!item.isOwn && <Link prefetch={false} className="market-link" href={"/onde-comprar?referencia=" + encodeURIComponent(item.id)}>Cotar fornecedor</Link>}
     <Link prefetch={false} className="market-link" href={item.isOwn
     ? "/melhorar-anuncio?item=" + encodeURIComponent(item.id)
-    : "/assistente-anuncios?" + params}>{item.isOwn ? "Melhorar meu anúncio" : "Criar meu anúncio"}</Link></>;
+    : "/assistente-anuncios?" + params}>{item.isOwn ? "Melhorar meu anúncio" : "Criar com referência no assistente avançado"}</Link></>;
 }
 
 type ListPayload = {
